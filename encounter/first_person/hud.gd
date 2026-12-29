@@ -1042,6 +1042,7 @@ func pages(which: String):
 			var item = store.catalog[seller.product]
 			item_card(seller.product,"%s  •  %s  •  %s\nAsking %s  /  List %s"%[seller.name,item.platform,seller.condition.capitalize(),money(seller.asking),money(seller.resale)])
 			if seller.variant:
+				note(list,"Scroll for research & offers ↓",MINT)
 				var tray := Control.new()
 				tray.custom_minimum_size.y = 154
 				tray.mouse_filter = Control.MOUSE_FILTER_IGNORE

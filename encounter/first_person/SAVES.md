@@ -50,3 +50,11 @@ A successful load or save remembers the exact primary bytes. Store compares them
 After rent an empty till alone does not trigger a reset. The weekly checkpoint looks ahead for affordable orders and owned copies matching upcoming buyers. This estimates the chance of a sale, not the ability to pay the next rent. An exact-rent sellout keeps the earlier viable week. **Review earlier shop** shows the date and till before replacing the entire run. There are no extra cash payments. If an older build already replaced the only viable week, keep a backup before choosing **Start over**.
 
 Run `godot --path encounter --fixed-fps 30 --script res://first_person/test_recovery.gd -- --shots` for the disposable recovery scene. Omit `-- --shots` and add `--headless` for CI.
+
+## Living Market extension
+
+The game still writes version 2. Earlier shops without market history start a local district in memory. Migrated copies with unknown acquisition dates or printing history keep those facts unknown. Historical invoices retain their original cost. New distributor charges must fit a possible rate for the acquisition day, including release, reprint, express and retirement rules. Within a date, several supply states can be valid. The reader cannot reconstruct every old stock count. Pending quotes carry their own frozen terms through a policy change.
+
+Owner stands use the existing item map. Only the location changes. Ordinary shelf slots, the sales cabinet, holds and reserved equipment keep their commercial roles. A sold numbered jacket or inaugural tournament disc retains a custody record outside the seven-shift return window. An outside owner excludes an in-shop copy of the same ID. History preserves the origin and eleven latest events. A later purchase pays the new quote and returns that ID to stock on a new basis. The outstanding sold count tracks IDs outside the shop. The prior sale remains revenue in its own period.
+
+Keep the complete pre-upgrade save group separately before changing versions. Restore that group under its original build to roll back. Do not give a new market save to an older writer. The Linux desktop rehearsal used synthetic unpaid and paid shops. It grants no evidence about an installed phone. See [the platform register](../../docs/sprint4-platforms.md) and [economic update rules](MARKET.md).
