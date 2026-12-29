@@ -1,0 +1,102 @@
+extends RefCounted
+## One bounded, read-only summary of receipts and daily close figures per week.
+## Money only changes hands in Store. A checkpoint replay rolls these back too.
+const WEEK = {
+	"first":0, "last":0, "opening":0, "closing":0, "sales":0, "cost":0, "tickets":0,
+	"fees":0, "rent":0, "wages":0, "investment":0, "purchases":0, "refunds":0,
+	"returned_cost":0, "issued":0, "redeemed":0, "restored":0, "outstanding":0,
+	"used":0, "bundles":0, "promises":0, "events":0, "served":0, "missed":0,
+	"weekend":0, "returning":[], "visits":0, "trials":0, "conversions":0
+}
+
+
+static func number(day: int) -> int:
+	return 1 + floori((day - 1) / 7.0)
+
+
+static func profit(w: Dictionary) -> int:
+	return w.sales - w.cost + w.tickets - w.fees - w.rent - w.wages - w.refunds + w.returned_cost
+
+
+static func valid(store, d: Dictionary) -> bool:
+	if d.invested > d.spent or d.kept_today > d.kept or d.books.size() > 4:
+		return false
+	var previous := 0
+	for w in d.books:
+		if not store._fields(w, WEEK) or w.first <= previous or w.last < w.first or w.last > d.day:
+			return false
+		if number(w.first) != number(w.last) or w.returning.size() > 64:
+			return false
+		for who in w.returning:
+			if not who is String or who.length() > 80 or w.returning.count(who) > 1:
+				return false
+		var cash: int = w.opening + w.sales + w.tickets - w.fees - w.rent - w.wages
+		cash -= w.investment + w.purchases + w.refunds + w.redeemed - w.restored
+		if cash != w.closing:
+			return false
+		previous = w.last
+	return true
+
+
+static func close_day(store, repeats: Array) -> void:
+	var d: Dictionary = store.data
+	if not d.books or number(d.books.back().first) != number(d.day):
+		var fresh := WEEK.duplicate(true)
+		fresh.first = d.day
+		fresh.opening = d.opening_cash
+		d.books.append(fresh)
+		if d.books.size() > 4:
+			d.books.pop_front()
+	var w: Dictionary = d.books.back()
+	var fees: int = store.EVENTS[d.event].cost if d.event else 0
+	var wage: int = store.WAGE if d.clerk else 0
+	w.last = d.day
+	w.closing = d.cash
+	w.sales += d.revenue
+	w.cost += d.revenue - d.margin
+	w.tickets += d.event_income
+	w.fees += fees
+	w.events += int(d.event_done)
+	w.rent += d.rent
+	w.wages += wage
+	w.investment += d.invested
+	w.purchases += d.spent - d.invested - wage - fees
+	w.promises += d.kept_today
+	w.served += d.sold
+	w.missed += d.missed
+	w.trials += d.trials
+	w.conversions += d.conversions
+	if d.day % 7 in [4,5]:
+		w.weekend += d.sold
+	for name in repeats:
+		w.visits += 1
+		if name not in w.returning:
+			w.returning.append(name)
+	for receipt in d.receipts:
+		w.bundles += int(receipt.lines.size() > 1)
+		for line in receipt.lines:
+			w.used += int(line.condition != "new" and line.price > line.cost)
+	var service: Dictionary = d.get("service", {})
+	w.refunds += service.get("refunds", 0)
+	w.returned_cost += service.get("returned_cost", 0)
+	w.issued += service.get("credit_issued", 0)
+	w.redeemed += service.get("credit_used", 0)
+	w.restored += service.get("credit_restored", 0)
+	w.outstanding = 0
+	for balance in service.get("balances", {}).values():
+		w.outstanding += balance
+
+
+static func goal(d: Dictionary) -> String:
+	var week := number(d.day)
+	var w: Dictionary = d.books.back() if d.books and number(d.books.back().last) == week else WEEK
+	match week:
+		1:
+			return "%d/2 promises kept • %d returning buyers. Ask about pickups before closing." % [w.promises, w.returning.size()]
+		2:
+			return "%d/3 profitable used copies or %d/3 bundles. Staying small? Serve 3 returning buyers (%d so far)." % [w.used, w.bundles, w.returning.size()]
+		3:
+			var last: String = str(d.books[-2].weekend) if d.books.size() >= 2 and w.first else str(d.books.back().weekend) if d.books else "?"
+			return "Weekend sales %d vs %s last week. Try a race night at 16 rep or hire help at 30. Staying solo? Beat last weekend." % [w.weekend, last]
+		_:
+			return "%d events or %d/3 pickups • %d/3 returning buyers. Finish in profit. Missed it? Try again next week." % [w.events, w.promises, w.returning.size()]

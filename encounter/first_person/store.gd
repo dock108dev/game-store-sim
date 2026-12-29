@@ -5,6 +5,7 @@ const Catalog = preload("res://first_person/catalog.gd")
 const Regulars = preload("res://first_person/regulars.gd")
 const Week = preload("res://week_content.gd")
 
+const Campaign = preload("res://first_person/campaign.gd")
 const RENT = 15000
 const WAGE = 1200
 const MAX_COPIES = 128
@@ -44,6 +45,7 @@ var error := ""
 var data: Dictionary
 
 const NEW_DAY = {
+	"books":[], "invested":0, "kept_today":0,
 	"version": 2, "seed": 1, "rush_day": 0, "demo": [], "best": 0,
 	"history": {}, "hold": {}, "kept": 0, "broken": 0, "regulars": 0,
 	"rep_gain": 0, "empty_days": 0, "receipts": [], "legacy_sales": 0,
@@ -346,6 +348,7 @@ func upgrade(id: String) -> bool:
 	if error: return false
 	var option: Dictionary = upgrades[id]
 	_pay(option.cost)
+	data.invested += option.cost
 	data.upgrades.append(id)
 	if id == "expand":
 		data.lease_day = data.day + (7 - data.day % 7) % 7 + 7
@@ -856,6 +859,7 @@ func sale(id: String) -> bool:
 			_reward(1)
 	if data.hold.get("name") == buyer.name and data.hold.day == data.day and data.hold.unit in buyer.basket:
 		data.kept += 1
+		data.kept_today += 1
 		_reward(2)
 		data.hold = {}
 	_dequeue(buyer, "sold")
@@ -958,7 +962,10 @@ func finalize() -> bool:
 	if not can_finalize():
 		return _fail("Close admission and finish serving everyone first.")
 	data.reorder = ""
+	var repeats := []
 	for c in data.customers.values():
+		if c.decision == "sold" and data.history.get(c.name) == "sold":
+			repeats.append(c.name)
 		# The supplier ships new stock. Keep used requests in the report
 		# without displacing the first shortage a delivery could fill.
 		if not data.reorder and c.decision == "unavailable" and not c.used_only and c.reason in ["absent", ""]:
@@ -983,6 +990,7 @@ func finalize() -> bool:
 	else:
 		data.cash -= data.rent
 		data.phase = "report"
+		Campaign.close_day(self, repeats)
 	return true
 
 
@@ -991,6 +999,8 @@ func advance() -> bool:
 	if data.phase != "report":
 		return _fail("Finish the day first.")
 	data.day += 1
+	data.invested = 0
+	data.kept_today = 0
 	for key in ["phase", "clock", "sold", "missed", "margin", "revenue", "rent", "spent",
 			"legacy_sales", "legacy_margin", "rep_gain","demo_wait","trials","conversions","demo_margin","stockouts"]:
 		data[key] = NEW_DAY[key]
@@ -1184,6 +1194,8 @@ func _valid_visits(d: Dictionary) -> bool:
 
 func _valid(d) -> bool:
 	if not _fields(d, NEW_DAY) or d.version != NEW_DAY.version or d.day < 1 or d.rep > 100:
+		return false
+	if not Campaign.valid(self, d):
 		return false
 	if d.reorder and (not catalog.has(d.reorder) or not catalog[d.reorder].active):
 		return false
@@ -1441,6 +1453,10 @@ func _parse(encoded: String) -> Dictionary:
 		for c in json.data.customers.values():
 			if c is Dictionary and not c.has("reason") and not c.has("missing"):
 				c.merge({"reason":"", "missing":""})
+	if json.data.version == 2 and not json.data.has("books"):
+		if json.data.has("invested") or json.data.has("kept_today"):
+			return {}
+		json.data.merge({"books":[], "invested":0, "kept_today":0})
 	if json.data.version == 2 and not json.data.has("stack"):
 		json.data.stack = []
 	return json.data if _valid(json.data) else {}

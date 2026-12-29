@@ -761,6 +761,7 @@ func pages(which: String):
 			note(list,"%s  •  %d/%d/%d  •  %d sold"%[d.settings.sign,date.month,date.day,date.year,d.total_sold],WHITE)
 			note(list,"Rent %s due day %d. Order before opening."%[money(store.rent_due(d)),d.day+(7-d.day%7)%7])
 			button(list,"Pocket summary","page","Pocket")
+			button(list,"Weekly books","page","Weekly books")
 			if no_checkpoint:
 				note(list,"Save failed. Progress is only in memory.",RED)
 				button(list,"Retry save","save","",true)
@@ -882,8 +883,36 @@ func pages(which: String):
 					var total = seller.accepted + seller.parts
 					button(list,("Pay with parts " if seller.parts else "Pay ")+money(total),"purchase","",true)
 			button(list,"Pass on trade","refuse")
+		"Weekly books": week_books()
 		"Report":
 			report()
+
+
+func week_books():
+	var d = store.data
+	note(list,"Week %d   /   through last paid close"%store.Campaign.number(d.day),GOLD,17)
+	note(list,store.Campaign.goal(d),WHITE)
+	if not d.books:
+		note(list,"Count the till to start a ledger. Earlier builds did not keep daily figures.")
+		return
+	var weeks = d.books.duplicate()
+	weeks.reverse()
+	for w in weeks:
+		var box = row(card(list,11,Color("203455")),true)
+		note(box,"Days %d–%d   /   %d sold • %d missed"%[w.first,w.last,w.served,w.missed],GOLD,17)
+		var net = store.Campaign.profit(w)
+		note(box,"Operating profit "+money(net),MINT if net >= 0 else RED,18)
+		note(box,"Sales %s • cost %s\nTickets %s • fees %s\nWages %s • rent %s"%[
+			money(w.sales),money(w.cost),money(w.tickets),money(w.fees),money(w.wages),money(w.rent)])
+		if w.refunds or w.outstanding or w.issued or w.redeemed:
+			note(box,"Refunds %s • returned cost %s\nCredit issued %s • used %s • restored %s\nOutstanding %s"%[
+				money(w.refunds),money(w.returned_cost),money(w.issued),money(w.redeemed),money(w.restored),money(w.outstanding)])
+		note(box,"Stock & parts %s • investments %s\nCash %s → %s"%[
+			money(w.purchases),money(w.investment),money(w.opening),money(w.closing)],WHITE)
+		note(box,"Used at profit %d • bundles %d\n%d pickups • %d events • %d sales from %d trials"%[
+			w.used,w.bundles,w.promises,w.events,w.conversions,w.trials])
+		if w.returning:
+			note(box,"Back again • "+", ".join(w.returning),MINT)
 
 
 func report():
@@ -936,6 +965,12 @@ func report():
 		else:
 			note(list,"Check Requests before your next order.",GOLD)
 		button(list,"Start day %d"%(d.day+1),"advance","",true)
+	if not failed:
+		note(list,store.Campaign.goal(d),MINT)
+		if d.books and d.day % 7 == 0:
+			var net = store.Campaign.profit(d.books.back())
+			note(list,"Week %d profit after bills • %s"%[store.Campaign.number(d.day),money(net)],GOLD,17)
+		button(list,"Weekly books","page","Weekly books")
 	if d.reorder and not failed:
 		note(list,"Check tomorrow’s supplier for "+store.catalog[d.reorder].name+".",GOLD)
 	if d.clerk:
