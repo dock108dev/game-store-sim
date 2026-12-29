@@ -27,7 +27,7 @@ The expanded assortment changes demand, so keep these samples separate from the 
 | Used | $115.20 | $237.30 | 9 | 17 |
 | Small | $115 | $176 | 4 | 13 |
 
-The used rack attracts more traffic and takes cash up front. Seven additional margins of $8 would cover its $55 price, but real margins vary. Only 11 paired runs recovered the rack price from incremental used margin. A shop that stopped trading after Thursday could cover week one in all 30 runs. Staying idle paid the second bill in zero runs. Reopening and restocking paid it in 18.
+The used rack attracts more traffic and takes cash up front. Seven additional margins of $8 would cover its $55 price, but real margins vary. Only 11 of 30 paired runs gained seven or more used sales compared with cash trading without the rack. Median cash difference was minus $4.50, with median gross improvement of $45.10. A shop that stopped trading after Thursday could cover week one in all 30 runs. Staying idle paid the second bill in zero runs. Reopening and restocking paid it in 18.
 
 The [month replay](test_month.gd) takes two seed-7 shops through day 29. Both decline the lease and finish with two bays. A separate [operations fixture](test_operations.gd) starts with capital and established demand to isolate attendance and rent. Its events-only shop loses $1,125 over 28 days. Retail alongside events nets $29. The same limited retail policy without the events loses $609. This stress test cannot measure a normal player's progression speed.
 
