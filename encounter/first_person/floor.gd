@@ -285,6 +285,10 @@ func sync(data: Dictionary):
 			var price_pos := Interior.slot_position(item.slot)+Vector3(.012,-.114,Interior.RAIL+.018)
 			art.local = frame
 			art.sign_text(price_pos,"$%.2f"%(item.price*.01),.024,Art.INK)
+			if data.get("hold",{}).get("unit")==id:
+				var tab := price_pos+Vector3(-.012,.043,.004)
+				art.box(tab,Vector3(.149,.036,.002),Art.YELLOW)
+				art.sign_text(tab+Vector3(0,0,.002),"%s #%s"%[data.hold.name,id],.017,Art.INK).name = "Pickup"
 		if item.location=="backroom" and id!=data.carried and id not in data.get("stack",[]) and back<(3 if boxes else 9):
 			var copy = Art.unit(item)
 			stock.add_child(copy)

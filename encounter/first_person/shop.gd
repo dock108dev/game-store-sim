@@ -181,7 +181,7 @@ func refresh():
 		cancel_walk()
 		cancel_drag()
 	shop.show_league(d.booked if active else 0,d.demo.size()==4,d.event=="cup",0 if d.event_done else d.booked)
-	var physical = [d.items,d.carried,d.cups,d.stack]
+	var physical = [d.items,d.carried,d.cups,d.stack,d.hold]
 	if physical!=placed:
 		shop.sync(store.data)
 		placed = physical.duplicate(true)
@@ -543,6 +543,11 @@ func act(cmd: String, arg: String):
 		hud.cash_note = mini(999900,hud.cash_note+int(arg)*100) if arg!="0" else 0
 		hud.show_page("Tabletop",true)
 		return
+	if cmd=="review_delivery":
+		if arg in ["gx","zip","arc"] and d.phase=="prep" and d.day==store.catalog[arg].release-1:
+			hud.allocation = arg
+			hud.show_page("Review delivery")
+		return
 	if cmd=="walk":
 		cmd = "visit"
 		arg = walk_offer
@@ -758,6 +763,7 @@ func dispatch(cmd: String, arg: String):
 			keep = true
 		"pin":
 			ok = store.pin(arg)
+			if ok: msg = "Promised to "+arg+"  •  Day "+str(d.hold.day)
 			keep = true
 		"ask":
 			if d.customers.has(arg): d.customers[arg].asked = true
@@ -798,6 +804,7 @@ func dispatch(cmd: String, arg: String):
 			msg = "Express delivery at receiving"
 		"order":
 			ok = store.order(arg,1)
+			if ok and hud.page=="Review delivery": hud.show_page("Calendar")
 			keep = true
 			msg = "Ordered "+store.catalog[arg].name+"  ·  "+HUD.money(d.cash)+" left"
 		"arrange":

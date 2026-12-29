@@ -128,7 +128,7 @@ def main():
             shutil.copytree(work / 'evidence', output / 'results',
                             ignore=shutil.ignore_patterns('frames'), dirs_exist_ok=True)
     if args.ci:
-        for name in ['service', 'lap', 'intent', 'tray', 'operations', 'products', 'shop_audio', 'aftercare', 'month', 'floor_plan']:
+        for name in ['service', 'lap', 'intent', 'tray', 'operations', 'products', 'shop_audio', 'aftercare', 'month', 'floor_plan', 'allocation']:
             run_check(work, output, 'first-person-' + name,
                       ['--headless', '--fixed-fps', '30', '--script', 'res://first_person/test_' + name + '.gd'])
         print(output)
