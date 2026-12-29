@@ -56,7 +56,7 @@ def configure(project, scheme, bundle, release=False):
             raise ValueError('Missing Release archive action')
         archive.set('buildConfiguration', 'Release')
     launch.set('buildConfiguration', 'Release' if release else 'Debug')
-    # Let Xcode set the local Personal Team after the unsigned build.
+    # Let Xcode set the authorized development team after the unsigned build.
     project = project.replace('= YOURTEAMID;', '= "";').replace(
         'PRODUCT_BUNDLE_IDENTIFIER = local.replayjunction.shop;',
         f'PRODUCT_BUNDLE_IDENTIFIER = "{bundle}";'
@@ -159,7 +159,7 @@ def main():
     if args.release_rehearsal:
         print(f'Unsigned Release project for local checks only.\n{xcode}')
     else:
-        print(f'Debug project prepared. Select your Personal Team in Xcode.\n{xcode}')
+        print(f'Debug project prepared. Select the authorized development team in Xcode. Keep the same team and bundle ID for updates.\n{xcode}')
 
 
 if __name__ == '__main__':

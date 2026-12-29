@@ -4,7 +4,7 @@
 
 ## Decision and dated source check
 
-**Development only.** A free Personal Team is the first path to a real phone. Keep the owner’s Apple Account, unique development identifier and signing assets on the Mac. Enrollment, agreements, fees, distribution signing, validation with Apple, uploads, invitations, submissions and release each need owner authorization.
+**Development only.** For an existing app, keep the original authorized development team and follow the [in-place upgrade check](BUILD.md#in-place-upgrade-check). A free Personal Team can be used for a separate fresh install. Keep the owner’s Apple Account, unique development identifier and signing assets on the Mac. Enrollment, agreements, fees, distribution signing, validation with Apple, uploads, invitations, submissions and release each need owner authorization.
 
 On 2026-12-29 we checked [upload requirements](https://developer.apple.com/support/upcoming-requirements/) and [Apple’s submission page](https://developer.apple.com/app-store/submitting/). Plan for at least Xcode 26 and SDK 26 now and the announced SDK 27 requirement in April 2027. This project targets iOS 15 or later for iPhone and iPad. The local development toolchain is Xcode 27.2 and the iOS 27.2 SDK. Recheck against the actual submission date.
 
