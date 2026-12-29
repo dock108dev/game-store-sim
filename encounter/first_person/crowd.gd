@@ -105,26 +105,36 @@ func people(visitors: Array, delta: float):
 		actor.rotation.y = lerp_angle(actor.rotation.y, angle, 1.0 if spawned else minf(delta * 10, 1))
 		actor.position = pos
 		var scanning: bool = v.route == "queue" and v.id == scanning_id
-		if v.carrying and actor.hand.get_child_count() != (2 if v.get("extra",{}) else 1):
+		# Draw only outstanding lines. Previously scanning one item hid the
+		# entire basket. Reloading midway derives the same pose from the scan.
+		var lines: Array = []
+		if v.carrying:
+			if v.has("lines"):
+				lines = v.lines.slice(v.scanned)
+			elif not scanning:
+				lines.append(v.unit)
+				if v.get("extra",{}):
+					lines.append(v.extra)
+		var identity := lines.map(func(line): return [line.get("id",""),line.product,line.price,line.get("condition","")])
+		if identity != actor.get_meta("basket",[]):
+			actor.set_meta("basket",identity)
 			for child in actor.hand.get_children():
 				child.free()
-			var unit: Dictionary = v.get("unit",{})
-			var extra: Dictionary = v.get("extra",{})
-			# Use the reserved copy. On departure the actor retains it after
-			# Store consumes the sale, until the shopper walks out of sight.
-			if unit:
-				actor.hand.add_child(Art.unit(unit))
-			elif v.route == "seller":
-				actor.hand.add_child(Art.make_case(v.product,"",true))
-			if extra:
-				var add_on := Art.unit(extra)
-				actor.hand.add_child(add_on)
-				add_on.position = Vector3(-.071,-.014,.091) if v.product=="gx" else Vector3(-.054,-.02,.041)
-				add_on.rotation.z = .025
-			actor.two_hands = Art.footprint(v.product)==2
+			var stack := 0.0
+			actor.two_hands = lines.size()>0 and Art.footprint(lines[0].product)==2
+			for i in lines.size():
+				var model := Art.unit(lines[i])
+				model.set_meta("unit_id",lines[i].get("id",""))
+				actor.hand.add_child(model)
+				var depth: float = model.get_meta("half_depth")
+				if i:
+					stack += depth + .003
+					model.position = Vector3(-.071 if actor.two_hands else -.029*i,-.014*i,stack)
+					model.rotation.z = .025*i
+				stack += depth
 		var browsing: bool = v.route == "browse" and not playing
 		var contact: bool = (v.route == "queue" and v.line == 0) or (v.route == "seller" and v.t == 1)
-		actor.pose(delta, moving, v.carrying and not scanning, browsing, contact, playing)
+		actor.pose(delta, moving, not lines.is_empty(), browsing, contact, playing)
 	for id in actors.keys():
 		if id not in active:
 			actors[id].queue_free()

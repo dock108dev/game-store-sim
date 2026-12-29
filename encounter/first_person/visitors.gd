@@ -102,18 +102,25 @@ func people() -> Array:
 			"browsing": route = "browse"
 			"queued": route = "queue" if c.t == 1.0 else "to_counter"
 			"leaving": route = "out"
-		var unit = state.data.items.get(c.item, {})
-		var extra = state.data.items[c.basket[1]] if c.basket.size() > 1 else {}
+		# Preserve basket order including repeated products. A paid buyer carries
+		# the receipt lines on the way out after Store retires the live IDs.
+		var lines := []
+		for key in c.basket:
+			var item: Dictionary = state.data.items[key].duplicate()
+			item.id = key
+			lines.append(item)
 		if c.decision == "sold":
 			for receipt in state.data.receipts:
 				if receipt.id == id:
-					unit = _sold_copy(receipt.lines[0])
-					if receipt.lines.size() == 2:
-						extra = _sold_copy(receipt.lines[1])
+					for line in receipt.lines:
+						lines.append(_sold_copy(line))
+					break
+		var unit = lines[0] if lines else {}
+		var extra = lines[1] if lines.size()>1 else {}
 		result.append({
 			"id": id, "appearance": c.appearance, "product": c.product,
 			"fixture": c.fixture, "slot": state.data.queue.find(id), "line": c.line,
-			"demo":c.demo, "unit":unit, "extra":extra, "from_till":c.decision in ["sold","declined"],
+			"lines":lines, "scanned":c.scanned, "demo":c.demo, "unit":unit, "extra":extra, "from_till":c.decision in ["sold","declined"],
 			"carrying": c.decision in ["buy","sold"], "route": route, "t": c.t,
 		})
 	var row: Dictionary = state.data.seller

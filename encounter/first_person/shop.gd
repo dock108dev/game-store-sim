@@ -93,9 +93,19 @@ func restore_scan():
 	if not buyer.scanned:
 		return
 	crowd.scanning_id = id
-	scan_case = Art.unit(d.items[buyer.basket[buyer.scanned-1]])
+	scan_case = Node3D.new()
 	add_child(scan_case)
-	shop.scan(scan_case)
+	for i in buyer.scanned:
+		var key = buyer.basket[i]
+		var model := Art.unit(d.items[key])
+		model.set_meta("unit_id",key)
+		scan_case.add_child(model)
+		if i == buyer.scanned-1:
+			shop.scan(model)
+		else:
+			# Place earlier scans beside the scanner until the player pays.
+			model.rotation = Vector3(-PI/2,-PI/2,0)
+			model.position = Interior.TILL+Vector3(.08,1.013+float(model.get_meta("half_depth")), .365+i*.188)
 	var total := 0
 	for i in buyer.scanned:
 		total += d.items[buyer.basket[i]].price
@@ -739,6 +749,7 @@ func end_demo(score: int):
 func clear_scan():
 	crowd.scanning_id = ""
 	if scan_case:
+		scan_case.hide()
 		scan_case.queue_free()
 		scan_case = null
 

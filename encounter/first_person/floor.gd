@@ -342,12 +342,19 @@ func flip():
 
 
 func scan(package: Node3D):
-	package.rotation = Vector3(-PI/2,-PI/2,0)
-	package.position = Interior.TILL+Vector3(.44,1.29,0)
+	# Take the front-facing copy from the customer's grip, then turn the
+	# reverse barcode down over the laser. Timing never drives the ledger.
+	package.rotation = Vector3(0,-PI/2,0)
+	package.position = Interior.TILL+Vector3(.54,1.246,-.079)
+	preload("res://first_person/hand.gd").attach(package,package.has_meta("console"),sleeve)
 	var level := 1.102 + float(package.get_meta("half_depth",.0095))
 	var pass_over := package.create_tween()
-	pass_over.tween_property(package,"position",Interior.TILL+Vector3(.12,level+.032,0),.16)
+	pass_over.tween_property(package,"position",Interior.TILL+Vector3(.12,level+.054,0),.24)
+	pass_over.parallel().tween_property(package,"rotation:x",-PI/2,.24).set_trans(Tween.TRANS_SINE)
 	pass_over.tween_property(package,"position",Interior.TILL+Vector3(0,level,0),.14).set_trans(Tween.TRANS_SINE)
+	var grip := package.get_node("Grip")
+	pass_over.tween_property(grip,"position",Vector3(.04,-.18,.032),.13)
+	pass_over.tween_callback(grip.hide)
 
 
 func highlight(slot: int, width := 1):
