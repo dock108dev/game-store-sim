@@ -32,6 +32,7 @@ var tight: bool
 var page = ""
 var list: VBoxContainer
 var scroll: ScrollContainer
+var pending_scroll := 0
 var alert_timer := 0.0
 var large := false
 var contrast := false
@@ -416,7 +417,24 @@ func hide_page():
 
 
 func show_page(which: String, keep := false):
-	var prior = scroll.scroll_vertical if keep and is_instance_valid(scroll) else 0
+	# A resize can rebuild twice before either panel has its scroll range.
+	# Carry the original offset until the last panel has finished layout.
+	if not keep or page != which or not is_instance_valid(scroll):
+		pending_scroll = 0
+	elif pending_scroll == 0:
+		pending_scroll = scroll.scroll_vertical
+	_build_page(which,keep)
+	if pending_scroll > 0:
+		_restore_scroll.call_deferred(scroll)
+
+
+func _restore_scroll(panel: ScrollContainer):
+	if is_instance_valid(panel) and panel == scroll:
+		panel.scroll_vertical = pending_scroll
+		pending_scroll = 0
+
+
+func _build_page(which: String, keep: bool):
 	if not keep and page!=which:
 		# A message from the previous view must not obscure the next action.
 		cleanup(alert)
@@ -426,6 +444,7 @@ func show_page(which: String, keep := false):
 	reset_stick()
 	page = which
 	if which=="Preview":
+		scroll = null
 		show_preview()
 		return
 	overlay = ColorRect.new()
@@ -442,7 +461,6 @@ func show_page(which: String, keep := false):
 		if not keep: cash_note = 0
 		overlay.color = Color.TRANSPARENT
 		Workbench.register(self)
-		if keep: scroll.set_deferred("scroll_vertical",prior)
 		return
 	if which=="Pocket":
 		overlay.color = Color("08122f44")
@@ -463,7 +481,6 @@ func show_page(which: String, keep := false):
 	layout.add_child(scroll)
 	list = row(scroll,true,10)
 	pages(which)
-	scroll.set_deferred("scroll_vertical",prior)
 	position_alert()
 
 

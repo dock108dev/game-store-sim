@@ -15,6 +15,17 @@ func change(index: int, turn := false):
 	check(Rect2(Vector2.ZERO,root.size).grow_individual(-cut.x,-cut.y,-cut.z,-cut.w).grow(1).encloses(rect),"Respect safe area")
 
 
+func check_scroll(return_preset: int):
+	await change(5,true)
+	s.hud.scroll.scroll_vertical = 20
+	await frames()
+	check(s.hud.scroll.scroll_vertical==20,"Scroll "+s.hud.page)
+	await change(0,true)
+	check(s.hud.scroll.scroll_vertical==20,"Keep scroll through two layout passes on "+s.hud.page)
+	await change(return_preset)
+	check(s.hud.scroll.scroll_vertical==0,"Clamp scroll when "+s.hud.page+" fits")
+
+
 func restart():
 	var path = s.save_path
 	s.queue_free()
@@ -35,6 +46,7 @@ func run():
 	await click("page_Desk")
 	await click("page_Pocket")
 	await view("pocket")
+	await check_scroll(2)
 	await click("back_")
 	await click("receive_")
 	await click("pick_")
@@ -58,6 +70,7 @@ func run():
 	await click("table_")
 	await change(4)
 	await view("till")
+	await check_scroll(4)
 	await click("scan_day1-00")
 	check(s.scan_ready() and s.store.data.cash==7500,"Unpaid Alex")
 	var charge = button(s.hud,"sale_day1-00")
