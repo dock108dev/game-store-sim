@@ -264,6 +264,9 @@ func profile(who: String) -> Dictionary:
 	return Regulars.profile(who, data.history.get(who, ""))
 
 
+const PICKUPS = {"Blair":"curb","Casey":"gx","Dee":"signal","Sid":"curb"}
+
+
 func request_name() -> String:
 	if data.stockouts and data.day >= 4 and not data.hold:
 		return "Sid"
@@ -273,7 +276,7 @@ func request_name() -> String:
 func pin(who: String) -> bool:
 	if not who or who != request_name() or data.hold or data.phase not in ["prep","open"]:
 		return _fail("One active promise at a time. Check the pickup date.")
-	data.hold = {"name":who, "product":{"Blair":"curb","Casey":"gx","Dee":"signal","Sid":"curb"}[who],
+	data.hold = {"name":who, "product":PICKUPS[who],
 		"day":data.day + 1, "unit":""}
 	_reserve_hold()
 	return true
@@ -822,6 +825,8 @@ func _valid_visits(d: Dictionary) -> bool:
 		if d.phase in ["report", "bankrupt"] and c.state not in ["gone", "cancelled"]:
 			return false
 		if c.state == "queued":
+			if c.scanned and (not c.settled or id!=d.queue.front()):
+				return false
 			if c.decision != "buy" or not _basket_valid(d, c) or c.scanned > c.basket.size():
 				return false
 			for key in c.basket:
@@ -888,8 +893,12 @@ func _valid(d) -> bool:
 	if d.hold:
 		if not _fields(d.hold, {"name":"", "product":"", "unit":"", "day":0}) or d.hold.day not in [d.day, d.day + 1]:
 			return false
-		if not catalog.has(d.hold.product) or d.hold.name not in ["Blair","Casey","Dee","Sid"]:
+		if PICKUPS.get(d.hold.name) != d.hold.product:
 			return false
+		if d.hold.name=="Blair" and d.hold.unit:
+			var promised = d.items.get(d.hold.unit)
+			if not promised is Dictionary or promised.get("kind")!="used":
+				return false
 		if d.hold.unit and not d.items.has(d.hold.unit):
 			return false
 	if d.demo and (d.demo.size() != 2 or "demo" not in d.upgrades):

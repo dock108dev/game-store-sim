@@ -288,7 +288,60 @@ func demo_callback(appears: bool) -> void:
 			and shop.pick("4"), "No penalty for no-show")
 
 
+func checkpoint_boundaries():
+	fresh()
+	check(shop.receive() and shop.pin("Blair"), "Blair wants a tested used game")
+	display("1",2000,0)
+	display("2",2600,1)
+	check(shop.open(),"Open")
+	step(17)
+	check(shop.data.queue.size()==2 and shop.scan("day1-00"),"Unpaid queue")
+	var baseline: Dictionary = shop.data.duplicate(true)
+	# Reject impossible reservations, including a syntactically valid wrong SKU.
+	for mutation in ["new_game","wrong_product","back_scan","unsettled"]:
+		var bad := baseline.duplicate(true)
+		match mutation:
+			"new_game": bad.hold.unit = "4"
+			"wrong_product": bad.hold.product = "tide"
+			"back_scan": bad.customers["day1-01"].scanned = 1
+			"unsettled": bad.customers["day1-00"].settled = false
+		check(not shop._parse(JSON.stringify(bad)), "Reject "+mutation)
+
+	# Simulate v2 before the service and event extensions, and each extension alone.
+	for service in [true,false]:
+		for events in [true,false]:
+			if events and not baseline.has("event"): continue
+			var old := baseline.duplicate(true)
+			if not service:
+				for field in ["fair_declines","no_shows","demo_wait","reorder"]: old.erase(field)
+				old.seller.erase("unsafe")
+				old.seller.erase("parts")
+			if not events:
+				for field in ["event","event_done","attendance","event_income","events_hosted","cups"]: old.erase(field)
+			var source = JSON.stringify(old,"",false,true)
+			var file = path+str(service)+str(events)
+			var restored = Store.new()
+			check(shop._write(file,"",source) and restored.load_from(file), "Read v2 variant")
+			check(restored.data.items==baseline.items and restored.data.hold==baseline.hold,"Keep holds")
+			check(restored.sale("day1-00") and not restored.sale("day1-00"), "Charge once")
+			check(restored.save_to(file) and restored._read(file,".bak")==source, "Retain original v2")
+			check(restored.load_from(file) and restored.data.cash==9500 and restored.data.queue==["day1-01"],"Next buyer")
+
+	# Storage failure after backup and before replacement leaves the unpaid checkpoint.
+	resume()
+	var prior = shop._read(path)
+	check(DirAccess.make_dir_absolute(path+".tmp")==OK,"Block staging")
+	check(shop.sale("day1-00") and not shop.save_to(path),"Simulate a failed payment save")
+	check(shop._read(path)==prior and shop._read(path,".bak")==prior,"Both copies still unpaid")
+	check(DirAccess.remove_absolute(path+".tmp")==OK,"Restore storage")
+	check(shop.save_to(path) and shop.load_from(path) and shop.data.cash==9500,"Retry without recharging")
+	check(shop._write(path,"","{") and not shop.load_from(path) and shop.has_backup,"Detect torn file")
+	check(shop.recover(path) and shop._read(path,".damaged")=="{" and shop.data.cash==7500,"Preserve damage")
+	check(shop.sale("day1-00") and not shop.sale("day1-00") and shop.data.cash==9500,"Settle from backup")
+
+
 func _initialize() -> void:
+	checkpoint_boundaries()
 	payment_limit(false)
 	payment_limit(true)
 	retrieve_during_scan()
