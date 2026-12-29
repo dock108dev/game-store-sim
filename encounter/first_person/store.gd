@@ -53,7 +53,7 @@ const NEW_DAY = {
 		"contrast":false, "haptic":false, "slow":false, "hints":true,
 		"badge":"Jamie", "sign":"Replay Junction", "sleeve":"Teal"},
 	"day": 1, "phase": "prep", "cash": 7500, "rep": 0,
-	"items": {}, "carried": "", "next_id": 1, "upgrades": [], "total_sold": 0,
+	"items": {}, "carried": "", "stack": [], "next_id": 1, "upgrades": [], "total_sold": 0,
 	"queue": [], "customers": {}, "seller": {}, "clock": 0.0,
 	"sold": 0, "revenue": 0, "margin": 0, "missed": 0,
 	"opening_cash": 7500, "spent": 0, "rent": 0,
@@ -153,11 +153,48 @@ func receive() -> bool:
 	return received or _fail("No delivery waiting.")
 
 
+# The front copy stays in carried. Reserve up to six case widths from the
+# received stock, preserving all individual sticker prices and identities.
+const STACK_WIDTH := 6
+
+
+func load_stack() -> bool:
+	error = ""
+	if data.phase != "prep" or data.carried:
+		return _fail("Finish handling the current case first.")
+	var room := STACK_WIDTH
+	for id in data.items:
+		var item = data.items[id]
+		if item.location != "backroom" or item.available_day > data.day:
+			continue
+		var width: int = catalog[item.product].width
+		if width > room:
+			continue
+		room -= width
+		if not data.carried:
+			pick(id)
+		else:
+			data.stack.append(id)
+		if room == 0:
+			break
+	if not data.carried:
+		return _fail("No received cases ready.")
+	_default_sticker()
+	return true
+
+
+func _default_sticker():
+	var item = data.items[data.carried]
+	if not item.price:
+		price(resale(item.product,item.condition))
+
+
 func pick(id: String) -> bool:
 	error = ""
 	if data.phase not in ["prep","open"]:
 		return _fail("Finish closing before handling stock.")
 	if id == "":
+		data.stack.clear()
 		data.carried = ""
 		return true
 	if data.carried != "":
@@ -199,7 +236,9 @@ func stock(slot := -1) -> bool:
 	item.slot = slot
 	item.location = "shelf"
 	_reserve_hold()
-	data.carried = ""
+	data.carried = data.stack.pop_front() if data.stack else ""
+	if data.carried:
+		_default_sticker()
 	return true
 
 
@@ -356,7 +395,7 @@ func _available_pair() -> Array:
 		for id in data.items:
 			var i = data.items[id]
 			if i.product == product and i.location in ["backroom","shelf"] and i.available_day <= data.day \
-					and id != data.carried and id != data.hold.get("unit",""):
+					and id != data.carried and id not in data.stack and id != data.hold.get("unit",""):
 				gear.append(id)
 				break
 	return gear if gear.size() == 2 else []
@@ -821,6 +860,7 @@ func close() -> bool:
 	if data.phase != "open":
 		return _fail("The shop is already closed.")
 	data.carried = ""
+	data.stack.clear()
 	data.phase = "closing"
 	for buyer in data.customers.values():
 		if buyer.state == "waiting":
@@ -946,6 +986,19 @@ func _valid_stock(d: Dictionary) -> bool:
 		return false
 	if d.total_sold + d.items.size() != d.next_id - 1:
 		return false
+	if d.stack:
+		if not d.carried or d.phase != "prep" or d.stack.size() >= STACK_WIDTH:
+			return false
+		var width_sum := 0
+		for id in [d.carried] + d.stack:
+			if not id is String or not d.items.has(id) or d.stack.count(id) != (0 if id == d.carried else 1):
+				return false
+			var copy = d.items[id]
+			if not _fields(copy, COPY) or copy.location != "backroom" or copy.available_day > d.day or not catalog.has(copy.product):
+				return false
+			width_sum += catalog[copy.product].width
+		if width_sum > STACK_WIDTH:
+			return false
 	var used_slots := {}
 	for id in d.items:
 		var item = d.items[id]
@@ -1318,6 +1371,8 @@ func _parse(encoded: String) -> Dictionary:
 		for c in json.data.customers.values():
 			if c is Dictionary and not c.has("reason") and not c.has("missing"):
 				c.merge({"reason":"", "missing":""})
+	if json.data.version == 2 and not json.data.has("stack"):
+		json.data.stack = []
 	return json.data if _valid(json.data) else {}
 
 
