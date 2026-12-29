@@ -65,7 +65,7 @@ const COPY = {
 	"location": "box", "slot": -1, "available_day": 1,
 }
 const CUSTOMER = {
-	"basket": [], "scanned": 0, "budget": 0, "addon": "", "used_only": false,
+	"missing":"", "reason":"", "basket": [], "scanned": 0, "budget": 0, "addon": "", "used_only": false,
 	"asked": false, "demo": false, "name": "", "product": "", "appearance": 0, "arrival": 0.0, "state": "waiting",
 	"settled": false, "offer": 0, "decision": "pending", "item": "",
 	"fixture": 0, "t": 0.0, "line": 2.0, "budget_percent": 100,
@@ -119,6 +119,14 @@ func fits(slot: int, width: int) -> bool:
 		if item.slot >= 0 and slot < item.slot + catalog[item.product].width and slot + width > item.slot:
 			return false
 	return true
+
+
+func occupied_spaces(location := "shelf") -> int:
+	var spaces := 0
+	for item in data.items.values():
+		if item.location == location:
+			spaces += catalog[item.product].width
+	return spaces
 
 
 func free_slot() -> int:
@@ -241,21 +249,36 @@ func _supply(product: String, qty: int, express: bool) -> bool:
 	return true
 
 
+const CARTS = {
+	"hardware":["fury", "gx", "pad"],
+	"used":["rack", "fury"],
+	"both":["rack", "fury", "gx"],
+}
+
+
+func cart_cost(route: String) -> int:
+	var cost := 0
+	for id in CARTS[route]:
+		cost += upgrades[id].cost if upgrades.has(id) else catalog[id].cost
+	return cost
+
+
 func invest(route: String) -> bool:
-	# Use the same commands as single orders, publish only a complete cart.
-	var before: Dictionary = data.duplicate(true)
-	var ok := route in ["hardware", "used", "both"]
-	if ok and route != "hardware":
-		ok = upgrade("rack")
-	if ok:
-		ok = order("fury", 1)
-	if ok and route != "used":
-		ok = order("gx", 1)
-	if ok and route == "hardware":
-		ok = order("pad", 1)
-	if not ok:
-		data = before
-	return ok
+	if not CARTS.has(route) or data.phase != "prep" or data.day != 2:
+		return _fail("Choose a Thursday order before opening.")
+	var shortfall: int = cart_cost(route) - data.cash
+	if shortfall > 0:
+		return _fail("Short by $%.2f for this cart." % (shortfall * .01))
+	# Stage the cart away from live references until every line passes.
+	var live := data
+	data = live.duplicate(true)
+	for id in CARTS[route]:
+		if not (upgrade(id) if upgrades.has(id) else order(id, 1)):
+			data = live
+			return false
+	live.merge(data, true)
+	data = live
+	return true
 
 
 func upgrade_blocker(id: String) -> String:
@@ -538,6 +561,53 @@ func _compatible(c: Dictionary, units: Array) -> bool:
 		and c.addon in catalog[c.product].accessories)
 
 
+# Record the reason before a later sale, cancellation or refill changes the shelf.
+func _record_miss(c: Dictionary, over_budget: bool) -> void:
+	if over_budget:
+		c.reason = "budget"
+		return
+	for product in [c.product, c.addon]:
+		if not product:
+			continue
+		if product == c.addon and product not in catalog[c.product].accessories:
+			c.reason = "incompatible"
+			c.missing = product
+			return
+		var eligible := false
+		var reason := "used" if c.used_only else "absent"
+		for key in data.items:
+			var item = data.items[key]
+			if item.product != product or (c.used_only and item.kind != "used"):
+				continue
+			if _eligible(key, c, product):
+				eligible = true
+				break
+			if data.hold.get("unit", "") == key and data.hold.name != c.name:
+				reason = "held"
+			elif item.location == "backroom" and item.available_day <= data.day:
+				var width: int = catalog[product].width
+				reason = "stock" if range(capacity()).any(func(n): return fits(n, width)) else "space"
+		if not eligible:
+			c.missing = product
+			c.reason = reason
+			return
+	c.reason = "incompatible"
+
+
+func miss_text(c: Dictionary) -> String:
+	var title: String = catalog[c.missing if c.missing else c.product].name
+	match c.reason:
+		"budget": return "Over budget • " + title
+		"held": return "On hold • " + title
+		"stock": return "Still in back • " + title
+		"space": return "No room to display " + title
+		"used": return "Needs used " + title
+		"incompatible": return "Wrong fit • " + title
+		"absent": return "Missing " + title
+	# Older saves do not have a line-level reason.
+	return "Over budget" if c.decision == "decline" else "Unavailable • " + title
+
+
 func reserve(id: String) -> bool:
 	if data.phase not in ["open","closing"] or not data.customers.has(id) or data.queue.size() >= 3:
 		return false
@@ -554,7 +624,8 @@ func reserve(id: String) -> bool:
 		if not ids:
 			data.stockouts += 1
 	if not _compatible(c, units) or total > c.budget:
-		c.decision = "decline" if ids else "unavailable"
+		_record_miss(c, _compatible(c, units) and total > c.budget)
+		c.decision = "decline" if c.reason == "budget" else "unavailable"
 		c.state = "leaving"
 		data.missed += 1
 		return false
@@ -796,10 +867,8 @@ func finalize() -> bool:
 	for c in data.customers.values():
 		# The supplier ships new stock. Keep used requests in the report
 		# without displacing the first shortage a delivery could fill.
-		if not data.reorder and c.decision == "unavailable" and not c.used_only:
-			data.reorder = c.product
-			if c.addon and data.items.values().any(func(i): return i.product == c.product):
-				data.reorder = c.addon
+		if not data.reorder and c.decision == "unavailable" and not c.used_only and c.reason in ["absent", ""]:
+			data.reorder = c.missing if c.missing else c.product
 		data.history[c.name] = c.decision if c.state != "cancelled" else "cancelled"
 	data.empty_days = data.empty_days + 1 if data.sold == 0 else 0
 	if data.empty_days > 2:
@@ -934,6 +1003,10 @@ func _valid_visits(d: Dictionary) -> bool:
 	for id in d.customers:
 		var c = d.customers[id]
 		if not _fields(c, CUSTOMER) or not catalog.has(c.product) or not catalog[c.product].active or c.appearance >= Week.NAMES.size():
+			return false
+		if c.reason not in ["", "budget", "incompatible", "stock", "space", "held", "used", "absent"]:
+			return false
+		if c.missing and (c.missing not in [c.product, c.addon] or not catalog.has(c.missing)):
 			return false
 		if c.addon not in ["","pad"] or (c.addon and c.product != "gx" and not (c.name == "Jo" and c.product == "fury")) or c.t > 1 or c.line > 2 or c.fixture * 8 >= _capacity(d.upgrades):
 			return false
@@ -1197,7 +1270,7 @@ func _migrate(d: Dictionary) -> bool:
 	for c in d.customers.values():
 		if not c is Dictionary:
 			return false
-		for key in ["basket","scanned","budget","addon","used_only","asked","demo"]:
+		for key in ["missing","reason","basket","scanned","budget","addon","used_only","asked","demo"]:
 			if c.has(key):
 				return false
 			c[key] = CUSTOMER.duplicate(true)[key]
@@ -1241,6 +1314,10 @@ func _parse(encoded: String) -> Dictionary:
 				return {}
 			seller.parts = 0
 			seller.unsafe = false
+	if json.data.get("customers") is Dictionary:
+		for c in json.data.customers.values():
+			if c is Dictionary and not c.has("reason") and not c.has("missing"):
+				c.merge({"reason":"", "missing":""})
 	return json.data if _valid(json.data) else {}
 
 

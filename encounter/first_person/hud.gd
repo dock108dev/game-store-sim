@@ -310,9 +310,7 @@ func trading(col: BoxContainer, scanning: bool):
 	elif not first and not complete:
 		for buyer in d.customers.values():
 			if buyer.state=="leaving" and buyer.decision in ["unavailable","decline"]:
-				var issue = " over budget" if buyer.decision=="decline" else " unavailable"
-				if buyer.used_only and buyer.decision=="unavailable": issue = " • No used copy"
-				status = buyer.name+" left • "+store.catalog[buyer.product].name+issue
+				status = buyer.name + " • " + store.miss_text(buyer)
 				break
 	if first:
 		status = first.name+"  /  "+store.catalog[first.product].name
@@ -551,6 +549,8 @@ func requests_page():
 			note(list,"Copy #%s reserved. %s"%[h.unit,"On display." if item.location=="shelf" else "Label and display before pickup."])
 		else:
 			note(list,"No matching copy yet. Find one before opening on pickup day.",RED)
+	if d.hold.get("name") == "Casey":
+		note(list,"Only the GX is reserved. Set aside a second pad for Friday.",GOLD)
 	var who = store.request_name()
 	if who and d.phase in ["prep","open"]:
 		note(list,"%s wants a pickup tomorrow"%who,WHITE,17)
@@ -581,6 +581,8 @@ func customer_page():
 	else:
 		button(list,profile.ask,"ask",id,true)
 	if c.name=="Jo" and not c.scanned:
+		if count_at("shelf","pad") + int(c.addon == "pad") == 1:
+			note(list,"Last spare pad • $18 now, or keep it for Casey’s possible $128 set on Friday.",GOLD)
 		if c.addon:
 			button(list,"Just Fury • return the spare pad","drop_extra",id)
 		else:
@@ -592,6 +594,13 @@ func customer_page():
 		note(list,"#%s  •  %s  •  %s  •  %s"%[unit,store.catalog[item.product].name,item.condition.capitalize(),money(item.price)])
 	note(list,"%d scanned  •  %s due"%[c.scanned,money(c.offer)],MINT)
 	button(list,"Decline and return stock","cancel_sale",id)
+
+
+func cart_preview(route: String, caption: String):
+	var cost = store.cart_cost(route)
+	var left = store.data.cash - cost
+	button(list,caption + "  •  " + money(cost),"invest",route,route=="hardware")
+	note(list,money(left)+" left" if left>=0 else "Short by "+money(-left), MINT if left>=0 else RED)
 
 
 func supplier_page():
@@ -610,9 +619,10 @@ func supplier_page():
 	if d.day==2 and d.phase=="prep":
 		note(list,"Thursday • Two ways to grow",GOLD,18)
 		note(list,"Prepay Friday’s GX today. It includes one pad, power and AV. Add a Twin Pad for Casey’s second player.")
-		button(list,"GX + pad + Fury  •  $90","invest","hardware",true)
+		cart_preview("hardware","GX + pad + Fury")
+		note(list,"GX needs two adjacent spaces. Set + spare at guide • $128 sale on $76 cost, $52 possible gross profit.")
 		note(list,"At 4 rep, stock the second rack with used games to attract more buyers and sellers.")
-		button(list,"Used rack + Fury  •  $69","invest","used")
+		cart_preview("used","Used rack + Fury")
 		note(list,"GX + rack + Fury costs $137 before a second pad. You can also stay small and buy just Fury below.")
 	note(list,"Launch stock arrives today. Refills arrive tomorrow. Rush one older game each day for $4 extra.")
 	var products = store.catalog.keys().filter(func(id): return store.catalog[id].active)
@@ -792,6 +802,10 @@ func pages(which: String):
 				note(list,"Boot passed. "+condition.get(seller.condition,"Check contents."),WHITE)
 			note(list,"Sam can counter once." if seller.name=="Sam" else "In a hurry. A low offer may end the deal.",GOLD)
 			note(list,"Cash guide %s  •  On hand %s\nResell tomorrow. Back parks this quote."%[money(store.trade_value(seller.product,seller.condition,seller.parts)),money(d.cash)])
+			if d.day == 1 and seller.product == "curb":
+				note(list,"Blair • Tomorrow I can pay $16 for a tested Curb. Can you save me this one?",GOLD)
+				if not d.hold:
+					button(list,"Promise Blair a copy","pin","Blair")
 			match seller.status:
 				"ready":
 					for offer in [int(seller.asking*.6),seller.floor,seller.asking,int(seller.asking*.4)]:
@@ -833,7 +847,12 @@ func report():
 		button(list,"Start over…","page","Restart")
 	else:
 		if d.day==1:
-			note(list,"Before opening tomorrow, visit Supplier for Fury, the used rack or Friday’s GX.",GOLD)
+			if d.hold.get("name") == "Blair" and d.hold.unit:
+				note(list,"Blair • Label copy #%s at $16 or less and display it before opening."%d.hold.unit,GOLD)
+			elif d.items.values().any(func(i): return i.kind == "used" and i.product == "curb"):
+				note(list,"Blair is looking for a tested racer tomorrow. Her limit is $16.",GOLD)
+			if d.cash >= store.catalog.fury.cost:
+				note(list,"Order Fury for $14 before opening. Compare the used rack and Friday’s GX in Supplier.",GOLD)
 		elif d.day==2:
 			note(list,"Friday • Casey needs GX and a second pad. A GX box needs two adjacent spaces.",GOLD)
 		elif d.day==3:
@@ -852,11 +871,19 @@ func report():
 		note(list,"Trial shoppers spent %.1f s en route to the till and waiting."%d.demo_wait)
 		note(list,"Demo  •  %d tries  /  %d sales  /  %d stockouts  /  %s profit"%[d.trials,d.conversions,d.stockouts,money(d.demo_margin)])
 	for buyer in d.customers.values():
-		var cause = {"decline":"Lower the label next time","unavailable":"Missing stock or add-on","declined":"You declined"}.get(buyer.decision,"")
-		if buyer.used_only and buyer.decision=="unavailable": cause = "Needs a used copy • Check trade-ins"
-		if buyer.state=="cancelled": cause = "Closed before arrival"
+		var cause = ""
+		if buyer.decision in ["decline","unavailable"]:
+			cause = store.miss_text(buyer)
+		elif buyer.decision == "declined":
+			cause = "You declined"
+		elif buyer.state == "cancelled":
+			cause = "Closed before arrival"
 		if cause:
-			note(list,"%s • %s • %s • limit %s"%[buyer.name,store.catalog[buyer.product].name,cause,money(buyer.budget)],RED)
+			note(list,"%s • %s • limit %s"%[buyer.name,cause,money(buyer.budget)],RED)
+			if buyer.reason == "absent":
+				var estimate = store.catalog[buyer.product].reference
+				if buyer.addon: estimate += store.catalog[buyer.addon].reference
+				note(list,"Potential sale at guide • "+money(mini(estimate,buyer.budget))+" (estimate)")
 	for receipt in d.receipts:
 		note(list,"%s  •  Paid %s  /  Cost %s"%[receipt.name,money(receipt.total),money(receipt.cost)],MINT)
 		for unit in receipt.lines:
