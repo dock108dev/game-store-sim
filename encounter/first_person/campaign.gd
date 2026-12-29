@@ -106,7 +106,7 @@ static func goal(d: Dictionary) -> String:
 # The dates below are pickup days; the request is posted the day before.
 const INQUIRIES = {
 	2:"Blair", 3:"Casey", 4:"Dee", 8:"Ellis", 10:"Sunny", 11:"Kit",
-	15:"Dale", 17:"Rae", 18:"Alex", 27:"Leon"
+	15:"Dale", 17:"Rae", 18:"Alex", 27:"Leon", 29:"Pip"
 }
 const CLUB = ["Pip", "Em", "Jax", "Nico"]
 const PICKS = {
