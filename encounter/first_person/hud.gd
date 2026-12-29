@@ -177,7 +177,7 @@ func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 	clock = text(day_text,phase,12,GOLD,true)
 	var cash = row(card(top,7),true,1)
 	text(cash,money(d.cash),18,MINT,true)
-	text(cash,"$150 rent" if narrow else "$150 weekly rent",12,WHITE)
+	text(cash,money(store.rent_due(d)) + (" rent" if narrow else " weekly rent"),12,WHITE)
 	var level = row(card(top,7),true,2)
 	text(level,"Rep  %d"%d.rep,14,WHITE,true)
 	var rent = (7-d.day%7)%7
@@ -287,11 +287,11 @@ func trading(col: BoxContainer, scanning: bool):
 	var d = store.data
 	if store.event_active():
 		var meet = store.EVENTS[d.event]
-		note(col,"%s  •  %d racers"%[meet.name,meet.attendance],GOLD,17)
+		note(col,"%s  •  %d racers"%[meet.name,d.booked],GOLD,17)
 		var race = row(col)
 		primary = button(race,"Race a lap","demo","",true)
 		primary.size_flags_horizontal = SIZE_EXPAND_FILL
-		button(race,"Finish  +"+money(meet.income),"finish_event")
+		button(race,"Finish  +"+money(store.event_price(d.event,d.booked)),"finish_event")
 		return
 	var first = d.customers[d.queue.front()] if d.queue else {}
 	var trade = d.seller.status in ["ready","counter","accepted"]
@@ -655,7 +655,7 @@ func race_nights():
 	note(list,"%d nights hosted   •   %d cups   •   %s cash"%[d.events_hosted,d.cups,money(d.cash)],MINT)
 	if d.event:
 		var booked = store.EVENTS[d.event]
-		note(list,booked.name,GOLD,19)
+		note(list,booked.name+" • %d racers"%d.booked,GOLD,19)
 		if d.event_done:
 			note(list,"Jo collected %s from %d racers. See you next week!"%[money(d.event_income),d.attendance])
 		elif store.event_active():
@@ -677,8 +677,9 @@ func race_nights():
 	for meet in store.event_options():
 		var box = row(card(list,11,Color("203455")),true)
 		text(box,meet.name,17,WHITE,true)
-		note(box,meet.description)
-		note(box,"Entry fees %s   •   Net +%s"%[money(meet.income),money(meet.income-meet.cost)],MINT)
+		note(box,"%d of %d racers • %d days without sales"%[meet.attendance,store.EVENTS[meet.id].attendance,d.empty_days])
+		note(box,"Serve shoppers to rebuild turnout. Booking confirms tonight’s field.")
+		note(box,"Entry fees %s   •   Net %s"%[money(meet.income),money(meet.income-meet.cost)],MINT)
 		if meet.reason: note(box,meet.reason,GOLD)
 		button(box,"Book for "+money(meet.cost),"book",meet.id).disabled = meet.reason!=""
 
@@ -692,7 +693,7 @@ func pages(which: String):
 		"Desk":
 			var date = Time.get_date_dict_from_unix_time(1041379200+86400*(d.day-1))
 			note(list,"%s  •  %d/%d/%d  •  %d sold"%[d.settings.sign,date.month,date.day,date.year,d.total_sold],WHITE)
-			note(list,"$150 rent due at close on day %d. Order before opening."%(d.day+(7-d.day%7)%7))
+			note(list,"Rent %s due day %d. Order before opening."%[money(store.rent_due(d)),d.day+(7-d.day%7)%7])
 			button(list,"Pocket summary","page","Pocket")
 			if no_checkpoint:
 				note(list,"Save failed. Progress is only in memory.",RED)
@@ -755,6 +756,11 @@ func pages(which: String):
 		"Upgrades":
 			note(list,"Reputation %d / 100    ·    %s cash"%[d.rep,money(d.cash)],MINT)
 			note(list,"%d display slots  •  %s"%[store.capacity(),"Expanded shop" if "expand" in d.upgrades else "Starter unit"])
+			if d.clerk:
+				note(list,"Restock shift paid • %d stocked"%d.restocked,MINT)
+			elif d.phase=="prep":
+				note(list,"30 rep • Restock shift. Keep your stickers, use guide prices on unmarked stock. Holds stay yours.")
+				button(list,"Hire clerk today • $12","hire").disabled = d.rep < 30 or d.cash < store.WAGE
 			button(list,"Race nights with Jo","page","Race nights")
 			for id in store.upgrades:
 				var u = store.upgrades[id]
@@ -824,7 +830,7 @@ func report():
 		if d.event=="cup":
 			note(list,"Jo  /  “We used to meet in my basement. Now the whole mall shows up.”" if d.cups==1 else "Community cups hosted  •  %d"%d.cups,WHITE)
 	for pair in [["Opening cash",d.opening_cash],["Sales",d.revenue],["Cost of sales",d.revenue-d.margin],
-			["Gross profit",d.margin],["Stock & upgrades",d.spent-fee],["Rent due" if failed else "Rent paid",d.rent],["Closing cash",d.cash]]:
+			["Gross profit",d.margin],["Stock & upgrades",d.spent-fee-int(d.clerk)*store.WAGE],["Clerk wages",int(d.clerk)*store.WAGE],["Rent due" if failed else "Rent paid",d.rent],["Closing cash",d.cash]]:
 		var line = row(list)
 		text(line,pair[0],15,SKY).size_flags_horizontal = SIZE_EXPAND_FILL
 		text(line,money(pair[1]),16,WHITE,true)
@@ -845,6 +851,10 @@ func report():
 		button(list,"Start day %d"%(d.day+1),"advance","",true)
 	if d.reorder and not failed:
 		note(list,"Check tomorrow’s supplier for "+store.catalog[d.reorder].name+".",GOLD)
+	if d.clerk:
+		note(list,"Clerk restocked %d copies."%d.restocked)
+	if d.event_done:
+		note(list,"Jo • Keep serving the regulars. We lose two racers per idle day after one slow shift.")
 	note(list,"Promises  •  %d kept  /  %d broken"%[d.kept,d.broken])
 	if d.empty_days>2:
 		note(list,"No sales for %d days. Reputation drops daily after two idle days, down to zero."%d.empty_days,RED)

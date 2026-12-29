@@ -148,7 +148,7 @@ func refresh():
 	if active and not shop.league:
 		cancel_walk()
 		cancel_drag()
-	shop.show_league(Store.EVENTS[d.event].attendance if active else 0,d.demo.size()==4,d.event=="cup")
+	shop.show_league(d.booked if active else 0,d.demo.size()==4,d.event=="cup")
 	var physical = [d.items,d.carried,d.cups]
 	if physical!=placed:
 		shop.sync(store.data)
@@ -167,7 +167,7 @@ func save_progress():
 
 func status() -> Array:
 	var d = store.data
-	var result = [d.phase,d.seller.get("status",""),store.can_invite()]
+	var result = [d.phase,d.restocked,d.seller.get("status",""),store.can_invite()]
 	for c in d.customers.values():
 		result.append(c.state)
 		result.append(c.settled)
@@ -622,6 +622,9 @@ func dispatch(cmd: String, arg: String):
 			shop.travel("home")
 			for title in store.catalog.values():
 				if title.active and title.release==d.day: msg = "New release  /  "+title.name
+		"hire":
+			ok = store.hire_clerk()
+			msg = "Clerk hired • $12 paid for this shift"
 		"book":
 			ok = store.schedule_event(arg)
 			if ok: msg = Store.EVENTS[arg].name+" booked for closing time"
