@@ -30,6 +30,9 @@ var tray := {}
 var movement_time := 0.0
 var targets := {}
 var nav: AStarGrid2D
+var guests: Array[Rect2] = []
+var league: Node3D
+var overheads: Array[OmniLight3D] = []
 
 
 func _ready():
@@ -67,6 +70,7 @@ func rebuild(upgrades: Array):
 	var props = preload("res://first_person/props.gd").new()
 	room.add_child(props)
 	props.build(upgrades)
+	overheads.clear()
 	for p in [Vector3(0,3.19,.01),Vector3(-2.47,2.82,2.45),Vector3(2,3.22,2.36),Vector3(.3,2.55,-2.5),Vector3(.3,2.52,-5.25)]:
 		if p.z < -4 and "expand" not in upgrades:
 			continue
@@ -74,9 +78,10 @@ func rebuild(upgrades: Array):
 		lamp.position = p
 		lamp.light_color = Color("fff2dd") if p.z>1 else Color("e1efff")
 		lamp.omni_range = 5
-		lamp.light_energy = .75 if p.z>=0 else .52
+		lamp.light_energy = .75 if p.z>=0 else (.52 if "posters" in upgrades else .24)
 		lamp.shadow_enabled = is_equal_approx(p.z,.01)
 		room.add_child(lamp)
+		overheads.append(lamp)
 	terminal = interior.screen
 	badge = interior.badge
 	sign_board = interior.sign
@@ -84,8 +89,9 @@ func rebuild(upgrades: Array):
 	var far_z = -6.35 if "expand" in upgrades else -3.18
 	bounds = Rect2(-4.16,far_z,8.32,4.51-far_z)
 	obstacles = [Rect2(-3.29,-1.06,1.54,4.31),Rect2(.51,.46,2.04,1.4)]
-	for x in [-3.84,3.84]:
-		obstacles.append(Rect2(x-.5,far_z-.2,1.0,1.05))
+	if "plants" in upgrades:
+		for x in [-3.84,3.84]:
+			obstacles.append(Rect2(x-.5,far_z-.2,1.0,1.05))
 	targets = {
 		"box": [Vector3(1.49,EYE,2.36),Vector3(1.49,1.045,1.16)],
 		"register": [Vector3(-3.65,EYE,1.12),Vector3(-1.5,1.31,1.1)],
@@ -102,6 +108,13 @@ func rebuild(upgrades: Array):
 	if "demo" in upgrades:
 		obstacles.append(Rect2(3.21,-.72,1.3,1.44))
 		targets.demo = [Vector3(2.44,EYE,0),Interior.DEMO+Vector3.UP*1.42]
+	if "link" in upgrades:
+		obstacles.append(Rect2(3.21,Interior.LINK.z-.72,1.3,1.44))
+		targets.link = [Vector3(2.44,EYE,Interior.LINK.z),Interior.LINK+Vector3.UP*1.42]
+	_rebuild_routes()
+
+
+func _rebuild_routes():
 	# Share a collision map between walking and optional tap-to-travel.
 	nav = AStarGrid2D.new()
 	nav.region = Rect2i(-42,-64,85,110)
@@ -120,10 +133,40 @@ func rebuild(upgrades: Array):
 func clear(point: Vector2) -> bool:
 	if not bounds.has_point(point):
 		return false
+	for rect in guests:
+		if rect.has_point(point):
+			return false
 	for rect in obstacles:
 		if rect.has_point(point):
 			return false
 	return true
+
+
+func show_league(attendance: int, linked: bool, cup: bool):
+	if (attendance > 0) == is_instance_valid(league):
+		return
+	path.clear()
+	guests.clear()
+	# Switch off the sales floor lights for the CRTs and restore them after the last lap.
+	for lamp in overheads:
+		lamp.visible = not attendance
+	lights.light_energy = .08 if attendance else .21
+	var env = camera.environment
+	env.ambient_light_color = Color("a3bafa") if attendance else Color("f4f3ff")
+	env.ambient_light_energy = .31 if attendance else .44
+	if attendance:
+		var night = preload("res://first_person/league.gd").new()
+		league = night
+		add_child(night)
+		night.build(attendance,linked,cup)
+		for point in night.positions:
+			guests.append(Rect2(point.x-.32,point.z-.32,.64,.64))
+		camera.position = Vector3(.83,EYE,-.55)
+		camera.look_at(Vector3(4.04,1.85,-1.5 if linked else -.78))
+	else:
+		league.queue_free()
+		league = null
+	_rebuild_routes()
 
 
 func travel(key: String):
@@ -192,8 +235,13 @@ func sync(data: Dictionary):
 	var boxes = data.items.values().filter(func(i): return i.location=="box").size()
 	var back = 0
 	var art = Interior.new(stock)
-	if data.get("demo",[]).size()==2:
-		art.install_demo(data.items[data.demo[1]])
+	if data.get("demo",[]):
+		art.install_demo(data.items[data.demo[1]],Interior.DEMO)
+		if data.demo.size()==4:
+			art.install_demo(data.items[data.demo[3]],Interior.LINK)
+		art.at()
+	if data.get("cups",0)>0:
+		art.trophy(data.cups)
 		art.at()
 	for id in data.items:
 		var item = data.items[id]

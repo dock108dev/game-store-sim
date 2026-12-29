@@ -20,7 +20,8 @@ const COVERS = preload("res://first_person/covers.png")
 const WALL = preload("res://first_person/mural.png")
 const SURFACES = preload("res://first_person/surfaces.png")
 const COUNTER = Rect2(.506,.006,.485,.483)
-const CARTON = Rect2(.004,.505,.49,.49)
+# Blank kraft paper above the old shipping label. Leave a margin for filtering.
+const KRAFT = Rect2(.054,.521,.13,.061)
 const AD = Rect2(.507,.506,.487,.487)
 const Week = preload("res://week_content.gd")
 const WHITE = Color("fff9e6")
@@ -102,13 +103,35 @@ func countertop(p: Vector3, size: Vector2):
 
 
 func carton():
-	box(Vector3.ZERO,Vector3(.408,.314,.366),Color("ae7946"))
-	print_face(Vector3(0,0,.184),Vector2(.409,.315),SURFACES,CARTON)
-	face(surface(SURFACES),local*Vector3(0,.158,0),local.basis.x*.406,-local.basis.z*.365,Color.WHITE,Rect2(.016,.557,.11,.085))
-	box(Vector3(0,.16,0),Vector3(.07,.003,.365),Color("a36535"))
-	box(Vector3(0,.162,0),Vector3(.003,.001,.365),Color("75472e"))
-	for x in [-1,1]:
-		face(surface(SURFACES),local*Vector3(.205*x,0,0),-local.basis.z*x*.365,local.basis.y*.315,Color.WHITE,Rect2(.318,.508,.17,.25))
+	var paper := surface(SURFACES)
+	var ink := surface(null)
+	var tape := Color("a36535")
+	for side in [-1,1]:
+		face(paper,local*Vector3(0,.157*side,0),local.basis.x*.408,-local.basis.z*.366*side,Color.WHITE,KRAFT)
+		face(paper,local*Vector3(0,0,.183*side),local.basis.x*.408*side,local.basis.y*.314,Color.WHITE,KRAFT)
+		face(paper,local*Vector3(.204*side,0,0),-local.basis.z*.366*side,local.basis.y*.314,Color.WHITE,KRAFT)
+		box(Vector3(0,.105,.184*side),Vector3(.07,.105,.002),tape)
+		# A pair of upright arrows printed on each short end.
+		var across: Vector3 = -local.basis.z*side
+		var up := local.basis.y
+		var center := local*Vector3(.205*side,0,0)
+		face(ink,center-up*.084,across*.185,up*.014,INK)
+		for offset in [-.045,.045]:
+			var base: Vector3 = center+across*offset
+			face(ink,base,across*.019,up*.128,INK)
+			for tip in [-1,1]:
+				face(ink,base+across*tip*.017+up*.052,
+					(across+up*tip)*.009,(up-across*tip)*.04,INK)
+	box(Vector3(0,.158,0),Vector3(.07,.003,.366),tape)
+	box(Vector3(0,.16,0),Vector3(.003,.001,.366),Color("75472e"))
+	# A fictional store waybill and decorative bars with no tracking data.
+	box(Vector3(-.103,0,.185),Vector3(.167,.183,.003),WHITE)
+	box(Vector3(-.103,.079,.187),Vector3(.167,.025,.002),Color("057573"))
+	sign_text(Vector3(-.103,.025,.189),"REPLAY\nJUNCTION",.026,INK,true)
+	for i in 20:
+		face(ink,local*Vector3(-.169+i*.007,-.05,.188),
+			local.basis.x*(.005 if i%3 else .002),local.basis.y*.042,INK)
+	box(Vector3(.119,-.055,.185),Vector3(.129,.056,.003),RED,Basis(Vector3.BACK,.17))
 
 
 func print_face(p: Vector3, size: Vector2, image: Texture2D, region := FULL, tint := Color.WHITE):

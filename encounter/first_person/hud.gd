@@ -30,6 +30,7 @@ var alert_timer := 0.0
 var large := false
 var contrast := false
 var clock: Label
+var preview_id := ""
 
 
 func _ink(tint: Color) -> Color:
@@ -164,6 +165,7 @@ func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 		icon.free()
 	var day_text = row(day,true,0)
 	var phase = {"prep":"Setting up","open":"Open","closing":"Closing","report":"Closed","bankrupt":"Closed"}[d.phase]
+	if store.event_active(): phase = "Race night"
 	text(day_text,"Day %d"%d.day,16,WHITE,true)
 	clock = text(day_text,phase,12,GOLD,true)
 	var cash = row(card(top,7),true,1)
@@ -218,6 +220,8 @@ func count_at(location: String, product := "") -> int:
 func prep(col: BoxContainer):
 	var d = store.data
 	var copies = count_at("box")
+	if d.event:
+		note(col,"Tonight  •  "+store.EVENTS[d.event].name,GOLD)
 	var remaining = d.items.values().filter(func(i): return i.location=="backroom" and i.available_day<=d.day).size()
 	var occupied := 0
 	for i in d.items.values():
@@ -250,6 +254,8 @@ func prep(col: BoxContainer):
 		text(col,"Two starter packs" if d.day==1 and d.next_id==7 and copies==6 else "Delivery ready",19,WHITE,true)
 		text(col,"%d copies"%copies + ("  •  Walk to delivery" if d.settings.hints else ""),14,SKY)
 		primary = button(col,"Unpack delivery","receive","",true)
+		if d.day==1 and d.settings.hints:
+			button(col,"Preview $8 posters  ·  Desk → Upgrades","preview","posters")
 		return
 	var line = row(col)
 	text(line,"Shelf  %d / %d"%[occupied,store.capacity()],16,WHITE,true).size_flags_horizontal = SIZE_EXPAND_FILL
@@ -271,6 +277,14 @@ func prep(col: BoxContainer):
 
 func trading(col: BoxContainer, scanning: bool):
 	var d = store.data
+	if store.event_active():
+		var meet = store.EVENTS[d.event]
+		note(col,"%s  •  %d racers"%[meet.name,meet.attendance],GOLD,17)
+		var race = row(col)
+		primary = button(race,"Race a lap","demo","",true)
+		primary.size_flags_horizontal = SIZE_EXPAND_FILL
+		button(race,"Finish  +"+money(meet.income),"finish_event")
+		return
 	var first = d.customers[d.queue.front()] if d.queue else {}
 	var trade = d.seller.status in ["ready","counter","accepted"]
 	var title = row(col)
@@ -382,6 +396,9 @@ func show_page(which: String, keep := false):
 	cleanup(overlay)
 	reset_stick()
 	page = which
+	if which=="Preview":
+		show_preview()
+		return
 	overlay = ColorRect.new()
 	overlay.color = Color("08122fab")
 	add_child(overlay)
@@ -405,6 +422,26 @@ func show_page(which: String, keep := false):
 	scroll.set_deferred("scroll_vertical",prior)
 	if is_instance_valid(alert):
 		alert.move_to_front()
+
+
+func show_preview():
+	main.hide()
+	overlay = Control.new()
+	add_child(overlay)
+	overlay.size = size
+	var u = store.upgrades[preview_id]
+	var panel = card(overlay,10)
+	var col = row(panel,true)
+	var title = "Preview  /  "+u.name
+	if preview_id in ["expand","link"]: title += " + prerequisites"
+	note(col,title,GOLD)
+	var actions = row(col)
+	button(actions,"Back","back")
+	var buy = button(actions,"Buy "+money(u.cost)+"  ·  Rep %d"%u.rep,"upgrade",preview_id,true)
+	buy.size_flags_horizontal = SIZE_EXPAND_FILL
+	buy.disabled = not store.can_upgrade(preview_id)
+	var w = minf(size.x-20,490)
+	set_place(panel,(size.x-w)*.5,size.y-126,w,114)
 
 
 func item_card(product: String, detail: String) -> VBoxContainer:
@@ -546,11 +583,44 @@ func demo_buttons():
 	if "demo" not in d.upgrades:
 		return
 	if d.demo:
-		note(list,"GX and Curb reserved until close." + (" Best %.2f s."%(d.best*.001) if d.best else ""))
+		note(list,("Two GX sets and two Curb discs reserved." if d.demo.size()==4 else "GX and Curb reserved until close.") + (" Best %.2f s."%(d.best*.001) if d.best else ""))
 		button(list,"Play Curb Circuit 02","demo","",true)
 	elif d.phase=="prep":
 		note(list,"Use a spare GX and Curb until close. Keep another Curb on sale for racers.")
 		button(list,"Set up racing demo","setup_demo")
+
+
+func race_nights():
+	var d = store.data
+	note(list,"%d nights hosted   •   %d cups   •   %s cash"%[d.events_hosted,d.cups,money(d.cash)],MINT)
+	if d.event:
+		var booked = store.EVENTS[d.event]
+		note(list,booked.name,GOLD,19)
+		if d.event_done:
+			note(list,"Jo collected %s from %d racers. See you next week!"%[money(d.event_income),d.attendance])
+		elif store.event_active():
+			note(list,"The crowd is here. Race a lap or finish the night to collect entry fees.")
+		else:
+			note(list,"Booked for tonight. Close admission and serve the last shopper to start. Gear returns after counting the till.")
+		return
+	if d.cups:
+		note(list,"Jo  /  “Everyone’s asking when they can defend the cup. Want me to bring the bracket?”",WHITE,16)
+	elif d.events_hosted:
+		note(list,"Jo  /  “Word got around at school. Can we run two machines side by side?”",WHITE,16)
+	else:
+		note(list,"Jo  /  “My friends keep comparing lap times. Can we settle it here after closing?”",WHITE,16)
+	note(list,"Book before opening. A linked race uses two GX sets, each with its own Curb disc. Gear stays off sale until you count the till.")
+	if "demo" not in d.upgrades:
+		button(list,"Find a demo booth","page","Upgrades")
+	elif not d.demo and d.phase=="prep":
+		button(list,"Set up racing demo","setup_demo","",true)
+	for meet in store.event_options():
+		var box = row(card(list,11,Color("203455")),true)
+		text(box,meet.name,17,WHITE,true)
+		note(box,meet.description)
+		note(box,"Entry fees %s   •   Net +%s"%[money(meet.income),money(meet.income-meet.cost)],MINT)
+		if meet.reason: note(box,meet.reason,GOLD)
+		button(box,"Book for "+money(meet.cost),"book",meet.id).disabled = meet.reason!=""
 
 
 func pages(which: String):
@@ -572,12 +642,14 @@ func pages(which: String):
 				button(list,"Call Kit about a used racer","invite")
 			for target in ["Requests","Stock","Supplier","Upgrades","Settings","How to play"]:
 				button(list,target,"page",target)
+			button(list,"Race nights","page","Race nights")
 			demo_buttons()
 			var places = row(list)
 			for target in ["home","box","register"]:
 				button(places,{"home":"Floor","box":"Delivery","register":"Till"}[target],"visit",target).size_flags_horizontal = SIZE_EXPAND_FILL
 			if not no_checkpoint: button(list,"Save shop","save")
 			button(list,"Start over…","page","Restart")
+		"Race nights": race_nights()
 		"Settings": settings_page()
 		"Customer": customer_page()
 		"Requests": requests_page()
@@ -621,13 +693,17 @@ func pages(which: String):
 					b.disabled = d.phase not in ["prep","open"] or (d.phase=="open" and i.location!="backroom") or i.location not in ["shelf","backroom"] or d.carried!="" or i.available_day>d.day
 		"Upgrades":
 			note(list,"Reputation %d / 100    ·    %s cash"%[d.rep,money(d.cash)],MINT)
+			note(list,"%d display slots  •  %s"%[store.capacity(),"Expanded shop" if "expand" in d.upgrades else "Starter unit"])
+			button(list,"Race nights with Jo","page","Race nights")
 			for id in store.upgrades:
 				var u = store.upgrades[id]
 				var box = row(card(list,11,Color("203455")),true)
 				text(box,u.name,17,WHITE,true)
 				note(box,u.description)
 				var b = button(box,"Installed" if id in d.upgrades else "Buy %s  ·  Rep %d"%[money(u.cost),u.rep],"upgrade",id)
-				b.disabled = d.phase!="prep" or id in d.upgrades or u.cost>d.cash or u.rep>d.rep or (id=="expand" and "rack" not in d.upgrades)
+				b.disabled = not store.can_upgrade(id)
+				if id not in d.upgrades and d.phase=="prep":
+					button(box,"Preview in shop","preview",id)
 			demo_buttons()
 		"Close","Open":
 			if which=="Close":
@@ -678,8 +754,16 @@ func report():
 		note(list,"Rent unpaid. You needed %s more."%money(d.rent-d.cash),RED,17)
 	else:
 		note(list,"Rep %d  •  %d earned  •  %d repeat visits"%[d.rep,d.rep_gain,d.regulars],MINT,16)
+	var fee = 0
+	if d.event_done:
+		var meet = store.EVENTS[d.event]
+		fee = meet.cost
+		note(list,"%s  •  %d racers"%[meet.name,d.attendance],GOLD,17)
+		note(list,"Tickets %s  −  hosting %s  =  %s net"%[money(d.event_income),money(fee),money(d.event_income-fee)],MINT)
+		if d.event=="cup":
+			note(list,"Jo  /  “We used to meet in my basement. Now the whole mall shows up.”" if d.cups==1 else "Community cups hosted  •  %d"%d.cups,WHITE)
 	for pair in [["Opening cash",d.opening_cash],["Sales",d.revenue],["Cost of sales",d.revenue-d.margin],
-			["Gross profit",d.margin],["Stock & upgrades",d.spent],["Rent due" if failed else "Rent paid",d.rent],["Closing cash",d.cash]]:
+			["Gross profit",d.margin],["Stock & upgrades",d.spent-fee],["Rent due" if failed else "Rent paid",d.rent],["Closing cash",d.cash]]:
 		var line = row(list)
 		text(line,pair[0],15,SKY).size_flags_horizontal = SIZE_EXPAND_FILL
 		text(line,money(pair[1]),16,WHITE,true)

@@ -86,6 +86,9 @@ def run_basic_checks(work, output, render=False):
     run_check(work, output, 'ssot', ['--headless', '--script', 'res://scripts/test_ssot.gd'])
     run_check(work, output, 'security', ['--headless', '--script', 'res://scripts/test_security.gd'])
     run_check(work, output, 'storage', ['--headless', '--script', 'res://scripts/test_storage.gd'])
+    for name in ['league', 'growth', 'preview']:
+        run_check(work, output, 'first-person-' + name,
+                  ['--headless', '--fixed-fps', '30', '--script', 'res://first_person/test_' + name + '.gd'])
     run_check(work, output, 'price-request', ['--headless', '--fixed-fps', '30', '--script', 'res://scripts/test_price_request.gd'])
     for mode in ['headless'] + (['normal', 'retina'] if render else []):
         run_check(work, output, 'presentation-' + mode, (['--headless'] if mode == 'headless' else []) + ['--fixed-fps', '30', '--script', 'res://scripts/test_presentation.gd'] + (['--', '--retina'] if mode == 'retina' else []))

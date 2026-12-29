@@ -1,0 +1,211 @@
+extends Node3D
+## After-hours crowd and broadcast. No shop inventory or receipts live here.
+const Interior = preload("res://first_person/interior.gd")
+const Art = preload("res://first_person/fixtures.gd")
+const AQUA := Color("5dfbea")
+const CORAL := Color("ff493b")
+# X/Z pairs. Keep the central aisle, register and rear rack approaches clear.
+const FANS := [
+	Vector2(2.99,.83), Vector2(1.97,.05), Vector2(3.14,-.83),
+	Vector2(3.04,-2.61), Vector2(2.18,-3.85), Vector2(2.94,-4.31),
+	Vector2(1.52,-1.58), Vector2(1.57,-3.03), Vector2(3.84,1.02), Vector2(3.58,-4.93),
+]
+const LOOKS := [2, 1, 5, 6, 3, 4, 0, 2, 6, 1]
+var positions: Array[Vector3] = []
+var _actors: Array[Fan] = []
+var _feeds: Array[Broadcast] = []
+var _heat := 0
+var _rest := 0.0
+var _time := 0.0
+var _frame := 0.0
+
+
+# Use the actual racing game's course, vehicles and timing without routing
+# the owner's keys or best time to the league displays.
+class Broadcast extends "res://first_person/demo.gd":
+	var driver := 0
+	var rival: Broadcast
+
+	func _ready():
+		super._ready()
+		set_process_input(false)
+		set_process(false)
+		for button in [start, leave, left, right]:
+			button.hide()
+		race = Race.RUNNING
+
+	func _set_grid():
+		traffic = [0, 1, -1, 0, 1, 0, -1, -1, 0, 1, 1, 0]
+
+	func reset_lap():
+		score = 0
+		distance = 0
+		elapsed = 0
+		race = Race.RUNNING
+		target = 0
+		lane = 0
+
+	func advance(dt: float, heat: int):
+		if race != Race.RUNNING:
+			return
+		if _depth(score) < 15.0:
+			target = (1 if driver else -1) if traffic[score] == 0 else 0
+		if rival:
+			# One driver brakes into the first turns, the other lifts off on
+			# the home stretch. Both clocks and the traffic grid stay in sync.
+			var late_charge := (driver + heat)%2 == 0
+			var braking := elapsed < 6.0 if late_charge else elapsed > 7.0
+			if braking:
+				distance -= minf(distance,dt*(1.6 if late_charge else 2.6))
+		super._process(dt)
+		start.hide()
+
+	func _car(point: Vector2, scale_at_z: float, paint: Color, player: bool):
+		super._car(point,scale_at_z,Color("ef434a") if player and driver else paint,player)
+
+	func _hud():
+		var label := "P%d   •   %02d / %d" % [driver + 1, score, GOAL]
+		if rival:
+			var gap := rival.distance - distance
+			if gap > 4.0 and rival.race == Race.RUNNING:
+				var depth := 5.0/(5.0+gap)
+				_car(_road(rival.lane,depth),depth,Color("2167ee") if driver else Color("ef434a"),false)
+			if race == Race.WIN:
+				label = "P%d   •   " % (driver+1)
+				label += "2ND" if rival.race == Race.WIN and rival.elapsed < elapsed else "WINNER"
+			elif absf(gap) > .3:
+				label += "   LEAD" if gap < 0 else "   CHASE"
+		elif race == Race.WIN:
+			label = "FINISH!"
+		draw_rect(Rect2(0,0,size.x,38), INK)
+		draw_string(font,Vector2(14,27),label,HORIZONTAL_ALIGNMENT_LEFT,-1,23,GOLD)
+		draw_string(font,Vector2(0,27),"%.2f s  "%elapsed,HORIZONTAL_ALIGNMENT_RIGHT,size.x,23,WHITE)
+		draw_rect(Rect2(0,37,size.x*score/GOAL,4),GOLD)
+
+
+class Fan extends "res://first_person/shopper.gd":
+	func watch(dt: float, cheer: float):
+		pose(dt,false,false)
+		_head.rotation.x -= .24 + .07*cheer
+		# Lift the upper arm and bend the elbow for a short fist pump.
+		_arms[0].rotation.x -= 1.9*cheer
+		_forearms[0].rotation.x -= .86*cheer
+
+
+func build(attendance: int, linked: bool, final_round: bool):
+	var art := Art.new(self)
+	var booths := [Interior.DEMO]
+	if linked:
+		booths.append(Interior.LINK)
+	for i in booths.size():
+		var origin: Vector3 = booths[i]
+		_spawn(4 if i==0 else 0, origin - Vector3.RIGHT*.96, origin, true)
+		var texture := _race(i)
+		_screen(texture, origin + Vector3(-.317,1.42,0), Vector2(.8,.56))
+		if i==0:
+			_marquee(art,texture,linked,final_round)
+		var light := OmniLight3D.new()
+		light.position = origin + Vector3(-.63,1.64,.24)
+		light.light_color = AQUA if i==0 else CORAL
+		light.light_energy = .52
+		light.omni_range = 1.95
+		add_child(light)
+	if linked:
+		_feeds[0].rival = _feeds[1]
+		_feeds[1].rival = _feeds[0]
+	var spill := OmniLight3D.new()
+	spill.light_color = Color("899cfe")
+	spill.position = Vector3(3.56,2.34,-1.72)
+	spill.light_energy = 1.35
+	spill.omni_range = 3.9
+	add_child(spill)
+	art.finish()
+	for i in attendance - booths.size():
+		var spot: Vector2 = FANS[i]
+		_spawn(LOOKS[i], Vector3(spot.x,0,spot.y), Vector3(4.04,0,-1.72))
+
+
+func _spawn(look: int, spot: Vector3, target: Vector3, playing := false):
+	var actor := Fan.new(look)
+	add_child(actor)
+	actor.position = spot
+	actor.rotation.y = atan2(target.x-spot.x,target.z-spot.z)
+	actor.pose(.26,false,false,false,false,playing)
+	Art.shadow(actor,Vector3.ZERO,Vector2(.95,.66),.73)
+	positions.append(spot)
+	_actors.append(actor)
+
+
+func _race(driver: int) -> ViewportTexture:
+	var crt := SubViewport.new()
+	crt.size = Vector2i(512,360)
+	crt.disable_3d = true
+	crt.gui_disable_input = true
+	crt.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(crt)
+	var game := Broadcast.new()
+	game.driver = driver
+	crt.add_child(game)
+	_feeds.append(game)
+	return crt.get_texture()
+
+
+func _screen(texture: Texture2D, point: Vector3, size: Vector2):
+	var screen := MeshInstance3D.new()
+	var face := QuadMesh.new()
+	face.size = size
+	var surface := StandardMaterial3D.new()
+	surface.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	surface.albedo_texture = texture
+	face.material = surface
+	screen.mesh = face
+	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	screen.rotation.y = -PI/2
+	screen.position = point
+	add_child(screen)
+
+
+func _marquee(art, feed: Texture2D, linked: bool, final_round: bool):
+	var title := "CURB CIRCUIT   /   TIME TRIALS"
+	if linked:
+		title = "LAN   /   CUP FINAL" if final_round else "LAN   /   LEAGUE NIGHT"
+	var accent := Art.YELLOW if final_round else AQUA
+	var center := Vector3(4.36,0,-1.72)
+	art.at(center,-PI/2)
+	for side in [-1,1]:
+		art.box(Vector3(side*.68,3.22,0),Vector3(.036,.48,.036),Art.METAL)
+	art.box(Vector3(0,2.27,0),Vector3(2.07,1.77,.13),Art.INK)
+	art.box(Vector3(0,2.92,.07),Vector3(2.03,.36,.03),accent)
+	art.sign_text(Vector3(0,2.92,.09),title,.109,Art.INK,true)
+	_screen(feed,center+Vector3(-.07,2.064,0),Vector2(1.78,1.25))
+	for side in [-1,1]:
+		for step in 20:
+			art.box(Vector3(side*.955,1.45+.065*step,.071),Vector3(.064,.064,.01),
+					Art.WHITE if step%2 else Art.INK)
+		art.box(Vector3(side*.99,2.065,.071),Vector3(.018,1.29,.01),accent)
+
+
+func _process(delta: float):
+	_time += delta
+	_frame += delta
+	# Limit the offscreen CRTs to 15 Hz even on 120 Hz devices.
+	if _frame >= 1.0/15:
+		var finished := true
+		for game in _feeds:
+			game.advance(minf(_frame,.15),_heat)
+			game.get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
+			finished = finished and game.race != Broadcast.Race.RUNNING
+		if finished:
+			_rest += _frame
+			if _rest >= 1.5:
+				_rest = 0
+				_heat += 1
+				for game in _feeds:
+					game.reset_lap()
+		_frame = 0
+	for i in _actors.size():
+		if i < _feeds.size():
+			_actors[i].pose(delta,false,false,false,false,true)
+		else:
+			var wave := maxf(0,sin(_time*2.28-i*.66))
+			_actors[i].watch(delta,wave*wave*wave)
