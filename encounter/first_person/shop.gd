@@ -707,6 +707,7 @@ func dispatch(cmd: String, arg: String):
 			demo.best_ms = d.best
 			hud.add_child(demo)
 			hud.main.hide()
+			demo.improved.connect(record_lap)
 			demo.finished.connect(end_demo)
 			return
 		"reset":
@@ -734,13 +735,23 @@ func dispatch(cmd: String, arg: String):
 		hud.show_page("Report")
 
 
-func end_demo(score: int):
-	store.data.best = demo.best_ms
+func record_lap(ms: int):
+	if not demo or demo.race != Demo.Race.WIN or ms <= 0 or (store.data.best and ms >= store.data.best):
+		return
+	store.data.best = ms
 	save_progress()
+
+
+func end_demo(score: int):
+	if not demo:
+		return
+	if failed_save:
+		save_progress()
 	demo.queue_free()
 	demo = null
 	refresh_hud()
-	hud.toast("Curb Circuit 02  /  %d passed"%score)
+	if not failed_save:
+		hud.toast("Curb Circuit 02  /  %d passed"%score)
 
 
 func clear_scan():
