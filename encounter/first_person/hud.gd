@@ -694,11 +694,11 @@ func report():
 		else:
 			note(list,"Check Requests before your next order.",GOLD)
 		button(list,"Start day %d"%(d.day+1),"advance","",true)
-	if d.reorder:
+	if d.reorder and not failed:
 		note(list,"Check tomorrow’s supplier for "+store.catalog[d.reorder].name+".",GOLD)
 	note(list,"Promises  •  %d kept  /  %d broken"%[d.kept,d.broken])
 	if d.empty_days>2:
-		note(list,"No service for %d days. Lost 1 reputation."%d.empty_days,RED)
+		note(list,"No sales for %d days. Reputation drops daily after two idle days, down to zero."%d.empty_days,RED)
 	if d.trials:
 		note(list,"Trial shoppers spent %.1f s en route to the till and waiting."%d.demo_wait)
 		note(list,"Demo  •  %d tries  /  %d sales  /  %d stockouts  /  %s profit"%[d.trials,d.conversions,d.stockouts,money(d.demo_margin)])
