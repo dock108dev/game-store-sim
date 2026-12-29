@@ -7,6 +7,7 @@ const JANUARY = preload("res://first_person/january.svg")
 const GRAPHICS = ["kite","worm","pearl","camp","turbo","toast","ring","grid","pet","ash",
 	"lake","vector","zip","arc","apad","link","aav","wheel","stick","case",
 	"cells","remote","acard","light","zine"]
+const SUPPLIES = preload("res://first_person/supplies.svg")
 const PACKS = preload("res://first_person/packs.svg")
 const PACK_REGIONS = {
 	"pad":Rect2(.502,.004,.246,.492), "card":Rect2(.752,.004,.246,.492),
@@ -221,9 +222,14 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 			art.box(Vector3(0,.049,.0102),Vector3(.141,.032,.001),YELLOW)
 			art.sign_text(Vector3(0,.049,.011),"OFFICIAL GUIDE",.014,INK)
 	else:
-		var graphic := "case" if product=="wallet" else product
-		var pack: Rect2 = region(graphic) if graphic in GRAPHICS else PACK_REGIONS[graphic]
-		var texture := JANUARY if graphic in GRAPHICS else PACKS
+		var pack: Rect2
+		var texture: Texture2D
+		if product in ["wallet","cells"]:
+			texture = SUPPLIES
+			pack = Rect2(.501 if product=="wallet" else .001,.002,.498,.996)
+		else:
+			pack = region(product) if product in GRAPHICS else PACK_REGIONS[product]
+			texture = JANUARY if product in GRAPHICS else PACKS
 		art.print_face(Vector3(0,.008,depth+.0002),Vector2(.139,.139),texture,pack)
 		art.box(Vector3(0,-.048,depth+.0005),Vector3(.14,.028,.0005),INK)
 		art.sign_text(Vector3(0,-.048,depth+.001),title,.013 if title.length()<13 else .010,WHITE,true)
@@ -250,7 +256,7 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 	for i in 2:
 		var bar := Vector3((i-.5)*.064,.006,.001)
 		art.box(bar,Vector3(.058,.029,.001),INK)
-		art.sign_text(bar+Vector3(0,0,.001),platform if not i else "NTSC",.013,YELLOW)
+		art.sign_text(bar+Vector3(0,0,.001),platform if not i else (info.model if info.model else "NTSC"),.013,YELLOW)
 	for i in 4:
 		art.box(Vector3(-.009,-.024-i*.006,.001),Vector3(.081 if i==3 else .108,.002,.001),METAL)
 	art.sign_text(Vector3(-.038,-.071,.001),"© 2003",.008)

@@ -12,6 +12,8 @@ func _initialize():
 		var labels := model.get_children().filter(func(n): return n is Label3D).map(func(n): return n.text)
 		assert(p.name in labels and "$9.00" in labels)
 		assert(labels.any(func(t): return p.platform in t))
+		if p.model:
+			assert(model.find_children("*", "Label3D", true, false).any(func(n): return n.text==p.model))
 		if p.type=="Game":
 			assert(Rect2(0,0,1,1).encloses(Art.region(product)))
 			assert(Art.sleeve(product).get_width()>0)

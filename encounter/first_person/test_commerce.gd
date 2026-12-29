@@ -275,7 +275,45 @@ func january() -> void:
 	check(not store._compatible({"name":"Dale","product":"arc","addon":"pad","used_only":false},[{"product":"arc"},{"product":"pad"}]), "Arc rejects GX accessory")
 
 
+func second_choice() -> void:
+	store = Store.new()
+	var d: Dictionary = store.data
+	d.seed = 7
+	d.day = 18
+	d.cash = 50000
+	d.opening_cash = d.cash
+	d.rep = 40
+	check(store.upgrade("mat") and store.order("arc",1) and store.order("gx",1) and store.receive() and store.open(), "Open a test mat")
+	d.seller.status = "ready"
+	check(store.inspect_trade() and store.offer(d.seller.floor) and store.purchase_used(), "Test Sam’s GX")
+	check(store.close() and store.finalize() and store.advance(), "Next day")
+	check(store.receive(), "Two new alternatives")
+	display("9",8800,0)
+	display("7",9500,2)
+	display("8",8000,4)
+	check(store.open(), "Welcome Quinn")
+	var key := "day19-00"
+	var c = d.customers[key]
+	check(c.name=="Quinn" and store.selection(c)==["9"], "Only the used good GX qualifies")
+	check(not store._compatible(c,[d.items["8"]]), "Reject discounted new GX")
+	check(not store._compatible(c,[d.items["9"].merged({"condition":"fair"},true)]), "Reject worn set")
+	d.items["7"].price = 8900
+	check(store.selection(c)==["7"], "Affordable requested Arc wins")
+	d.items["7"].price = 9500
+	Visitors.new(store).step(7)
+	check(store.scan(key), "Scan substitute")
+	resume()
+	check(store.sale(key) and store.data.receipts[0].lines[0].id=="9", "Ring up the exact GX")
+	resume()
+	var invitations := []
+	for day in [29,31,33,35]:
+		store.data.day = day
+		invitations.append(Store.Campaign.poster(store))
+	check(invitations==["TIME TRIAL\nASK JO","LAN LEAGUE\nASK JO","MALL CUP\nASK JO","TIME TRIAL\nASK JO"] and not store.data.event, "Rotate invitations without booking")
+
+
 func _initialize() -> void:
+	second_choice()
 	restock_matrix()
 	january()
 	catalog()

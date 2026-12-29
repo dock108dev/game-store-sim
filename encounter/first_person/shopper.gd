@@ -12,6 +12,16 @@ const LOOKS = [
 	["e7a379", "463329", "314161", "e46538", "446482"],
 	["ae6942", "392525", "74334e", "f8c48d", "343746"],
 ]
+# Keep the same silhouette and jacket across visits, including older saves
+# and the same person arriving on the other side of the trade counter.
+const WARDROBE = {
+	"Kit":[4, "236ba1", "f8dc62"], "Dale":[5, "763332", "f6b067"],
+	"Jo":[4, "245e56", "e9f7dc"], "Quinn":[5, "6d5493", "d4cdf2"],
+	"Morgan":[5, "385570", "f8b058"], "Nell":[5, "ad3155", "f2dfc8"],
+	"Chris":[4, "453472", "b9b5eb"], "Jamie":[5, "145465", "e7af3d"],
+	"Drew":[4, "773622", "edc28e"], "Leon":[4, "3b4658", "b4cfdf"],
+	"Rae":[5, "8c5425", "f8eeca"], "Charlie":[4, "345387", "e4edfa"]
+}
 const INK = Color("231e2a")
 const CREAM = Color("fff4e0")
 const HIP_HEIGHT = .844
@@ -94,13 +104,15 @@ class Part:
 		shape(color, [[0, 0, 0], [0, width, width], [length, tip, tip], [length, 0, 0]], start, 6, basis)
 
 
-func _init(appearance: int):
+func _init(appearance: int, customer := ""):
+	var outfit: Array = WARDROBE.get(customer, [])
+	if outfit: appearance = outfit[0]
 	_look = appearance
 	var palette = LOOKS[appearance]
 	var skin := Color(palette[0])
 	var hair := Color(palette[1])
-	var top := Color(palette[2])
-	var trim := Color(palette[3])
+	var top := Color(outfit[1] if outfit else palette[2])
+	var trim := Color(outfit[2] if outfit else palette[3])
 	var denim := Color(palette[4])
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true

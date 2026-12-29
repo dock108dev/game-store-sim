@@ -112,7 +112,7 @@ func people(visitors: Array, delta: float):
 	for v in visitors:
 		var spawned := not actors.has(v.id)
 		if spawned:
-			var person = Shopper.new(v.appearance)
+			var person = Shopper.new(v.appearance, v.get("name",""))
 			add_child(person)
 			Art.shadow(person, Vector3.ZERO, Vector2(1.05, .66))
 			actors[v.id] = person

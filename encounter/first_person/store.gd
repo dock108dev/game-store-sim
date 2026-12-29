@@ -731,15 +731,25 @@ func _valid_addon(c: Dictionary) -> bool:
 
 
 func _alternative(c: Dictionary) -> String:
+	if c.name == "Quinn" and c.product == "arc" and not c.addon:
+		return "gx"
 	if c.name == "Harper" and c.product == "rally" and not c.addon and data.hold.get("name") != c.name:
 		return "curb"
 	return ""
 
 
+# Apply the same rule to shelf choices, reserved baskets and paid receipts.
+# A cheaper new box or a repaired fair-grade set cannot stand in for this trade.
+func _suitable(c: Dictionary, unit: Dictionary) -> bool:
+	if c.name == "Quinn" and unit.product == "gx":
+		return unit.kind == "used" and unit.condition == "good" and unit.price <= c.budget
+	return true
+
+
 func _best(product: String, c: Dictionary, taken: Array) -> String:
 	var best := ""
 	for id in data.items:
-		if id in taken or not _eligible(id, c, product):
+		if id in taken or not _eligible(id, c, product) or not _suitable(c, data.items[id]):
 			continue
 		if id == data.hold.get("unit",""):
 			return id
@@ -768,6 +778,8 @@ func _compatible(c: Dictionary, units: Array) -> bool:
 	if units.size() != expected.size() or not _valid_addon(c):
 		return false
 	for i in expected.size():
+		if not _suitable(c, units[i]):
+			return false
 		if units[i].product != expected[i] and units[i].product != _alternative(c):
 			return false
 	return not c.used_only or units[0].kind == "used"
@@ -1467,7 +1479,8 @@ func _valid_receipts(d: Dictionary) -> bool:
 			cost += line.cost
 			total += line.price
 		if not _fields(c, CUSTOMER) or receipt.name != c.name or not _compatible(c, receipt.lines.map(
-				func(line): return {"product":line.product,"kind":"new" if line.condition == "new" else "used"})):
+				func(line): return {"product":line.product, "condition":line.condition, "price":line.price,
+						"kind":"new" if line.condition == "new" else "used"})):
 			return false
 		if total != receipt.total or cost != receipt.cost:
 			return false

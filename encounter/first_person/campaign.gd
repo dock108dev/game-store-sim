@@ -133,8 +133,21 @@ static func appointment(day: int) -> String:
 	return ""
 
 
+# Each two-day invitation highlights an existing event without charging a fee,
+# reserving equipment or taking away the option of a small time trial.
+static func invitation(day: int) -> String:
+	if day < 29:
+		return ""
+	return ["qualifier", "lan", "cup"][floori((day - 29) * 0.5) % 3]
+
+
 static func poster(store) -> String:
 	var day: int = store.data.day
+	if day >= 29:
+		var booked: String = store.data.event
+		var event := booked if booked else invitation(day)
+		var title: String = {"qualifier":"TIME TRIAL", "lan":"LAN LEAGUE", "cup":"MALL CUP"}[event]
+		return title + ("\nBOOKED" if booked else "\nASK JO")
 	for key in RELEASES:
 		var release: int = store.catalog[key].release
 		if day <= release and day >= release - 2:

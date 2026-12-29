@@ -95,7 +95,9 @@ const JOBS = {
 static func conversation(store, c: Dictionary) -> Dictionary:
 	var profile_row: Dictionary = store.profile(c.name)
 	var reason := ""
-	if c.name == "Charlie":
+	if c.name == "Quinn":
+		reason = "I’ve got $90 for an Arc. A used GX in good shape works too. I only need one pad."
+	elif c.name == "Charlie":
 		reason = "We play Orbit together at a friend’s. We need a GX with two pads at home."
 	elif c.name == "Kit" and c.product == "worm":
 		reason = "Two Zips at home. Two copies and a lead for $65?" if c.addon else "Only one Zip. One solo copy is plenty."
@@ -145,6 +147,9 @@ static func _appointments(store, rows: Array) -> void:
 		16: rows.append(job(store, "aav"))
 		17: rows.append(_regular("Rae", "pet"))
 		18: rows.append(_buyer("Alex", "wheel", 4900, 0))
+		19:
+			if "mat" in d.upgrades:
+				rows.append(_buyer("Quinn", "arc", 9000, 5))
 		27: rows.append(_regular("Leon", "vector"))
 	if d.day >= 8:
 		# Keep hardware demand alive between launches. The interest roll uses

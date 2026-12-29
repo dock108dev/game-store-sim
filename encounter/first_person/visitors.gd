@@ -121,7 +121,7 @@ func people() -> Array:
 		var unit = lines[0] if lines else {}
 		var extra = lines[1] if lines.size()>1 else {}
 		result.append({
-			"id": id, "appearance": c.appearance, "product": c.product,
+			"id": id, "name": c.name, "appearance": c.appearance, "product": c.product,
 			"fixture": c.fixture, "slot": state.data.queue.find(id), "line": c.line,
 			"lines":lines, "scanned":c.scanned, "demo":c.demo, "unit":unit, "extra":extra, "from_till":c.decision in ["sold","declined"],
 			"carrying": c.decision in ["buy","sold"], "route": route, "t": c.t,
@@ -129,7 +129,7 @@ func people() -> Array:
 	var row: Dictionary = state.data.seller
 	if not row.is_empty() and row.t > 0.0:
 		result.append({
-			"id": "seller-%d" % state.data.day, "appearance": 6 if row.name == "Sam" else 5, "product": row.product,
+			"id": "seller-%d" % state.data.day, "name": row.name, "appearance": 6 if row.name == "Sam" else 5, "product": row.product,
 			"unit":{"product":row.product,"kind":"used","condition":row.condition,"price":0},
 			"fixture": 0, "slot": -1, "line": -1.0, "carrying": row.status != "completed",
 			"route": "seller", "t": row.t,
