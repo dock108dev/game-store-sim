@@ -1128,7 +1128,7 @@ func advance() -> bool:
 	if data.phase != "report":
 		return _fail("Finish the day first.")
 	data.day += 1
-	Service.advance(data)
+	Service.advance(data,catalog)
 	data.invested = 0
 	data.kept_today = 0
 	for key in ["phase", "clock", "sold", "missed", "margin", "revenue", "rent", "spent",
@@ -1181,7 +1181,7 @@ func _fields(row, schema: Dictionary) -> bool:
 func _valid_stock(d: Dictionary) -> bool:
 	if d.items.size() > MAX_COPIES or (d.carried != "" and not d.items.has(d.carried)):
 		return false
-	if d.total_sold + d.items.size() != d.next_id - 1:
+	if d.total_sold + d.items.size() + d.service.discarded != d.next_id - 1:
 		return false
 	if d.stack:
 		if not d.carried or d.phase != "prep" or d.stack.size() >= STACK_WIDTH:
@@ -1206,7 +1206,9 @@ func _valid_stock(d: Dictionary) -> bool:
 		if item.kind == "new":
 			if item.condition != "new" or item.cost not in [catalog[item.product].cost, catalog[item.product].cost + 400]:
 				return false
-		elif item.kind != "used" or not catalog[item.product].trade or not CONDITION.has(item.condition) or item.cost < 100:
+		elif item.kind != "used" or not CONDITION.has(item.condition) or item.cost < 100:
+			return false
+		elif not catalog[item.product].trade and (item.location != "quarantine" or item.condition != "worn" or not item.seller):
 			return false
 		if item.available_day < catalog[item.product].release or item.available_day > d.day + 1:
 			return false
@@ -1614,6 +1616,8 @@ func _parse(encoded: String) -> Dictionary:
 		json.data.merge({"plan":{}, "walnut":false, "plaque":json.data.get("rep",0)==100})
 	if not json.data.has("service"):
 		json.data.service = Service.EMPTY.duplicate(true)
+	elif json.data.service is Dictionary and not json.data.service.has("discarded"):
+		json.data.service.discarded = 0
 	return json.data if _valid(json.data) else {}
 
 
