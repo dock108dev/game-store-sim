@@ -263,7 +263,7 @@ func prep(col: BoxContainer):
 		text(col,"%d copies"%copies + ("  •  Walk to delivery" if d.settings.hints else ""),14,SKY)
 		primary = button(col,"Unpack delivery","receive","",true)
 		if d.day==1 and d.settings.hints:
-			button(col,"Preview $8 posters  ·  Desk → Upgrades","preview","posters")
+			button(col,"Preview $8 posters  ·  Desk / Upgrades","preview","posters")
 		return
 	var line = row(col)
 	text(line,"Shelf  %d / %d"%[occupied,store.capacity()],16,WHITE,true).size_flags_horizontal = SIZE_EXPAND_FILL

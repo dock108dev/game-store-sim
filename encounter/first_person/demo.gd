@@ -39,8 +39,8 @@ func _ready():
 	font.base_font = ThemeDB.fallback_font
 	font.variation_embolden = .9
 	_button(leave, "Exit demo", _exit)
-	_button(left, "←", _steer.bind(-1))
-	_button(right, "→", _steer.bind(1))
+	_button(left, "<" if OS.has_feature("web") else "←", _steer.bind(-1))
+	_button(right, ">" if OS.has_feature("web") else "→", _steer.bind(1))
 	_button(start, "Race", _run, true)
 	for button in [left, right]:
 		button.add_theme_font_size_override("font_size", 29)

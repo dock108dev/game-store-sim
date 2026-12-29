@@ -48,6 +48,49 @@ Expect the **ReplayJunction** scheme, **arm64** twice and **BUILD SUCCEEDED**. R
 
 Release engineering has a [separate unsigned rehearsal and archive checklist](APPLE.md). Keep using Debug for personal installation.
 
+## Play on the iPhone Duo simulator
+
+Use an Apple silicon Mac, Xcode with the Duo runtime, XcodeGen, and Godot 4.6.2 Standard with its iOS and single-threaded Web release templates. Check the actual destinations first. On Xcode 27.2 the Duo used a separate iOS 27.2 runtime. If the device is missing, use the [display lab](DISPLAYS.md).
+
+```sh
+xcrun simctl list runtimes
+xcrun simctl list devices available
+```
+
+From the repository root, set `device` to the **simulator** UDID. Use a dedicated bundle ID for this playtest. Keep the same ID and install over the app to retain progress.
+
+```sh
+device='YOUR_SIMULATOR_UDID'
+bundle=local.replayjunction.duo
+out="$HOME/ReplayJunction-Duo-$(date +%Y%m%d-%H%M%S)"
+bash encounter/scripts/build_ios_simulator.sh "$out" "$device" "$bundle" &&
+xcrun simctl bootstatus "$device" -b &&
+open "$(xcode-select -p)/../Applications/DeviceHub.app" &&
+xcrun simctl install "$device" "$out/Simulator/DD/Build/Products/Release-iphonesimulator/Duo.app" &&
+xcrun simctl launch "$device" "$bundle"
+```
+
+Select iPhone Duo in Device Hub. Use **Closed**, **Partially Open** and **Open** below the phone. Drag the stick to walk and drag the room to look. Try unpacking, picking up Curb, lowering its sticker to $19, placing it and opening. Scan Alex's case, close and reopen the Duo. Expect an unpaid $75 balance and **Charge $19**. Charge once and relaunch. Expect $94, one sale and five copies left.
+
+The simulator target packages the Shop Web export inside a local WKWebView. It loads bundled files at `replay://shop/index.html` without a server. WebKit storage belongs to this app and origin. Deleting the app can erase that save. The script runs the existing Shop iOS export for its checks and app icons. Its signing message applies only to the separate device project. Simulator play does not establish native iOS storage, device performance or signing.
+
+### Native arm64 simulator diagnosis
+
+The official 4.6.2 Debug simulator archive advertised arm64 in its manifest but contained only x86_64. Inspect the actual slice with `xcrun lipo -archs "$out/ReplayJunction.xcframework/ios-arm64_x86_64-simulator/libgodot.a"`. For native debugging, build the missing slice from the [matching Standard source](https://godotengine.org/download/archive/4.6.2-stable/) with SCons in its own directory. Use the following commands only on a fresh export with the Intel-only simulator archive.
+
+```sh
+# From the extracted godot-4.6.2-stable directory
+scons platform=ios target=template_debug arch=arm64 simulator=yes metal=no vulkan=no opengl3=yes scu_build=yes optimize=none debug_symbols=no -j8
+sim="$out/ReplayJunction.xcframework/ios-arm64_x86_64-simulator/libgodot.a"
+xcrun lipo -create "$sim" bin/libgodot.ios.template_debug.arm64.simulator.a -output "$sim.new" &&
+mv "$sim.new" "$sim" &&
+xcodebuild -project "$out/ReplayJunction.xcodeproj" -scheme ReplayJunction -configuration Debug \
+  -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$out/NativeDerivedData" \
+  IPHONEOS_DEPLOYMENT_TARGET=17.0 CODE_SIGN_IDENTITY=- build
+```
+
+This fixes the link step. On the tested Duo runtime, OpenGL ES used Apple's software renderer and the simulated Apple2 GPU fell below Godot's Apple4 Metal requirement. Use the WebKit build for play. Leave the installed templates and the device library intact.
+
 ## Desktop and browser
 
 Run these commands from the repository root with Godot 4.6.2 on your PATH. Choose a fresh output directory for each build.
