@@ -179,7 +179,8 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 	else:
 		var pack: Rect2 = PACK_REGIONS[product]
 		art.print_face(Vector3(0,.008,depth+.0002),Vector2(.139,.139),PACKS,pack)
-		art.sign_text(Vector3(0,-.041,depth+.0005),title,.013 if title.length()<13 else .010,WHITE,true)
+		art.box(Vector3(0,-.048,depth+.0005),Vector3(.14,.028,.0005),INK)
+		art.sign_text(Vector3(0,-.048,depth+.001),title,.013 if title.length()<13 else .010,WHITE,true)
 	if not wide:
 		art.sign_text(Vector3(0,.09,depth+.0005),"GX    /    GAME SYSTEM",.009)
 	# Spine type reads top to bottom. The reverse includes a manufacturer's label,
@@ -207,10 +208,11 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 	for i in 4:
 		art.box(Vector3(-.009,-.024-i*.006,.001),Vector3(.081 if i==3 else .108,.002,.001),METAL)
 	art.sign_text(Vector3(-.038,-.071,.001),"© 2003",.008)
-	art.box(Vector3(.028,-.071,.001),Vector3(.064,.036,.001),WHITE)
+	var label_x := .094 if wide else .028
+	art.box(Vector3(label_x,-.071,.001),Vector3(.064,.036,.001),WHITE)
 	for i in 18:
 		var stripe := .001 if ((i+product.length())%3) else .002
-		art.box(Vector3(.003+i*.003,-.07,.002),Vector3(stripe,.026,.001),INK)
+		art.box(Vector3(label_x-.025+i*.003,-.07,.002),Vector3(stripe,.026,.001),INK)
 	art.at(Vector3(0,0,depth+.001))
 	if tag:
 		var pos := Vector3(half-.034,-.073,0)

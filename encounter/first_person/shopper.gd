@@ -328,12 +328,11 @@ func _limbs(side: int, look: int, skin: Color, top: Color, trim: Color, denim: C
 	shoe.mount(foot, mat)
 
 
-# A fixed controller needs the same palm position even for differently sized visitors.
 # Solve the upper arm and forearm in the vertical plane from shoulder to grip.
-func _play_pad(i: int, side: float):
+# The palm target is in torso coordinates, after accounting for visitor height.
+func _reach_for(i: int, target: Vector3, weight: float):
 	var arm := _arms[i]
 	var elbow := _forearms[i]
-	var target := Vector3(side*.113, 1.087, .462)/_height - Vector3.UP*HIP_HEIGHT
 	var delta := target-arm.position
 	var distance := delta.length()
 	var upper := -elbow.position.y
@@ -342,8 +341,8 @@ func _play_pad(i: int, side: float):
 	var yaw := atan2(delta.x, delta.z)
 	var pitch := atan2(Vector2(delta.x, delta.z).length(),-delta.y)
 	var shoulder := -pitch+atan2(lower*sin(bend), upper+lower*cos(bend))
-	arm.basis = arm.basis.slerp(Basis.from_euler(Vector3(shoulder,yaw,0)),_playing)
-	elbow.basis = elbow.basis.slerp(Basis(Vector3.RIGHT,-bend),_playing)
+	arm.basis = arm.basis.slerp(Basis.from_euler(Vector3(shoulder,yaw,0)),weight)
+	elbow.basis = elbow.basis.slerp(Basis(Vector3.RIGHT,-bend),weight)
 
 
 func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact := false, playing := false):
@@ -357,9 +356,11 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 	hand.visible = carrying
 	# Wrap the fingers over the front edge while the palm supports the side.
 	var depth := .0095
-	if carrying and hand.get_child_count():
+	if hand.get_child_count():
 		depth = hand.get_child(0).get_meta("half_depth",depth)
-	hand.position = Vector3(-.168 if two_hands else -.088, .044, .031-depth/_height)
+	var half := .145 if two_hands else .0725
+	var pad := hand.get_child(1) as Node3D if hand.get_child_count()>1 else null
+	hand.position = Vector3(-half/_height-.017, .044, .031-depth/_height)
 	var swing := sin(_phase)*_stride
 	_hips.position.y = _height*(HIP_HEIGHT - .015*_stride + .015*_stride*cos(_phase*2))
 	_body.rotation.y = swing*.11
@@ -375,17 +376,21 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 	_eyes.scale.y = clampf(absf(fmod(_time, 3.87)-2.1)*15, .09, 1)
 	for i in 2:
 		var sign_x := -1.0 if i == 0 else 1.0
-		var reach := smoothstep(0,1,_reach) if (i == 1 or two_hands) else 0.0
-		# Extend the elbows to offer the purchase. Keep both wrists level around the GX.
-		var offer := _contact*reach
-		var raise_arm := lerpf(sign_x*.37*swing+.11, -.54+.13*_stride, reach)
-		var spread := sign_x*lerpf(.105, .1 if two_hands else .15, reach)
-		_arms[i].rotation = Vector3(raise_arm-.18*offer, 0, spread)
-		var elbow := lerpf(-.29, -1.78+.18*_stride, reach)
-		var turn := -sign_x*(.17 if two_hands else .39)*reach
-		_forearms[i].rotation = Vector3(elbow+.33*offer, turn, 0)
+		var reach := smoothstep(0,1,_reach) if (i == 1 or two_hands or pad) else 0.0
+		_arms[i].rotation = Vector3(sign_x*.37*swing+.11, 0, sign_x*.105)
+		_forearms[i].rotation = Vector3(-.29,0,0)
+		if reach>0:
+			# Extend the elbows for the handoff. Reach around the second pad
+			# when it is stacked on the front of the purchase.
+			var x := -hand.position.x if two_hands else .168
+			var target := Vector3(sign_x*x,.354-.07*_stride,.337+.07*_contact-.04*_stride)
+			if i==0 and pad:
+				target.x = x + hand.position.x + (pad.position.x-.0725)/_height - .017
+				target.z += (pad.position.z+float(pad.get_meta("half_depth"))-depth)/_height
+			_reach_for(i,target,reach)
 		if _playing>0:
-			_play_pad(i, sign_x)
+			var controller := Vector3(sign_x*.113, 1.087, .462)/_height - Vector3.UP*HIP_HEIGHT
+			_reach_for(i,controller,_playing)
 		var upright := (_arms[i].basis*_forearms[i].basis).inverse()
 		var wrist := Basis.IDENTITY.slerp(upright, reach)
 		if _playing>0:
