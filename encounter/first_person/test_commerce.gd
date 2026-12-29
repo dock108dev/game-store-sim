@@ -67,6 +67,7 @@ func display(id: String, cents: int, slot: int) -> void:
 
 
 func friday() -> void:
+	path = "user://test_commerce.gd-%d.json" % Time.get_ticks_usec()
 	store = Store.new()
 	store.data.seed = 7
 	check(store.receive(), "Receive starter cartons")
