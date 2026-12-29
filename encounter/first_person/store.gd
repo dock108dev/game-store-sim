@@ -6,6 +6,7 @@ const Regulars = preload("res://first_person/regulars.gd")
 const Week = preload("res://week_content.gd")
 
 const RENT = 15000
+const WAGE = 1200
 const MAX_COPIES = 128
 const MAX_SAVE = 512 * 1024
 const CONDITION = {"good": 80, "fair": 60, "worn": 40}
@@ -33,7 +34,7 @@ var upgrades := {
 	"demo": {"name": "Demo booth", "cost": 9500, "rep": 16,
 		"description": "Assign a GX and Curb for racing trials. Keep a spare copy to sell."},
 	"expand": {"name": "Next unit", "cost": 21000, "rep": 40,
-		"description": "Open the next room with 16 more slots. Requires a second rack."},
+		"description": "16 more slots after a second rack. Rent rises from $150 to $185 starting next full week."},
 	"link": {"name": "LAN booth", "cost": 14500, "rep": 52,
 		"description": "Second station and crossover cable. Requires the next unit and demo booth. Supply two GX sets and two Curb copies."},
 	"remodel": {"name": "Remodel", "cost": 31000, "rep": 70,
@@ -56,6 +57,7 @@ const NEW_DAY = {
 	"items": {}, "carried": "", "stack": [], "next_id": 1, "upgrades": [], "total_sold": 0,
 	"queue": [], "customers": {}, "seller": {}, "clock": 0.0,
 	"sold": 0, "revenue": 0, "margin": 0, "missed": 0,
+	"lease_day":0, "clerk":false, "restocked":0, "booked":0,
 	"opening_cash": 7500, "spent": 0, "rent": 0,
 	"event": "", "event_done": false, "attendance": 0, "event_income": 0,
 	"events_hosted": 0, "cups": 0,
@@ -345,9 +347,48 @@ func upgrade(id: String) -> bool:
 	var option: Dictionary = upgrades[id]
 	_pay(option.cost)
 	data.upgrades.append(id)
+	if id == "expand":
+		data.lease_day = data.day + (7 - data.day % 7) % 7 + 7
 	if id == "remodel":
 		data.rep = mini(100, data.rep + 8)
 	return true
+
+
+func rent_due(d: Dictionary) -> int:
+	var next_close: int = d.day + (7 - d.day % 7) % 7
+	return RENT + (3500 if d.lease_day and next_close >= d.lease_day else 0)
+
+
+func hire_clerk() -> bool:
+	if data.phase != "prep" or data.rep < 30 or data.clerk or data.cash < WAGE:
+		return _fail("Hire once before opening at 30 rep with $12 available.")
+	_pay(WAGE)
+	data.clerk = true
+	return true
+
+
+# The owner delegates shelf work only. A single synchronous pick/price/stock
+# uses the same ownership, pricing and geometry rules as the player.
+func clerk_stock() -> bool:
+	if not data.clerk or data.phase != "open" or data.carried or data.get("stack", []):
+		return false
+	for id in data.items:
+		var unit: Dictionary = data.items[id]
+		if unit.location != "backroom" or unit.available_day > data.day or id == data.hold.get("unit"):
+			continue
+		for slot in capacity():
+			if not fits(slot, catalog[unit.product].width):
+				continue
+			if not pick(id):
+				break
+			if not unit.price:
+				price(resale(unit.product, unit.condition))
+			if stock(slot):
+				data.restocked += 1
+				return true
+			pick("")
+			break
+	return false
 
 
 func forecast() -> String:
@@ -439,12 +480,25 @@ func _event_blocker(id: String, spare: Array) -> String:
 	return ""
 
 
+# A booking locks in the actual head count. A store that stops serving
+# customers loses two guests per idle day after one slow shift, down to half the normal field.
+func turnout(id: String) -> int:
+	var full: int = EVENTS[id].attendance
+	return maxi(full / 2, full - 2 * maxi(0, data.empty_days - 1))
+
+
+func event_price(id: String, count: int) -> int:
+	return int(EVENTS[id].income / EVENTS[id].attendance) * count
+
+
 func event_options() -> Array:
 	var rows := []
 	var spare := _available_pair()
 	for id in EVENTS:
 		var row: Dictionary = EVENTS[id].duplicate()
 		row.id = id
+		row.attendance = turnout(id)
+		row.income = event_price(id, row.attendance)
 		row.reason = _event_blocker(id, spare)
 		rows.append(row)
 	return rows
@@ -463,6 +517,7 @@ func schedule_event(id: String) -> bool:
 		_install_pair(spare)
 	_pay(EVENTS[id].cost)
 	data.event = id
+	data.booked = turnout(id)
 	return true
 
 
@@ -883,10 +938,9 @@ func finish_event() -> bool:
 	error = ""
 	if not event_active() or not _valid_event(data):
 		return _fail("Close admission and finish serving shoppers before the race.")
-	var event: Dictionary = EVENTS[data.event]
-	data.attendance = event.attendance
-	data.event_income = event.income
-	data.cash += event.income
+	data.attendance = data.booked
+	data.event_income = event_price(data.event, data.attendance)
+	data.cash += data.event_income
 	data.event_done = true
 	data.events_hosted += 1
 	if data.event == "cup":
@@ -923,7 +977,7 @@ func finalize() -> bool:
 	for id in data.demo:
 		data.items[id].location = "backroom"
 	data.demo = []
-	data.rent = RENT if data.day % 7 == 0 else 0
+	data.rent = rent_due(data) if data.day % 7 == 0 else 0
 	if data.cash < data.rent:
 		data.phase = "bankrupt"
 	else:
@@ -942,6 +996,9 @@ func advance() -> bool:
 		data[key] = NEW_DAY[key]
 	data.receipts = []
 	data.event = ""
+	data.booked = 0
+	data.clerk = false
+	data.restocked = 0
 	data.event_done = false
 	data.event_income = 0
 	data.attendance = 0
@@ -1157,7 +1214,11 @@ func _valid(d) -> bool:
 	for upgrade_id in d.upgrades:
 		if not upgrade_id is String or not upgrades.has(upgrade_id) or d.upgrades.count(upgrade_id) != 1:
 			return false
-	var due := RENT if d.phase in ["report", "bankrupt"] and d.day % 7 == 0 else 0
+	if d.lease_day and ("expand" not in d.upgrades or d.lease_day % 7 != 0 or d.lease_day > d.day + 13):
+		return false
+	if (d.clerk and d.spent < WAGE) or (not d.clerk and d.restocked) or d.restocked > MAX_COPIES:
+		return false
+	var due := rent_due(d) if d.phase in ["report", "bankrupt"] and d.day % 7 == 0 else 0
 	var balance: int = d.opening_cash + d.revenue + d.event_income - d.spent
 	if d.rent != due or (d.phase == "bankrupt") != (balance < due):
 		return false
@@ -1183,6 +1244,8 @@ func _valid_event(d: Dictionary) -> bool:
 	if d.event:
 		if not EVENTS.has(d.event) or d.spent < EVENTS[d.event].cost:
 			return false
+		if d.booked < EVENTS[d.event].attendance / 2 or d.booked > EVENTS[d.event].attendance:
+			return false
 		if d.event != "qualifier" and "link" not in d.upgrades:
 			return false
 		if d.event_done:
@@ -1190,11 +1253,11 @@ func _valid_event(d: Dictionary) -> bool:
 				return false
 			if (d.cups if d.event == "cup" else d.events_hosted - d.cups) < 1:
 				return false
-			if d.event_income != EVENTS[d.event].income or d.attendance != EVENTS[d.event].attendance:
+			if d.event_income != event_price(d.event,d.booked) or d.attendance != d.booked:
 				return false
 		elif reported:
 			return false
-	elif d.event_done:
+	elif d.event_done or d.booked:
 		return false
 	if reported:
 		return d.demo.is_empty()
@@ -1367,6 +1430,13 @@ func _parse(encoded: String) -> Dictionary:
 				return {}
 			seller.parts = 0
 			seller.unsafe = false
+	# Preserve the existing rent contract on previously purchased expansions.
+	if not json.data.has("lease_day"):
+		for key in ["lease_day","booked","clerk","restocked"]:
+			if json.data.has(key): return {}
+			json.data[key] = NEW_DAY[key]
+		if json.data.get("event") is String and EVENTS.has(json.data.event):
+			json.data.booked = EVENTS[json.data.event].attendance
 	if json.data.get("customers") is Dictionary:
 		for c in json.data.customers.values():
 			if c is Dictionary and not c.has("reason") and not c.has("missing"):

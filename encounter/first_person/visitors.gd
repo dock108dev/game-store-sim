@@ -21,7 +21,10 @@ func step(delta: float) -> void:
 	while delta > 0.0:
 		var dt := minf(delta, 0.05)
 		delta -= dt
+		var prior_tick := floori(state.data.clock / 3.0)
 		state.data.clock += dt
+		if state.data.clerk and floori(state.data.clock / 3.0) != prior_tick:
+			state.clerk_stock()
 		for id in state.data.customers:
 			_buyer(id, state.data.customers[id], dt)
 		_seller(state.data.seller, dt)

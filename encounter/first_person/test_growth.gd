@@ -9,6 +9,7 @@ var store := Store.new()
 var output: String
 var failed := false
 var firsts := {}
+var expanded_on := 0
 
 
 func check(ok: bool, label: String) -> bool:
@@ -58,6 +59,7 @@ func prepare_growth():
 		var reserve := 17000 if d.day % 7 in [0, 6] else 9500
 		if d.cash - store.upgrades[id].cost >= reserve and d.rep >= store.upgrades[id].rep:
 			check(store.upgrade(id), "buy " + id)
+			if id == "expand": expanded_on = d.day
 	for p in store.catalog:
 		var title: Dictionary = store.catalog[p]
 		if not title.active or title.release > d.day or title.type != "Game":
@@ -172,7 +174,7 @@ func _initialize():
 		for id in gear:
 			check(d.items[id].location == "backroom", "recover " + id)
 		var fee: int = Store.EVENTS[d.event].cost if d.event else 0
-		check(d.phase == "report" and d.rent == (15000 if day % 7 == 0 else 0), "solvent")
+		check(d.phase == "report" and d.rent == ((18500 if expanded_on and day - expanded_on >= 7 else 15000) if day % 7 == 0 else 0), "solvent")
 		check(d.cash == d.opening_cash + d.revenue + d.event_income - d.spent - d.rent, "balance")
 		var row := [day, d.opening_cash, rep, d.sold, d.revenue, d.margin, d.spent, d.event, fee,
 			d.attendance, d.event_income, d.rent, d.cash, d.rep, d.events_hosted, d.cups,
@@ -181,7 +183,7 @@ func _initialize():
 		if not check(store.advance(), "next morning"):
 			break
 	ledger.close()
-	check(resume() and store.data.day == 55 and store.data.cash == 24800, "reopen")
+	check(resume() and store.data.day == 55 and store.data.cash == 21300, "reopen")
 	check(firsts == {"qualifier":35, "lan":47, "cup":48, "remodeled":54}, "milestones")
 	print("Firsts ", firsts)
 	if not failed:
