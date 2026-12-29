@@ -167,6 +167,7 @@ func refresh():
 		shop.sync(store.data)
 		placed = physical.duplicate(true)
 	crowd.people(visitors.people(),0.0)
+	shop.terminal.get_node("Calendar").text = Store.Campaign.poster(store)
 	shop.terminal.text = receipt if receipt else "REPLAY POS\n"+HUD.money(store.data.cash)
 	cache = status()
 	refresh_hud()
