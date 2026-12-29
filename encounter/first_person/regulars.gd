@@ -84,14 +84,14 @@ static func roster(store) -> Array:
 		var percent: int = [85, 100, 100, 110][rng.randi_range(0, 3)]
 		var limit := roundi(store.catalog[product].reference * percent / 100.0)
 		rows.append(_buyer(names[i], product, limit, 4 + i % 2))
-	var has_demo_trial := rng.randf() < 0.75
+	var has_demo_trial := rng.randf() < 0.75 and store.data.hold.get("name") != "Sid"
 	if advertised(store):
 		rows.append(_buyer("Chris", "curb", 1600, 4, true))
 		if rng.randf() < 0.75:
 			rows.append(_buyer("Jamie", "curb", 1600, 5, true))
 		if day % 7 in [5, 6]:
 			rows.append(_buyer("Drew", "curb", 1600, 4, true))
-	if not store.data.demo.is_empty() and has_demo_trial and store.data.hold.get("name") != "Sid":
+	if not store.data.demo.is_empty() and has_demo_trial:
 		rows.append(_buyer("Sid", "curb", 2000, 5, false, "", true))
 	return rows
 
