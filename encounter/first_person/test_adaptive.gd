@@ -81,5 +81,18 @@ func run():
 	await click("page_Desk")
 	await click("page_Pocket")
 	await view("receipt")
+	await change(6)
+	s.hud.toast("Paid")
+	await click("page_Stock")
+	check(not is_instance_valid(s.hud.alert),"Previous confirmation clears on navigation")
+	s.hud.toast("Check a copy",true)
+	await frames()
+	for preset in [6,2,9]:
+		await change(preset)
+		var alert = s.hud.alert.get_rect()
+		check(Rect2(Vector2.ZERO,s.hud.size).encloses(alert),"Feedback fits the viewport")
+		if preset!=2:
+			check(not alert.intersects(s.hud.overlay.get_child(0).get_rect()),"Feedback avoids the stock panel")
+	await view("feedback")
 	print("ADAPTIVE ",checks," failures ",failures)
 	quit(int(failures>0))
