@@ -228,15 +228,11 @@ func _process(delta):
 			save_progress()
 			if cache.size() == status().size() and cache.count("waiting") > status().count("waiting"):
 				tone(false, 740)
-			if store.data.missed>missed and store.data.stockouts and store.request_name()=="Sid":
-				hud.toast("Sid wants a copy. Offer a pickup in Requests.")
-			elif store.data.missed>missed:
-				var buyer = store.data.customers.values().filter(func(c): return c.state=="leaving" and c.decision in ["decline","unavailable"])
-				if buyer:
-					var missed_buyer = buyer.back()
-					var why = "Over budget" if missed_buyer.decision=="decline" else "Sold out"
-					if missed_buyer.used_only and missed_buyer.decision=="unavailable": why = "No used copy"
-					hud.toast(store.catalog[missed_buyer.product].name+" · "+why,true)
+			if store.data.missed > missed:
+				for buyer in store.data.customers.values():
+					if buyer.state == "leaving" and buyer.decision in ["decline","unavailable"]:
+						hud.toast(buyer.name + " • " + store.miss_text(buyer), true)
+						break
 			refresh()
 
 
@@ -573,7 +569,7 @@ func dispatch(cmd: String, arg: String):
 			ok = store.stock(int(arg) if arg else -1)
 			if ok:
 				tone(false)
-				msg = "On display  ·  %d of %d spaces filled"%[hud.count_at("shelf"),store.capacity()]
+				msg = "On display  ·  %d of %d spaces filled"%[store.occupied_spaces(),store.capacity()]
 		"put": ok = store.pick("")
 		"adjust","suggest":
 			keep = hud.page=="Case"
