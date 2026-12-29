@@ -105,7 +105,9 @@ func people(visitors: Array, delta: float):
 		actor.rotation.y = lerp_angle(actor.rotation.y, angle, 1.0 if spawned else minf(delta * 10, 1))
 		actor.position = pos
 		var scanning: bool = v.route == "queue" and v.id == scanning_id
-		if v.carrying and not actor.hand.get_child_count():
+		if v.carrying and actor.hand.get_child_count() != (2 if v.get("extra",{}) else 1):
+			for child in actor.hand.get_children():
+				child.free()
 			var unit: Dictionary = v.get("unit",{})
 			var extra: Dictionary = v.get("extra",{})
 			# Use the reserved copy. On departure the actor retains it after
@@ -117,8 +119,8 @@ func people(visitors: Array, delta: float):
 			if extra:
 				var add_on := Art.unit(extra)
 				actor.hand.add_child(add_on)
-				add_on.position = Vector3(-.043,.035,.071)
-				add_on.rotation.z = .08
+				add_on.position = Vector3(-.071,-.014,.091) if v.product=="gx" else Vector3(-.054,-.02,.041)
+				add_on.rotation.z = .025
 			actor.two_hands = Art.footprint(v.product)==2
 		var browsing: bool = v.route == "browse" and not playing
 		var contact: bool = (v.route == "queue" and v.line == 0) or (v.route == "seller" and v.t == 1)

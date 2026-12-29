@@ -289,6 +289,7 @@ func trading(col: BoxContainer, scanning: bool):
 		for buyer in d.customers.values():
 			if buyer.state=="leaving" and buyer.decision in ["unavailable","decline"]:
 				var issue = " over budget" if buyer.decision=="decline" else " unavailable"
+				if buyer.used_only and buyer.decision=="unavailable": issue = " • No used copy"
 				status = buyer.name+" left • "+store.catalog[buyer.product].name+issue
 				break
 	if first:
@@ -442,6 +443,7 @@ func settings_page():
 
 func requests_page():
 	var d = store.data
+	note(list,"%d no-shows  •  %d fair declines"%[d.no_shows,d.fair_declines])
 	note(list,"%d kept  •  %d broken  •  %d repeat visits"%[d.kept,d.broken,d.regulars],MINT)
 	if d.hold:
 		var h = d.hold
@@ -458,6 +460,7 @@ func requests_page():
 		note(list,{
 			"Blair":"“I can spend $16 for a tested Curb. I don't need the manual.”",
 			"Casey":"“The kids own Orbit. Can you set us up for two players under $130?”",
+			"Sid":"“That lap was wild! Hold a Curb for me at $20. I’ll try to make it after work.”",
 			"Dee":"“Save me Signal Harbor for Saturday. No spoilers! I have $32.”"
 		}[who])
 		note(list,"One free hold. A missed promise costs 2 reputation, even if you close early.")
@@ -480,6 +483,13 @@ func customer_page():
 		note(list,"“%s”"%profile.reply,WHITE,17)
 	else:
 		button(list,profile.ask,"ask",id,true)
+	if c.name=="Jo" and not c.scanned:
+		if c.addon:
+			button(list,"Just Fury • return the spare pad","drop_extra",id)
+		else:
+			button(list,"Offer a GX pad from the shelf","offer_extra",id)
+	elif c.name=="Casey" and c.addon:
+		note(list,"Orbit at home. One pad in the GX box and one for the second player.")
 	for unit in c.basket:
 		var item = d.items[unit]
 		note(list,"#%s  •  %s  •  %s  •  %s"%[unit,store.catalog[item.product].name,item.condition.capitalize(),money(item.price)])
@@ -491,6 +501,13 @@ func supplier_page():
 	var d = store.data
 	note(list,"%s available  •  Order before opening"%money(d.cash),MINT,16)
 	note(list,store.forecast(),WHITE)
+	if d.reorder and d.phase=="prep":
+		var missing = store.catalog[d.reorder]
+		note(list,"Missed yesterday • "+missing.name,GOLD)
+		if d.reorder!="gx" or d.day>=4:
+			button(list,"Reorder for tomorrow  •  "+money(missing.cost),"order",d.reorder).disabled = d.cash<missing.cost
+		else:
+			note(list,"GX orders reopen Saturday.")
 	if d.hold:
 		note(list,"Pickup day %d  •  %s needs %s"%[d.hold.day,d.hold.name,store.catalog[d.hold.product].name],GOLD)
 	if d.day==2 and d.phase=="prep":
@@ -544,13 +561,15 @@ func pages(which: String):
 	match which:
 		"Desk":
 			var date = Time.get_date_dict_from_unix_time(1041379200+86400*(d.day-1))
-			note(list,"%s  •  %d/%d/%d  •  %d sales"%[d.settings.sign,date.month,date.day,date.year,d.total_sold],WHITE)
+			note(list,"%s  •  %d/%d/%d  •  %d sold"%[d.settings.sign,date.month,date.day,date.year,d.total_sold],WHITE)
 			note(list,"$150 rent due at close on day %d. Order before opening."%(d.day+(7-d.day%7)%7))
 			if no_checkpoint:
 				note(list,"Save failed. Progress is only in memory.",RED)
 				button(list,"Retry save","save","",true)
 				if store.has_backup:
 					button(list,"Recover previous save…","page","Recover")
+			if store.can_invite():
+				button(list,"Call Kit about a used racer","invite")
 			for target in ["Requests","Stock","Supplier","Upgrades","Settings","How to play"]:
 				button(list,target,"page",target)
 			demo_buttons()
@@ -626,8 +645,16 @@ func pages(which: String):
 				"fair":"Light scratches, case scuffed, no booklet.",
 				"worn":"Visible wear, cracked case, no booklet."
 			}
-			note(list,"Boot passed. "+condition.get(seller.condition,"Check contents."),WHITE)
-			note(list,"Cash guide %s  •  On hand %s\nResell tomorrow. Back parks this quote."%[money(store.trade_value(seller.product,seller.condition,0)),money(d.cash)])
+			if seller.unsafe:
+				note(list,"Deep ring scratch. Boot failed twice. Pass on this disc.",RED,17)
+				button(list,"Return unreadable copy","refuse","",true)
+				return
+			if seller.parts:
+				note(list,"Disc and booklet clean. Cracked case. Boot passed. A replacement case costs "+money(seller.parts)+".",WHITE)
+			else:
+				note(list,"Boot passed. "+condition.get(seller.condition,"Check contents."),WHITE)
+			note(list,"Sam can counter once." if seller.name=="Sam" else "In a hurry. A low offer may end the deal.",GOLD)
+			note(list,"Cash guide %s  •  On hand %s\nResell tomorrow. Back parks this quote."%[money(store.trade_value(seller.product,seller.condition,seller.parts)),money(d.cash)])
 			match seller.status:
 				"ready":
 					for offer in [int(seller.asking*.6),seller.floor,seller.asking,int(seller.asking*.4)]:
@@ -636,7 +663,8 @@ func pages(which: String):
 					note(list,"“Could you do %s?”"%money(seller.floor),GOLD,18)
 					button(list,"Accept "+money(seller.floor),"offer",str(seller.floor),true)
 				"accepted":
-					button(list,"Pay "+money(seller.accepted),"purchase","",true)
+					var total = seller.accepted + seller.parts
+					button(list,("Pay with parts " if seller.parts else "Pay ")+money(total),"purchase","",true)
 			button(list,"Pass on trade","refuse")
 		"Report":
 			report()
@@ -670,16 +698,20 @@ func report():
 		else:
 			note(list,"Check Requests before your next order.",GOLD)
 		button(list,"Start day %d"%(d.day+1),"advance","",true)
+	if d.reorder and not failed:
+		note(list,"Check tomorrow’s supplier for "+store.catalog[d.reorder].name+".",GOLD)
 	note(list,"Promises  •  %d kept  /  %d broken"%[d.kept,d.broken])
 	if d.empty_days>2:
-		note(list,"No service for %d days. Lost 1 reputation."%d.empty_days,RED)
+		note(list,"No sales for %d days. Reputation drops daily after two idle days, down to zero."%d.empty_days,RED)
 	if d.trials:
+		note(list,"Trial shoppers spent %.1f s en route to the till and waiting."%d.demo_wait)
 		note(list,"Demo  •  %d tries  /  %d sales  /  %d stockouts  /  %s profit"%[d.trials,d.conversions,d.stockouts,money(d.demo_margin)])
 	for buyer in d.customers.values():
 		var cause = {"decline":"Lower the label next time","unavailable":"Missing stock or add-on","declined":"You declined"}.get(buyer.decision,"")
+		if buyer.used_only and buyer.decision=="unavailable": cause = "Needs a used copy • Check trade-ins"
 		if buyer.state=="cancelled": cause = "Closed before arrival"
 		if cause:
-			note(list,"%s • %s • %s"%[buyer.name,store.catalog[buyer.product].name,cause],RED)
+			note(list,"%s • %s • %s • limit %s"%[buyer.name,store.catalog[buyer.product].name,cause,money(buyer.budget)],RED)
 	for receipt in d.receipts:
 		note(list,"%s  •  Paid %s  /  Cost %s"%[receipt.name,money(receipt.total),money(receipt.cost)],MINT)
 		for unit in receipt.lines:

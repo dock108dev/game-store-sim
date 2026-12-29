@@ -12,7 +12,7 @@ const PROFILES = {
 	"Sam": [6, 0, "Cash or credit?", "Cash. Can you test it while I wait?"],
 	"Kit": [4, 6500, "Two Zips already?", "Yes. Can we race each other?"],
 	"Morgan": [5, 1200, "Which socket?", "GX to the yellow jack on my TV."],
-	"Jo": [4, 5000, "Got a second pad?", "Yes. We just need Fury for the Friday bracket."],
+	"Jo": [4, 5000, "Got a second pad?", "One works. If you have a spare, I can spend $50 for both."],
 	"Rae": [5, 2500, "Which system is at home?", "Arc. My niece wants a pet game."],
 	"Nell": [5, 2600, "Did someone send you?", "Blair got a great deal on Curb here. I’ve got $26 for Tidebound Atlas."],
 	"Chris": [4, 1600, "Another racer?", "We’re passing Curb around the dorm. Sixteen for a tested copy?"],
@@ -98,7 +98,7 @@ static func roster(store) -> Array:
 		var percent: int = [85, 100, 100, 110][rng.randi_range(0, 3)]
 		var limit := roundi(store.catalog[product].reference * percent / 100.0)
 		rows.append(_buyer(names[i], product, limit, 4 + i % 2))
-	var has_demo_trial := rng.randf() < 0.75
+	var has_demo_trial: bool = rng.randf() < 0.75 and store.data.hold.get("name") != "Sid"
 	if advertised(store):
 		rows.append(_regular("Chris", "curb", true))
 		if rng.randf() < 0.75:

@@ -52,6 +52,8 @@ func _buyer(id: String, c: Dictionary, dt: float) -> void:
 			if c.t == 1.0:
 				_choose(id, c)
 		"queued":
+			if c.demo:
+				state.data.demo_wait += dt
 			if c.t < 1.0:
 				c.t = minf(1.0, c.t + dt / TO_COUNTER[c.fixture])
 			elif not c.settled:

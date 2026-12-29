@@ -160,7 +160,8 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 	var info: Dictionary = products[product]
 	var wide := footprint(product)==2
 	var half := .145 if wide else .0725
-	var depth := .06 if wide else .0095
+	var depth := .06 if wide else (.03 if product=="pad" else .0095)
+	node.set_meta("half_depth",depth)
 	if wide:
 		node.set_meta("console",true)
 	var title: String = info.name
@@ -177,14 +178,22 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 			art.sign_text(Vector3(0,.049,.011),"OFFICIAL GUIDE",.014,INK)
 	else:
 		var pack: Rect2 = PACK_REGIONS[product]
-		art.print_face(Vector3(0,.008,.0097),Vector2(.139,.139),PACKS,pack)
-		art.sign_text(Vector3(0,-.041,.010),title,.013 if title.length()<13 else .010,WHITE,true)
+		art.print_face(Vector3(0,.008,depth+.0002),Vector2(.139,.139),PACKS,pack)
+		art.box(Vector3(0,-.048,depth+.0005),Vector3(.14,.028,.0005),INK)
+		art.sign_text(Vector3(0,-.048,depth+.001),title,.013 if title.length()<13 else .010,WHITE,true)
 	if not wide:
-		art.sign_text(Vector3(0,.09,.01),"GX    /    GAME SYSTEM",.009)
+		art.sign_text(Vector3(0,.09,depth+.0005),"GX    /    GAME SYSTEM",.009)
 	# Spine type reads top to bottom. The reverse includes a manufacturer's label,
 	# product-specific feature line, compatibility strip and scannable side.
+	if depth > .02:
+		# A sealed hardware box has folded ends and printed side panels.
+		art.box(Vector3(0,.099,0),Vector3(half*2,.001,.002),INK)
+		for side in [-1,1]:
+			art.at(Vector3(side*half,0,0),side*PI/2)
+			art.box(Vector3(0,.073,0),Vector3(depth*2,.034,.001),Color("107375"))
+			art.sign_text(Vector3(0,.073,.001),"GX",.019,WHITE,true)
 	art.at(Vector3(-half-.0003,0,0),-PI/2)
-	var spine = art.sign_text(Vector3.ZERO,title,.011,WHITE)
+	var spine = art.sign_text(Vector3(0,-.016,0) if depth>.02 else Vector3.ZERO,title,.016 if depth>.02 else .011,WHITE)
 	spine.rotate_object_local(Vector3.BACK,-PI/2)
 	art.at(Vector3(0,0,-depth-.0004),PI)
 	art.box(Vector3.ZERO,Vector3(2*half-.005,.19,.0005),Color("273c57"))
@@ -199,10 +208,11 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 	for i in 4:
 		art.box(Vector3(-.009,-.024-i*.006,.001),Vector3(.081 if i==3 else .108,.002,.001),METAL)
 	art.sign_text(Vector3(-.038,-.071,.001),"© 2003",.008)
-	art.box(Vector3(.028,-.071,.001),Vector3(.064,.036,.001),WHITE)
+	var label_x := .094 if wide else .028
+	art.box(Vector3(label_x,-.071,.001),Vector3(.064,.036,.001),WHITE)
 	for i in 18:
 		var stripe := .001 if ((i+product.length())%3) else .002
-		art.box(Vector3(.003+i*.003,-.07,.002),Vector3(stripe,.026,.001),INK)
+		art.box(Vector3(label_x-.025+i*.003,-.07,.002),Vector3(stripe,.026,.001),INK)
 	art.at(Vector3(0,0,depth+.001))
 	if tag:
 		var pos := Vector3(half-.034,-.073,0)
