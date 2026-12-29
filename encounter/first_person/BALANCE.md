@@ -17,7 +17,21 @@ godot --headless --path encounter --script res://first_person/test_referral.gd
 
 Synthetic runs for #22, #30, #31 and #33 use [the public shop actions](../scripts/simulate_week.gd), guide prices and seeds 1–30 for each current policy. Each day closes, saves, reloads, checks the till and rejects duplicate settlement. The historical scripts come from `42e1aaa2`. Their fill, rack and two-day routes matched 35/35, 35/35 and 7/28 sales, reopening with $561, $506 and $60 respectively. All 155 week records from the original #44 model at `003f8bda`, including its controls, matched a local combination of #43–46 before this change.
 
-## First rent
+## January campaign
+
+The expanded assortment changes demand, so keep these samples separate from the earlier week. Using the policies above on the January build with Godot 4.6.2, all three active routes paid Tuesday rent for seeds 1–30.
+
+| Policy | Median closing cash | Median gross | Median repeat sales | Median reputation |
+| --- | ---: | ---: | ---: | ---: |
+| Hardware | $167 | $228 | 4 | 15 |
+| Used | $115.20 | $237.30 | 9 | 17 |
+| Small | $115 | $176 | 4 | 13 |
+
+The used rack attracts more traffic and takes cash up front. Seven additional margins of $8 would cover its $55 price, but real margins vary. Only 11 paired runs recovered the rack price from incremental used margin. A shop that stopped trading after Thursday could cover week one in all 30 runs. Staying idle paid the second bill in zero runs. Reopening and restocking paid it in 18.
+
+The [month replay](test_month.gd) takes two seed-7 shops through day 29. Both decline the lease and finish with two bays. A separate [operations fixture](test_operations.gd) starts with capital and established demand to isolate attendance and rent. Its events-only shop loses $1,125 over 28 days. Retail alongside events nets $29. The same limited retail policy without the events loses $609. This stress test cannot measure a normal player's progression speed.
+
+## Historical first rent
 
 Median results after the referral change. Cash also shows the minimum and maximum for shops paying rent. Each row covers 30 shops. Gross means revenue less the cost of the merchandise actually sold. Stock, fixture purchases and rent affect cash separately. Repeat sales count payments from buyers whose previous visit ended in a purchase. The medians in each column are independent.
 
