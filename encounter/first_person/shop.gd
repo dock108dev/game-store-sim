@@ -21,6 +21,7 @@ var demo: Control
 var pending = []
 var scan_case: Node3D
 var failed_save = false
+var loading = true
 var save_path = SAVE
 var simulated_insets := Vector4.ZERO
 var looking = {}
@@ -48,23 +49,32 @@ func _ready():
 	layer.add_child(hud)
 	add_child(beep)
 	hud.action.connect(act)
-	if store.has_save(save_path) and not store.load_from(save_path):
-		failed_save = true
-		hud.toast(store.error,true)
-	elif not store.has_save(save_path):
-		save_progress()
+	failed_save = not await store.open_profile(save_path)
+	loading = false
+	get_viewport().size_changed.connect(resize)
+	restore_shop()
+
+
+func restore_shop():
+	cancel_walk()
+	receipt = ""
+	placed.clear()
+	hud.hide_page()
 	shop.rebuild(store.data.upgrades)
 	apply_owner()
 	restore_scan()
-	get_viewport().size_changed.connect(resize)
 	resize()
 	refresh()
+	if store.needs_load(save_path):
+		hud.show_page("Load shop")
+		return
 	if hud.narrow and hud.count_at("box"):
 		shop.camera.rotation = Vector3(-.18,-.32,0)
 	if not store.data.carried.is_empty():
 		shop.camera.position = shop.targets.box[0]
 		shop.camera.look_at(shop.targets.box[1])
 	if store.data.phase in ["report","bankrupt"]:
+		store.offer_replay(save_path)
 		hud.show_page("Report")
 	elif store.data.phase in ["open","closing"] and not store.event_active():
 		shop.travel("register")
@@ -163,8 +173,12 @@ func refresh():
 
 
 func save_progress():
+	if loading or store.needs_load(save_path):
+		return
 	failed_save = not store.save_to(save_path)
-	if failed_save:
+	if store.needs_load(save_path):
+		hud.show_page("Load shop")
+	elif failed_save:
 		hud.toast(store.error,true)
 
 
@@ -180,7 +194,7 @@ func status() -> Array:
 
 
 func _notification(what):
-	if not is_node_ready():
+	if loading or not is_node_ready():
 		return
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -199,6 +213,7 @@ func _notification(what):
 
 
 func _process(delta):
+	if loading or store.needs_load(save_path): return
 	if shop.league:
 		shop.league.set_process(not paused and not demo and hud.page=="")
 	if paused or demo or hud.page!="":
@@ -231,15 +246,11 @@ func _process(delta):
 			save_progress()
 			if cache.size() == status().size() and cache.count("waiting") > status().count("waiting"):
 				tone(false, 740)
-			if store.data.missed>missed and store.data.stockouts and store.request_name()=="Sid":
-				hud.toast("Sid wants a copy. Offer a pickup in Requests.")
-			elif store.data.missed>missed:
-				var buyer = store.data.customers.values().filter(func(c): return c.state=="leaving" and c.decision in ["decline","unavailable"])
-				if buyer:
-					var missed_buyer = buyer.back()
-					var why = "Over budget" if missed_buyer.decision=="decline" else "Sold out"
-					if missed_buyer.used_only and missed_buyer.decision=="unavailable": why = "No used copy"
-					hud.toast(store.catalog[missed_buyer.product].name+" · "+why,true)
+			if store.data.missed > missed:
+				for buyer in store.data.customers.values():
+					if buyer.state == "leaving" and buyer.decision in ["decline","unavailable"]:
+						hud.toast(buyer.name + " • " + store.miss_text(buyer), true)
+						break
 			refresh()
 
 
@@ -259,7 +270,7 @@ func cancel_drag():
 
 
 func _input(e):
-	if demo or paused:
+	if loading or demo or paused:
 		return
 	if e is InputEventScreenTouch and not touch:
 		touch = true
@@ -473,6 +484,21 @@ func tap(p: Vector2):
 
 
 func act(cmd: String, arg: String):
+	if loading: return
+	if store.needs_load(save_path):
+		if cmd == "page" and arg == "Recover" and store.has_backup:
+			hud.show_page("Recover")
+		elif cmd in ["reload","save","recover"]:
+			loading = true
+			if cmd == "recover":
+				failed_save = not store.recover(save_path)
+			else:
+				failed_save = not await store.open_profile(save_path)
+			loading = false
+			restore_shop()
+		else:
+			hud.show_page("Load shop")
+		return
 	if preview.id:
 		if cmd=="upgrade" and arg!=preview.id: return
 		if cmd not in ["back","upgrade"]: return
@@ -581,6 +607,7 @@ func act(cmd: String, arg: String):
 
 
 func dispatch(cmd: String, arg: String):
+	if loading or store.needs_load(save_path): return
 	var d = store.data
 	var ok = true
 	var msg = ""
@@ -608,7 +635,7 @@ func dispatch(cmd: String, arg: String):
 			ok = store.stock(int(arg) if arg else -1)
 			if ok:
 				tone(false)
-				msg = "On display  ·  %d of %d spaces filled"%[hud.count_at("shelf"),store.capacity()]
+				msg = "On display  ·  %d of %d spaces filled"%[store.occupied_spaces(),store.capacity()]
 		"put": ok = store.pick("")
 		"adjust","suggest":
 			keep = hud.page=="Case"
@@ -696,8 +723,8 @@ func dispatch(cmd: String, arg: String):
 			ok = store.assign_demo()
 			keep = hud.page=="Race nights"
 			msg = "GX + Curb at the booth until close."
-		"recover","retry_week":
-			ok = store.recover(save_path) if cmd == "recover" else arg == "confirm" and store.retry_week(save_path)
+		"retry_week":
+			ok = arg == "confirm" and store.retry_week(save_path)
 			if ok:
 				d = store.data
 				shop.rebuild(d.upgrades)
@@ -740,8 +767,9 @@ func dispatch(cmd: String, arg: String):
 			return
 		"reset":
 			var fresh = Store.new()
-			if not fresh.save_to(save_path):
-				hud.toast(fresh.error,true)
+			if not store.reset_to(save_path, fresh):
+				if store.needs_load(save_path): hud.show_page("Load shop")
+				else: hud.toast(store.error,true)
 				return
 			clear_scan()
 			receipt = ""
@@ -751,12 +779,18 @@ func dispatch(cmd: String, arg: String):
 			apply_owner()
 			shop.travel("home")
 	if not ok:
+		if store.needs_load(save_path):
+			hud.show_page("Load shop")
+			return
 		hud.toast(store.error,true)
 		refresh_hud()
 		return
 	if not keep: hud.hide_page()
-	if cmd != "visit":
+	if cmd not in ["visit", "retry_week", "reset"]:
 		save_progress()
+	if store.needs_load(save_path): return
+	if cmd == "finalize":
+		store.offer_replay(save_path)
 	if msg and not failed_save: hud.toast(msg)
 	refresh()
 	if cmd=="finalize":

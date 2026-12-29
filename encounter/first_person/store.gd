@@ -65,7 +65,7 @@ const COPY = {
 	"location": "box", "slot": -1, "available_day": 1,
 }
 const CUSTOMER = {
-	"basket": [], "scanned": 0, "budget": 0, "addon": "", "used_only": false,
+	"missing":"", "reason":"", "basket": [], "scanned": 0, "budget": 0, "addon": "", "used_only": false,
 	"asked": false, "demo": false, "name": "", "product": "", "appearance": 0, "arrival": 0.0, "state": "waiting",
 	"settled": false, "offer": 0, "decision": "pending", "item": "",
 	"fixture": 0, "t": 0.0, "line": 2.0, "budget_percent": 100,
@@ -119,6 +119,14 @@ func fits(slot: int, width: int) -> bool:
 		if item.slot >= 0 and slot < item.slot + catalog[item.product].width and slot + width > item.slot:
 			return false
 	return true
+
+
+func occupied_spaces(location := "shelf") -> int:
+	var spaces := 0
+	for item in data.items.values():
+		if item.location == location:
+			spaces += catalog[item.product].width
+	return spaces
 
 
 func free_slot() -> int:
@@ -280,21 +288,36 @@ func _supply(product: String, qty: int, express: bool) -> bool:
 	return true
 
 
+const CARTS = {
+	"hardware":["fury", "gx", "pad"],
+	"used":["rack", "fury"],
+	"both":["rack", "fury", "gx"],
+}
+
+
+func cart_cost(route: String) -> int:
+	var cost := 0
+	for id in CARTS[route]:
+		cost += upgrades[id].cost if upgrades.has(id) else catalog[id].cost
+	return cost
+
+
 func invest(route: String) -> bool:
-	# Use the same commands as single orders, publish only a complete cart.
-	var before: Dictionary = data.duplicate(true)
-	var ok := route in ["hardware", "used", "both"]
-	if ok and route != "hardware":
-		ok = upgrade("rack")
-	if ok:
-		ok = order("fury", 1)
-	if ok and route != "used":
-		ok = order("gx", 1)
-	if ok and route == "hardware":
-		ok = order("pad", 1)
-	if not ok:
-		data = before
-	return ok
+	if not CARTS.has(route) or data.phase != "prep" or data.day != 2:
+		return _fail("Choose a Thursday order before opening.")
+	var shortfall: int = cart_cost(route) - data.cash
+	if shortfall > 0:
+		return _fail("Short by $%.2f for this cart." % (shortfall * .01))
+	# Stage the cart away from live references until every line passes.
+	var live := data
+	data = live.duplicate(true)
+	for id in CARTS[route]:
+		if not (upgrade(id) if upgrades.has(id) else order(id, 1)):
+			data = live
+			return false
+	live.merge(data, true)
+	data = live
+	return true
 
 
 func upgrade_blocker(id: String) -> String:
@@ -577,6 +600,53 @@ func _compatible(c: Dictionary, units: Array) -> bool:
 		and c.addon in catalog[c.product].accessories)
 
 
+# Record the reason before a later sale, cancellation or refill changes the shelf.
+func _record_miss(c: Dictionary, over_budget: bool) -> void:
+	if over_budget:
+		c.reason = "budget"
+		return
+	for product in [c.product, c.addon]:
+		if not product:
+			continue
+		if product == c.addon and product not in catalog[c.product].accessories:
+			c.reason = "incompatible"
+			c.missing = product
+			return
+		var eligible := false
+		var reason := "used" if c.used_only else "absent"
+		for key in data.items:
+			var item = data.items[key]
+			if item.product != product or (c.used_only and item.kind != "used"):
+				continue
+			if _eligible(key, c, product):
+				eligible = true
+				break
+			if data.hold.get("unit", "") == key and data.hold.name != c.name:
+				reason = "held"
+			elif item.location == "backroom" and item.available_day <= data.day:
+				var width: int = catalog[product].width
+				reason = "stock" if range(capacity()).any(func(n): return fits(n, width)) else "space"
+		if not eligible:
+			c.missing = product
+			c.reason = reason
+			return
+	c.reason = "incompatible"
+
+
+func miss_text(c: Dictionary) -> String:
+	var title: String = catalog[c.missing if c.missing else c.product].name
+	match c.reason:
+		"budget": return "Over budget • " + title
+		"held": return "On hold • " + title
+		"stock": return "Still in back • " + title
+		"space": return "No room to display " + title
+		"used": return "Needs used " + title
+		"incompatible": return "Wrong fit • " + title
+		"absent": return "Missing " + title
+	# Older saves do not have a line-level reason.
+	return "Over budget" if c.decision == "decline" else "Unavailable • " + title
+
+
 func reserve(id: String) -> bool:
 	if data.phase not in ["open","closing"] or not data.customers.has(id) or data.queue.size() >= 3:
 		return false
@@ -593,7 +663,8 @@ func reserve(id: String) -> bool:
 		if not ids:
 			data.stockouts += 1
 	if not _compatible(c, units) or total > c.budget:
-		c.decision = "decline" if ids else "unavailable"
+		_record_miss(c, _compatible(c, units) and total > c.budget)
+		c.decision = "decline" if c.reason == "budget" else "unavailable"
 		c.state = "leaving"
 		data.missed += 1
 		return false
@@ -836,10 +907,8 @@ func finalize() -> bool:
 	for c in data.customers.values():
 		# The supplier ships new stock. Keep used requests in the report
 		# without displacing the first shortage a delivery could fill.
-		if not data.reorder and c.decision == "unavailable" and not c.used_only:
-			data.reorder = c.product
-			if c.addon and data.items.values().any(func(i): return i.product == c.product):
-				data.reorder = c.addon
+		if not data.reorder and c.decision == "unavailable" and not c.used_only and c.reason in ["absent", ""]:
+			data.reorder = c.missing if c.missing else c.product
 		data.history[c.name] = c.decision if c.state != "cancelled" else "cancelled"
 	data.empty_days = data.empty_days + 1 if data.sold == 0 else 0
 	if data.empty_days > 2:
@@ -987,6 +1056,10 @@ func _valid_visits(d: Dictionary) -> bool:
 	for id in d.customers:
 		var c = d.customers[id]
 		if not _fields(c, CUSTOMER) or not catalog.has(c.product) or not catalog[c.product].active or c.appearance >= Week.NAMES.size():
+			return false
+		if c.reason not in ["", "budget", "incompatible", "stock", "space", "held", "used", "absent"]:
+			return false
+		if c.missing and (c.missing not in [c.product, c.addon] or not catalog.has(c.missing)):
 			return false
 		if c.addon not in ["","pad"] or (c.addon and c.product != "gx" and not (c.name == "Jo" and c.product == "fury")) or c.t > 1 or c.line > 2 or c.fixture * 8 >= _capacity(d.upgrades):
 			return false
@@ -1250,7 +1323,7 @@ func _migrate(d: Dictionary) -> bool:
 	for c in d.customers.values():
 		if not c is Dictionary:
 			return false
-		for key in ["basket","scanned","budget","addon","used_only","asked","demo"]:
+		for key in ["missing","reason","basket","scanned","budget","addon","used_only","asked","demo"]:
 			if c.has(key):
 				return false
 			c[key] = CUSTOMER.duplicate(true)[key]
@@ -1296,6 +1369,10 @@ func _parse(encoded: String) -> Dictionary:
 			seller.unsafe = false
 	if json.data.version == 2 and not json.data.has("stack"):
 		json.data.stack = []
+	if json.data.get("customers") is Dictionary:
+		for c in json.data.customers.values():
+			if c is Dictionary and not c.has("reason") and not c.has("missing"):
+				c.merge({"reason":"", "missing":""})
 	return json.data if _valid(json.data) else {}
 
 
@@ -1343,36 +1420,224 @@ func _write(path: String, suffix: String, encoded: String) -> bool:
 	return written and _read(temp) == encoded and DirAccess.rename_absolute(temp, path + suffix) == OK
 
 
+# The exact source bytes are the optimistic token. A failed read is never a
+# license to publish the in-memory starter shop. A failed write, in contrast,
+# keeps the paid state live and can safely repeat the commit.
+var _baseline := {}
+var blocked_path := ""
+var backup_summary := ""
+var _offered_backup := ""
+var _backup_suffix := ".bak"
+var _damaged := ""
+var replay_summary := ""
+
+
+func needs_load(path: String) -> bool:
+	return path == blocked_path
+
+
+func _block(path: String, message: String) -> bool:
+	blocked_path = path
+	has_backup = false
+	return _fail(message)
+
+
+func _describe(d: Dictionary) -> String:
+	return "Day %d • $%.2f • Units %d • Receipts %d" % [d.day, d.cash * .01, d.items.size(), d.receipts.size()]
+
+
+# Web storage has no synchronous compare-and-swap. Own the profile for
+# the tab lifetime. The browser releases this lock even on a crashed tab.
+func acquire_web() -> bool:
+	if not OS.has_feature("web"):
+		return true
+	var state = JavaScriptBridge.eval("""
+		(() => {
+			if (globalThis.rjOwner) return 1;
+			// The standalone simulator has one WKWebView and a private
+			// origin. Its custom scheme may not expose secure-context APIs.
+			if (location.protocol === 'replay:' && location.hostname === 'shop') {
+				globalThis.rjOwner = true;
+				return 1;
+			}
+			if (!navigator.locks) return -1;
+			globalThis.rjGranted = 0;
+			navigator.locks.request('%s', {ifAvailable: true}, lock => {
+				globalThis.rjGranted = lock ? 1 : -1;
+				if (lock) {
+					globalThis.rjOwner = true;
+					return new Promise(() => {});
+				}
+			}).catch(() => globalThis.rjGranted = -1);
+			return 0;
+		})()
+	""" % WEB_KEY)
+	while state == 0:
+		await Engine.get_main_loop().process_frame
+		state = JavaScriptBridge.eval("globalThis.rjGranted")
+	return state == 1
+
+
+# Publish a non-empty directory so a second writer cannot rename over
+# it. Only remove a dead PID's own marker, never another writer's lock.
+func _lock(path: String) -> bool:
+	if OS.has_feature("web"):
+		return JavaScriptBridge.eval("globalThis.rjOwner ? 1 : 0") == 1
+	var guard := path + ".lock"
+	var pid := str(OS.get_process_id())
+	if DirAccess.dir_exists_absolute(guard):
+		var owners := DirAccess.get_files_at(guard)
+		if owners.size() == 1 and owners[0].is_valid_int():
+			# Unix Godot tracks child processes via waitpid. It cannot
+			# establish that a sibling editor or export is dead.
+			var owner := int(owners[0])
+			if owner <= 0 or owners[0] == pid:
+				return false
+			if OS.get_name() in ["macOS", "Linux"]:
+				var out := []
+				var status := OS.execute("/bin/ps", ["-p", str(owner), "-o", "pid="], out)
+				if status != 1 or not "".join(out).strip_edges().is_empty():
+					return false
+			elif OS.get_name() != "iOS" and OS.is_process_running(owner):
+				return false
+			if DirAccess.remove_absolute(guard.path_join(owners[0])) != OK:
+				return false
+		DirAccess.remove_absolute(guard)
+	var claim := guard + "." + pid + "." + str(Time.get_ticks_usec())
+	if DirAccess.make_dir_absolute(claim) != OK:
+		return false
+	var marker := claim.path_join(pid)
+	var file := FileAccess.open(marker, FileAccess.WRITE)
+	if file:
+		file.close()
+		if DirAccess.rename_absolute(claim, guard) == OK:
+			return true
+		DirAccess.remove_absolute(marker)
+	DirAccess.remove_absolute(claim)
+	return false
+
+
+func _unlock(path: String):
+	if not OS.has_feature("web"):
+		var guard := path + ".lock"
+		DirAccess.remove_absolute(guard.path_join(str(OS.get_process_id())))
+		DirAccess.remove_absolute(guard)
+
+
+func _siblings(path: String) -> bool:
+	for suffix in [".bak", ".week", ".v1", ".damaged"]:
+		if has_save(path, suffix):
+			return true
+	return false
+
+
+func open_profile(path: String) -> bool:
+	var acquired := await acquire_web()
+	if not acquired:
+		return _block(path, "Close the other shop tab and retry. Web Locks require HTTPS or localhost.")
+	if has_save(path) or _siblings(path) or needs_load(path):
+		return load_from(path)
+	return save_to(path)
+
+
 func load_from(path: String) -> bool:
 	error = ""
-	var restored := _parse(_read(path))
+	has_backup = false
+	var original := _read(path)
+	var restored := _parse(original)
 	if restored.is_empty():
-		has_backup = not _parse(_read(path, ".bak")).is_empty()
-		return _fail("Cannot read checkpoint. Original protected. Check storage or recover via Desk.")
+		_block(path, "Shop unavailable. Check storage and game version, then retry loading.")
+		# An unreadable, oversized or future primary must not be replaced.
+		if not original and has_save(path):
+			return false
+		var json := JSON.new()
+		if json.parse(original) == OK and json.data is Dictionary and json.data.get("version") is float and json.data.version > 2:
+			return false
+		_backup_suffix = ".week" if not has_save(path) and not has_save(path,".bak") else ".bak"
+		_offered_backup = _read(path, _backup_suffix)
+		var previous := _parse(_offered_backup)
+		if previous:
+			has_backup = true
+			backup_summary = _describe(previous)
+			_damaged = original
+		return false
 	data = restored
+	_baseline[path] = original
+	blocked_path = ""
 	return true
 
 
 func recover(path: String) -> bool:
-	var original := _read(path)
-	var restored := _parse(_read(path, ".bak"))
-	var json := JSON.new()
-	var parsed = json.data if json.parse(original) == OK else null
-	if not original or not restored or not _parse(original).is_empty() or (parsed is Dictionary and parsed.get("version", 0) is float and parsed.version > 2):
-		return _fail("Keep the original. Check its size and game version.")
-	if _read(path, ".damaged") != original and (has_save(path, ".damaged") or not _write(path, ".damaged", original)):
+	if not needs_load(path) or not has_backup:
+		return _fail("No verified backup selected.")
+	if not _lock(path):
+		return _fail("Cannot reserve storage. Close other windows and retry.")
+	var ok := _restore(path)
+	_unlock(path)
+	return ok
+
+
+func _restore(path: String) -> bool:
+	if _read(path) != _damaged or has_save(path) != bool(_damaged.length()) or _read(path, _backup_suffix) != _offered_backup:
+		return _block(path, "Storage changed. Reload before recovery.")
+	if _damaged and _read(path, ".damaged") != _damaged and (has_save(path, ".damaged") or not _write(path, ".damaged", _damaged)):
 		return _fail("Could not preserve the damaged file.")
-	if not _write(path, "", JSON.stringify(restored, "", false, true)):
-		return _fail("Recovery failed. Check free space.")
-	data = restored
-	has_backup = false
-	return true
+	# Restore the exact backup, including v1, so normal migration still runs.
+	if not _write(path, "", _offered_backup):
+		return _fail("Recovery failed. Check free space. Backup retained.")
+	return load_from(path)
+
+
+# A refill must have a customer. A pad by itself cannot cover a GX bundle.
+# Look through the week without advancing the live shop or changing its seed.
+func can_earn(d: Dictionary) -> bool:
+	var live := data
+	data = d.duplicate(true)
+	var viable := false
+	var first_day: int = d.day + int(d.phase == "report")
+	for day in range(first_day, first_day + 7):
+		data.day = day
+		for buyer in Regulars.roster(self):
+			var cost := 0
+			for product in [buyer.product, buyer.addon]:
+				if not product:
+					continue
+				var owned := false
+				for unit in d.items.values():
+					if unit.product == product and (not buyer.used_only or unit.kind == "used"):
+						owned = true
+						break
+				if not owned:
+					if buyer.used_only or catalog[product].release >= day:
+						cost = d.cash + 1
+						break
+					cost += catalog[product].cost
+			if cost <= d.cash:
+				viable = true
+				break
+		if viable:
+			break
+	data = live
+	return viable
+
+
+func _week_start(path: String) -> Dictionary:
+	var start := _parse(_read(path, ".week"))
+	if not start or start.seed != data.seed or start.day > data.day or start.phase != "prep" or start.day % 7 != 1 or not can_earn(start):
+		return {}
+	return start
+
+
+func offer_replay(path: String) -> bool:
+	var start := _week_start(path)
+	replay_summary = _describe(start) if start else ""
+	return not start.is_empty()
 
 
 func retry_week(path: String) -> bool:
-	var start := _parse(_read(path, ".week"))
-	if data.phase != "bankrupt" or not start or start.seed != data.seed or start.day != data.day - 6 or start.phase != "prep":
-		return _fail("No matching start of week.")
+	var start := _week_start(path)
+	if not start or (data.phase != "bankrupt" and not (data.phase == "report" and data.rent and not can_earn(data))):
+		return _fail("No matching viable week.")
 	var failed := data
 	data = start
 	if save_to(path):
@@ -1381,12 +1646,38 @@ func retry_week(path: String) -> bool:
 	return false
 
 
+func reset_to(path: String, fresh) -> bool:
+	if needs_load(path) or not _baseline.has(path):
+		return _fail("Reload before replacing this shop.")
+	fresh._baseline[path] = _baseline[path]
+	if fresh.save_to(path):
+		return true
+	if fresh.needs_load(path):
+		return _block(path, fresh.error)
+	return _fail(fresh.error)
+
+
 func save_to(path: String) -> bool:
+	if needs_load(path):
+		return false
+	if not _lock(path):
+		return _fail("Cannot reserve storage. Check space and retry.")
+	var ok := _commit(path)
+	_unlock(path)
+	return ok
+
+
+func _commit(path: String) -> bool:
 	error = ""
+	var exists := has_save(path)
+	var old := _read(path) if exists else ""
+	if exists and _baseline.has(path) and not old:
+		return _fail("Cannot read the previous save. Restore storage and retry saving.")
+	if exists != _baseline.has(path) or (exists and old != _baseline[path]) or (not exists and _siblings(path)):
+		return _block(path, "Shop changed in another window. Reload the latest save to continue.")
 	if not _valid(data):
 		return _fail("Shop data failed validation. The prior save is unchanged.")
-	if has_save(path):
-		var old := _read(path)
+	if exists:
 		if _parse(old).is_empty():
 			return _fail("Previous save protected. Check storage or recover via Desk.")
 		if JSON.parse_string(old).version == 1:
@@ -1400,6 +1691,12 @@ func save_to(path: String) -> bool:
 	var encoded := JSON.stringify(data, "", false, true)
 	if data.phase == "prep" and data.day % 7 == 1 and data.spent == 0:
 		var start := _parse(_read(path, ".week")) if has_save(path, ".week") else {}
-		if (not start or start.day != data.day or start.seed != data.seed) and not _write(path, ".week", encoded):
+		if (not start or start.day != data.day or start.seed != data.seed) and can_earn(data) and not _write(path, ".week", encoded):
 			return _fail("Could not protect the start of this week.")
-	return _write(path, "", encoded) or _fail("Could not save. Check storage and retry.")
+	if not _write(path, "", encoded):
+		if not exists and has_save(path, ".week"):
+			_block(path, "First save interrupted. Retry loading to restore the protected start.")
+			return false
+		return _fail("Could not save. Check storage and retry.")
+	_baseline[path] = encoded
+	return true

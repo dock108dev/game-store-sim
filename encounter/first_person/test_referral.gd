@@ -23,6 +23,7 @@ func resume() -> void:
 
 
 func visit(price: int) -> void:
+	path = "user://test_referral.gd-%d.json" % Time.get_ticks_usec()
 	shop = Store.new()
 	var d: Dictionary = shop.data
 	d.seed = 7
