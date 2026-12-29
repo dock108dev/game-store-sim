@@ -449,7 +449,7 @@ func _build_page(which: String, keep: bool):
 	overlay.color = Color("08122fab")
 	add_child(overlay)
 	overlay.size = size
-	main.visible = which not in ["Pocket","Case","Tabletop"]
+	main.visible = which not in ["Pocket","Case","Tabletop","Load shop","Recover"]
 	if which=="Case" and store.data.carried:
 		if not keep: case_side = ""
 		overlay.color = Color("08122fee")
@@ -471,7 +471,7 @@ func _build_page(which: String, keep: bool):
 	var layout = row(panel,true,10)
 	var title = row(layout)
 	note(title,which,GOLD,20)
-	button(title,"Back","back")
+	if which != "Load shop": button(title,"Back","back")
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
@@ -699,6 +699,13 @@ func pages(which: String):
 		return
 	var d = store.data
 	match which:
+		"Load shop":
+			note(list,store.error,RED,17)
+			note(list,"Saving is paused. Reloading discards unsaved actions in this window.")
+			button(list,"Retry load","reload","",true)
+			if store.has_backup:
+				note(list,store.backup_summary,MINT)
+				button(list,"Recover previous save…","page","Recover")
 		"Desk":
 			var date = Time.get_date_dict_from_unix_time(1041379200+86400*(d.day-1))
 			note(list,"%s  •  %d/%d/%d  •  %d sold"%[d.settings.sign,date.month,date.day,date.year,d.total_sold],WHITE)
@@ -707,8 +714,6 @@ func pages(which: String):
 			if no_checkpoint:
 				note(list,"Save failed. Progress is only in memory.",RED)
 				button(list,"Retry save","save","",true)
-				if store.has_backup:
-					button(list,"Recover previous save…","page","Recover")
 			if store.can_invite():
 				button(list,"Call Kit about a used racer","invite")
 			for target in ["Requests","Stock","Supplier","Upgrades","Settings","How to play"]:
@@ -729,10 +734,12 @@ func pages(which: String):
 			note(list,"Walk to this fixture? Move manually to stop at any time.",WHITE,17)
 			button(list,"Walk over","walk","",true)
 		"Recover":
+			note(list,store.backup_summary,MINT)
 			note(list,"Load the previous valid save? Unsaved actions will be lost.",WHITE,17)
 			button(list,"Recover save","recover")
 		"Replay week":
-			note(list,"Replace this run with your saved start of the week? All changes since then will be lost.",WHITE,17)
+			note(list,store.replay_summary,MINT)
+			note(list,"Replace this run with the earlier shop shown above? All changes since then will be lost.",WHITE,17)
 			button(list,"Replay from week start","retry_week","confirm")
 		"How to play":
 			note(list,"Your first shift",GOLD,18)
@@ -843,9 +850,18 @@ func report():
 		text(line,pair[0],15,SKY).size_flags_horizontal = SIZE_EXPAND_FILL
 		text(line,money(pair[1]),16,WHITE,true)
 	if failed:
-		button(list,"Replay this week…","page","Replay week",true)
+		if store.replay_summary:
+			button(list,"Replay from checkpoint…","page","Replay week",true)
+		else:
+			note(list,"No viable week saved. Start over to open with six games and $75.",GOLD)
 		button(list,"Start over…","page","Restart")
 	else:
+		if d.rent and not store.can_earn(d):
+			note(list,"There’s no clear way to restock. You can keep playing or return to an earlier week.",GOLD)
+			if store.replay_summary:
+				button(list,"Review earlier shop…","page","Replay week")
+			else:
+				button(list,"Start over…","page","Restart")
 		if d.day==1:
 			if d.hold.get("name") == "Blair" and d.hold.unit:
 				note(list,"Blair • Label copy #%s at $16 or less and display it before opening."%d.hold.unit,GOLD)

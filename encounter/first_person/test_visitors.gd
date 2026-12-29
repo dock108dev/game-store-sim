@@ -123,6 +123,7 @@ func growth() -> void:
 
 
 func losses() -> void:
+	path = "user://test_visitors.gd-%d.json" % Time.get_ticks_usec()
 	store = Store.new()
 	visitors = Visitors.new(store)
 	store.receive()
@@ -151,6 +152,7 @@ func losses() -> void:
 
 
 func capacity_and_recovery() -> void:
+	path = "user://test_visitors.gd-%d.json" % Time.get_ticks_usec()
 	store = Store.new()
 	visitors = Visitors.new(store)
 	check(not store.order("tide", 12) and store.data.cash == 7500, "No partial order")
