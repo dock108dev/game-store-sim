@@ -13,6 +13,7 @@ const Art = preload("res://first_person/fixtures.gd")
 const Workbench = preload("res://first_person/workbench.gd")
 var case_side := ""
 var allocation := ""
+var supplier_filter := "All"
 var cash_note := 0
 var fold_gap := 14.0
 const DOCK_WIDTH = 534
@@ -110,6 +111,7 @@ func card(node: Node, inset := 12, bg := HAZE) -> PanelContainer:
 var pointer_origin := Vector2.INF
 var previous_point := Vector2.INF
 var repeat_until := 0
+var order_scroll := -1
 var valid_press := false
 
 
@@ -135,12 +137,21 @@ func _input(event):
 func activate(b: Button, cmd: String, arg: String):
 	if not b.is_visible_in_tree() or b.disabled:
 		return
-	if cmd in ["sale", "purchase", "refuse", "credit", "refund", "exchange", "repair", "retest"]:
+	if cmd == "filter" and page == "Supplier":
+		if supplier_filter != arg:
+			supplier_filter = arg
+			show_page(page)
+		return
+	var ordering := cmd in ["order","rush","invest"]
+	if ordering or cmd in ["sale", "purchase", "refuse", "credit", "refund", "exchange", "repair", "retest"]:
 		if not valid_press:
 			return
-		if pointer_origin.is_finite() and Time.get_ticks_msec() < repeat_until and pointer_origin.distance_to(previous_point) < 28:
+		# A deliberate scroll can bring the next title under the same thumb.
+		var scrolled = ordering and page=="Supplier" and order_scroll >= 0 and abs(scroll.scroll_vertical-order_scroll) >= 28
+		if not scrolled and pointer_origin.is_finite() and Time.get_ticks_msec() < repeat_until and pointer_origin.distance_to(previous_point) < 28:
 			return
-	if cmd in ["scan", "offer"]:
+	if ordering or cmd in ["scan", "offer", "review_delivery"]:
+		order_scroll = scroll.scroll_vertical if ordering and page=="Supplier" else -1
 		previous_point = pointer_origin
 		repeat_until = Time.get_ticks_msec() + 400
 	action.emit(cmd,arg)
@@ -473,6 +484,8 @@ func hide_page():
 
 
 func show_page(which: String, keep := false):
+	if which == "Supplier" and page != which:
+		supplier_filter = "All"
 	# A resize can rebuild twice before either panel has its scroll range.
 	# Carry the original offset until the last panel has finished layout.
 	if not keep or page != which or not is_instance_valid(scroll):
@@ -534,6 +547,13 @@ func _build_page(which: String, keep: bool):
 	var quoting = which=="Trade-in" and not store.data.seller.unsafe
 	if quoting: button(title,"Pass","refuse")
 	if which != "Load shop": button(title,"Back","back")
+	if which == "Supplier":
+		var tabs = row(layout,false,4)
+		for group in ["All","GX","Zip","Arc","Gear"]:
+			var tab = button(tabs,group,"filter",group,group==supplier_filter)
+			tab.size_flags_horizontal = SIZE_EXPAND_FILL
+			if group == supplier_filter:
+				tab.text = "• " + group
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
@@ -679,9 +699,8 @@ func cart_preview(route: String, caption: String):
 	note(list,money(left)+" left" if left>=0 else "Short by "+money(-left), MINT if left>=0 else RED)
 
 
-func supplier_page():
+func supplier_news():
 	var d = store.data
-	note(list,"%s available  •  Order before opening"%money(d.cash),MINT,16)
 	note(list,store.forecast(),WHITE)
 	button(list,"Release calendar","page","Calendar")
 	if d.day == store.catalog.turbo.release - 1:
@@ -706,12 +725,31 @@ func supplier_page():
 		cart_preview("used","Used rack + Fury")
 		note(list,"GX + rack + Fury costs $137 before a second pad. You can also stay small and buy just Fury below.")
 	note(list,"Launch stock arrives today. Refills arrive tomorrow. Rush one older game each day for $4 extra.")
-	var products = store.catalog.keys().filter(func(id): return store.catalog[id].active)
+
+
+func supplier_page():
+	var d = store.data
+	note(list,"%s  •  Order before opening"%money(d.cash),MINT,16)
+	if supplier_filter == "All":
+		supplier_news()
+	var products = store.catalog.keys().filter(func(id):
+		var p = store.catalog[id]
+		if not p.active: return false
+		if supplier_filter == "Gear": return p.type in ["Console","Accessory"]
+		return supplier_filter == "All" or supplier_filter in p.platform.split(" + "))
+
+	var priority = ["Console","Accessory","Game","Print","Care"]
 	products.sort_custom(func(a,b):
 		var date_a = store.catalog[a].release
 		var date_b = store.catalog[b].release
+		if date_a != date_b and (date_a == d.day or date_b == d.day): return date_a == d.day
+		if supplier_filter != "All":
+			# Keep launch titles first, then group the matching kit together.
+			var a_rank = priority.find(store.catalog[a].type)
+			var b_rank = priority.find(store.catalog[b].type)
+			if a_rank != b_rank: return a_rank < b_rank
+			if date_a != date_b and date_a < d.day and date_b < d.day: return date_a > date_b
 		if date_a==date_b: return store.catalog[a].name < store.catalog[b].name
-		if date_a==d.day or date_b==d.day: return date_a==d.day
 		return date_a < date_b)
 	for id in products:
 		var title = store.catalog[id]
