@@ -289,6 +289,7 @@ func trading(col: BoxContainer, scanning: bool):
 		for buyer in d.customers.values():
 			if buyer.state=="leaving" and buyer.decision in ["unavailable","decline"]:
 				var issue = " over budget" if buyer.decision=="decline" else " unavailable"
+				if buyer.used_only and buyer.decision=="unavailable": issue = " • No used copy"
 				status = buyer.name+" left • "+store.catalog[buyer.product].name+issue
 				break
 	if first:
@@ -703,6 +704,7 @@ func report():
 		note(list,"Demo  •  %d tries  /  %d sales  /  %d stockouts  /  %s profit"%[d.trials,d.conversions,d.stockouts,money(d.demo_margin)])
 	for buyer in d.customers.values():
 		var cause = {"decline":"Lower the label next time","unavailable":"Missing stock or add-on","declined":"You declined"}.get(buyer.decision,"")
+		if buyer.used_only and buyer.decision=="unavailable": cause = "Needs a used copy • Check trade-ins"
 		if buyer.state=="cancelled": cause = "Closed before arrival"
 		if cause:
 			note(list,"%s • %s • %s • limit %s"%[buyer.name,store.catalog[buyer.product].name,cause,money(buyer.budget)],RED)

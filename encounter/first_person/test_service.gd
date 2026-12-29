@@ -340,7 +340,27 @@ func checkpoint_boundaries():
 	check(shop.sale("day1-00") and not shop.sale("day1-00") and shop.data.cash==9500,"Settle from backup")
 
 
+func used_miss(wait_for_jo: bool) -> void:
+	fresh()
+	check(shop.receive() and shop.open(), "Receive opening stock")
+	next_day()
+	display("1", 1600, 0)
+	check(shop.open(), "Open with a new Curb at Blair’s limit")
+	step(17 if wait_for_jo else 8)
+	check(shop.data.customers["day2-00"].decision == "unavailable", "Blair needs a used copy")
+	next_day()
+	resume()
+	check(shop.data.history.Blair == "unavailable" and shop.data.missed == 0, "Keep history, reset shift")
+	if wait_for_jo:
+		check(shop.data.reorder == "fury", "Keep Jo’s actionable supplier request")
+		check(shop.order("fury", 1) and not shop.data.reorder, "Clear the request on ordering")
+	else:
+		check(not shop.data.reorder, "A new supplier copy cannot meet a used-only request")
+
+
 func _initialize() -> void:
+	used_miss(false)
+	used_miss(true)
 	checkpoint_boundaries()
 	payment_limit(false)
 	payment_limit(true)

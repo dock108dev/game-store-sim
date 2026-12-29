@@ -681,7 +681,9 @@ func finalize() -> bool:
 		return _fail("Close admission and finish serving everyone first.")
 	data.reorder = ""
 	for c in data.customers.values():
-		if not data.reorder and c.decision == "unavailable":
+		# The supplier ships new stock. Keep used requests in the report
+		# without displacing the first shortage a delivery could fill.
+		if not data.reorder and c.decision == "unavailable" and not c.used_only:
 			data.reorder = c.product
 			if c.addon and data.items.values().any(func(i): return i.product == c.product):
 				data.reorder = c.addon

@@ -214,7 +214,10 @@ func _process(delta):
 			elif store.data.missed>missed:
 				var buyer = store.data.customers.values().filter(func(c): return c.state=="leaving" and c.decision in ["decline","unavailable"])
 				if buyer:
-					hud.toast(store.catalog[buyer.back().product].name+(" · Over budget" if buyer.back().decision=="decline" else " · Sold out"),true)
+					var missed_buyer = buyer.back()
+					var why = "Over budget" if missed_buyer.decision=="decline" else "Sold out"
+					if missed_buyer.used_only and missed_buyer.decision=="unavailable": why = "No used copy"
+					hud.toast(store.catalog[missed_buyer.product].name+" · "+why,true)
 			refresh()
 
 
