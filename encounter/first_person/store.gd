@@ -1,6 +1,7 @@
 extends RefCounted
 ## Endless shop. Prices, costs, bills and payments are integer cents. Keep only
 ## live copies and today's visitors so the checkpoint stays bounded over time.
+const Collection = preload("res://first_person/collection.gd")
 const Finance = preload("res://first_person/finance.gd")
 const Provenance = preload("res://first_person/provenance.gd")
 const Market = preload("res://first_person/market.gd")
@@ -247,6 +248,8 @@ func pick(id: String) -> bool:
 	if data.carried != "":
 		return _fail("Put down the current case first.")
 	var item: Dictionary = data.items.get(id, {})
+	if data.hold.get("name") == "Rory" and data.hold.unit == id:
+		return _fail("That is the signed tournament pickup.")
 	if item.is_empty() or item.location not in ["shelf", "backroom"]:
 		return _fail("Receive the delivery first.")
 	if data.phase == "open" and item.location != "backroom":
@@ -295,6 +298,7 @@ func _pay(cents: int) -> void:
 
 
 func wholesale(product: String) -> int:
+	if product == "tap" and data.day > Market.TAP_LAST_ORDER: return 0
 	return Market.public_quote(data,product).wholesale if catalog[product].type == "Game" else catalog[product].cost
 
 
@@ -336,6 +340,7 @@ func _supply(product: String, qty: int, express: bool) -> bool:
 		_add_copy(product, cost)
 		if title.type == "Game":
 			data.items[str(data.next_id-1)].variant = Provenance.variant(Market.printing(product,data.day),true,true)
+			Collection.arrival(data,str(data.next_id-1))
 		if not express and title.release != data.day:
 			var unit: Dictionary = data.items[str(data.next_id - 1)]
 			unit.location = "transit"
@@ -696,8 +701,12 @@ func open() -> bool:
 		return _fail("Receive your delivery before opening.")
 	_reserve_hold()
 	var roster: Array = Regulars.roster(self)
+	if data.hold.get("name") == "Rory":
+		roster.push_front({"name":"Rory","product":"curb","appearance":1,"budget":Collection.OFFER})
 	if data.day == 3 and data.items.values().any(func(i): return i.product == "curb" and i.variant and i.acquired == 2):
 		roster.push_front({"name":"Pip","product":"curb","appearance":3,"budget":1300})
+		roster.push_front({"name":"June","product":"curb","appearance":4,"budget":2700})
+	elif data.day == 3 and data.history.get("Sam referral") == "June":
 		roster.push_front({"name":"June","product":"curb","appearance":4,"budget":2700})
 	for visit in Market.visits(data):
 		if roster.size() < 20:
@@ -762,13 +771,13 @@ func _seller(who: String) -> Dictionary:
 
 
 # A quote travels with the seller. New valuation rules apply only to new visits.
-const TERMS := {"product":"","condition":"","resale":0,"floor":0,"asking":0,"parts":0,"unsafe":false}
+const TERMS := {"name":"","variant":{},"product":"","condition":"","resale":0,"floor":0,"asking":0,"parts":0,"unsafe":false}
 
 
 func _freeze(row: Dictionary):
 	row.terms = {}
 	for field in TERMS:
-		row.terms[field] = row[field]
+		row.terms[field] = row.variant.duplicate() if field == "variant" else row[field]
 
 
 func compare_trade(early: bool) -> bool:
@@ -781,6 +790,16 @@ func compare_trade(early: bool) -> bool:
 	row.asking = 1800 if early else 840
 	row.floor = 1200 if early else 600
 	_freeze(row)
+	return true
+
+
+# A referral is a visit, never an order or a promise of payment.
+func advise_sam() -> bool:
+	var row: Dictionary = data.seller
+	if data.day != 2 or row.get("name") != "Sam" or row.status != "ready" or not row.inspected or row.variant.get("printing") != 1:
+		return _fail("Ask about the original map before bidding.")
+	if not refuse(): return false
+	data.history["Sam referral"] = "June"
 	return true
 
 
@@ -1022,7 +1041,11 @@ func miss_text(c: Dictionary) -> String:
 		"stock": return "Still in back • " + title
 		"space": return "No room to display " + title
 		"used": return "Needs used " + title
-		"incompatible": return "Wrong fit • " + title
+		"incompatible":
+			if c.name == "Vida": return "Wanted a factory-sealed first run • " + title
+			if c.name == "Hal": return "Wanted the booklet • " + title
+			if c.name == "Rory": return "Wanted the tournament disc"
+			return "Wrong fit • " + title
 		"absent": return "Missing " + title
 	# Older saves do not have a line-level reason.
 	return "Over budget" if c.decision == "decline" else "Unavailable • " + title
@@ -1406,6 +1429,7 @@ func _fields(row, schema: Dictionary) -> bool:
 
 
 func _valid_stock(d: Dictionary) -> bool:
+	var displayed := 0
 	if d.items.size() > MAX_COPIES or (d.carried != "" and not d.items.has(d.carried)):
 		return false
 	if d.total_sold + d.items.size() + d.service.discarded != d.next_id - 1:
@@ -1442,7 +1466,7 @@ func _valid_stock(d: Dictionary) -> bool:
 		if item.available_day < catalog[item.product].release or item.available_day > d.day + 1:
 			return false
 		if item.location == "transit":
-			if d.carried == id or item.kind != "new" or item.available_day != d.day + 1 or item.slot != -1 or item.price != 0:
+			if item.acquired not in [0,d.day] or d.carried == id or item.kind != "new" or item.available_day != d.day + 1 or item.slot != -1 or item.price != 0:
 				return false
 			continue
 		if item.available_day > d.day and (item.kind != "used" or item.location != "backroom" or item.price != 0):
@@ -1467,7 +1491,11 @@ func _valid_stock(d: Dictionary) -> bool:
 		elif item.location == "demo":
 			if (id in d.demo) == (id in d.handheld.gear) or item.slot != -1:
 				return false
-		elif item.location not in ["backroom", "box", "collection"] or item.slot != -1:
+		elif item.location == "collection":
+			displayed += 1
+			if displayed > Collection.LIMIT or item.slot != -1 or not Collection.fits_display(self,item.product):
+				return false
+		elif item.location not in ["backroom", "box"] or item.slot != -1:
 			return false
 		elif item.location == "box" and d.phase != "prep":
 			return false
@@ -1539,6 +1567,10 @@ func _valid_visits(d: Dictionary) -> bool:
 		return false
 	if catalog[row.product].release > d.day or not _fields(row.terms,TERMS):
 		return false
+	if row.terms.variant and not _fields(row.terms.variant,Provenance.ATTRIBUTES):
+		return false
+	if row.name not in ["Sam","Morgan","Kit","Pat"] or Provenance.id_requires_archive(row.variant):
+		return false
 	for field in TERMS:
 		if row[field] != row.terms[field]:
 			return false
@@ -1589,6 +1621,8 @@ func _valid(d) -> bool:
 			return false
 		if PICKUPS.get(d.hold.name) != d.hold.product:
 			return false
+		if d.hold.name == "Rory" and (not d.hold.unit or d.hold.day != d.day):
+			return false
 		if d.hold.name=="Blair" and d.hold.unit:
 			var promised = d.items.get(d.hold.unit)
 			if not promised is Dictionary or promised.get("kind")!="used":
@@ -1623,6 +1657,8 @@ func _valid(d) -> bool:
 		return false
 	if d.hold and d.hold.unit:
 		var held = d.items[d.hold.unit]
+		if d.hold.name == "Rory" and (not held.variant.get("inaugural") or held.price != Collection.OFFER or held.location not in ["customer","shelf"]):
+			return false
 		if held.product != d.hold.product or held.location in ["demo","quarantine","collection"] or held.available_day > d.hold.day:
 			return false
 	return _valid_visits(d) and _valid_event(d) and _valid_handheld(d)
@@ -1868,9 +1904,9 @@ func _parse(encoded: String) -> Dictionary:
 		if quote is Dictionary and quote:
 			if quote.has("terms") or quote.has("variant"):
 				return {}
+			quote.variant = {}
 			for key in TERMS:
 				if not quote.has(key): return {}
-			quote.variant = {}
 			_freeze(quote)
 	return json.data if _valid(json.data) else {}
 

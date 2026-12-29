@@ -115,6 +115,7 @@ const INQUIRIES = {
 }
 const CLUB = ["Pip", "Em", "Jax", "Nico"]
 const PICKS = {
+	"Rory":"curb",
 	"Blair":"curb", "Casey":"gx", "Dee":"signal", "Sid":"curb", "Ellis":"glass",
 	"Sunny":"zip", "Kit":"worm", "Dale":"arc", "Rae":"pet", "Alex":"wheel",
 	"Leon":"vector", "Pip":"orbit", "Em":"tide", "Jax":"curb", "Nico":"rally"

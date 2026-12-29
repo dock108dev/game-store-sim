@@ -8,7 +8,7 @@ const EMPTY = {"adjustments":{}, "discarded":0, "balances":{}, "sales":{}, "jobs
 	"credit_issued":0, "credit_used":0, "credit_restored":0,
 	"refunds":0, "returned_cost":0, "opening_credit":0, "parts":0, "exchanges":0, "exchange_basis":0, "replaced_basis":0}
 const LINE = {"day":0,"buyer":"","receipt":"","product":"","cost":0,"price":0,"credit":0,
-	"credit_left":0,"variant":{},"acquired":0}
+	"cash_paid":0,"credit_left":0,"variant":{},"acquired":0}
 const JOB = {"ready":0,"part":"","paid":0}
 const TOOLS = {"mat":{"name":"Test mat","cost":2500,"rep":8,"description":"Check consoles, pads, leads and storage before resale."},
 	"bench":{"name":"Cleaning bench","cost":7500,"rep":26,"description":"Two overnight repairs per evening. Parts cost extra."}}
@@ -28,11 +28,14 @@ static func migrate_legacy(d: Dictionary) -> bool:
 			return false
 		copies.append_array(receipt.lines)
 	for unit in copies:
-		if not unit is Dictionary or unit.has("variant") or unit.has("acquired") or unit.has("credit_left"):
+		if not unit is Dictionary or unit.has("variant") or unit.has("acquired") or unit.has("credit_left") or unit.has("cash_paid"):
 			return false
 		unit.merge({"variant":{},"acquired":0})
 	for line in d.service.sales.values():
-		line["credit_left"] = line.get("credit")
+		if not (line.get("price") is float and line.get("credit") is float):
+			return false
+		line["credit_left"] = line.credit
+		line["cash_paid"] = line.price - line.credit
 	d["archive"] = {}
 	return true
 
@@ -75,7 +78,7 @@ static func book_sale(d: Dictionary, buyer: String, receipt: String, lines: Arra
 			redeemed += draw
 		s.sales[item.id] = {"day":d.day, "buyer":buyer, "receipt":receipt,
 			"product":item.product, "cost":item.cost, "price":item.price, "credit":draw,
-			"credit_left":remaining, "variant":item.variant.duplicate(), "acquired":item.acquired}
+			"cash_paid":item.price-draw, "credit_left":remaining, "variant":item.variant.duplicate(), "acquired":item.acquired}
 		Provenance.sold(d,item.id,buyer,item.cost,item.price)
 	return redeemed
 
@@ -86,7 +89,7 @@ static func refund(store, id: String, receipt: String) -> bool:
 	var line: Dictionary = s.sales.get(id,{})
 	if d.phase != "prep" or not line or line.receipt != receipt or line.day >= d.day or d.items.has(id):
 		return store._fail("Check the original receipt and copy. Returns open next morning for seven days.")
-	var cash: int = line.price - line.credit
+	var cash: int = line.cash_paid
 	if d.cash < cash or d.items.size() >= store.MAX_COPIES:
 		return store._fail("You need cash and a free stock position for this return.")
 	var item: Dictionary = store.COPY.duplicate(true)
@@ -229,7 +232,7 @@ static func valid(store, d: Dictionary) -> bool:
 		if not store.catalog.has(line.product) or not line.receipt or not line.buyer or line.day < maxi(1,d.day-RETENTION_DAYS) or line.day>d.day or line.credit>line.price or line.price<100 or line.price>99999 or not line.cost:
 			return false
 		# A right survives the receipt, exchanges and refunds of other lines.
-		if line.credit_left > 1e12 or line.credit != mini(line.credit_left,line.price):
+		if line.cash_paid + line.credit != line.price or line.credit_left > 1e12 or line.credit != mini(line.credit_left,line.price):
 			return false
 	# Validate against basket order as well. Lexicographic ID order is not
 	# scan order, and a single aggregate credit check permits shifted refunds.

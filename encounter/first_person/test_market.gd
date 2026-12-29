@@ -47,12 +47,25 @@ func rollout() -> void:
 		check(Market.PROFILE.has(product), "Every game has an audience")
 		var alt := Market.substitute(product)
 		check(not alt or Market.products[alt].platform == Market.products[product].platform, "Compatible substitute")
+	check(Market.allowed_basis("curb", 0, 1200) and not Market.allowed_basis("curb", 0, 720), "Legacy express at fixed cost")
+	check(Market.allowed_basis("gx", 2, 6800) and not Market.allowed_basis("gx", 1, 6800), "Console allocation window")
+	check(not Market.allowed_basis("turbo", 19, 1300) and not Market.allowed_basis("turbo", 20, 1700), "No early or launch rush")
+	check(not Market.allowed_basis("curb", 120, 560) and Market.allowed_basis("curb", 121, 560), "First day of reprint")
+	check(not Market.allowed_basis("curb", 121, 800) and Market.allowed_basis("curb", 210, 960), "Reprint overrides earlier supply rates")
+	check(Market.allowed_basis("curb", 211, 640) and not Market.allowed_basis("curb", 211, 560), "Reprint ends")
+	check(Market.allowed_basis("curb", 1445, 640) and not Market.allowed_basis("curb", 1446, 640), "Last day before discontinuation")
 	check(Market.allowed_basis("curb", 40, 1120), "Rush surcharge on a historical 90% order")
 	check(not Market.allowed_basis("curb", 40, 1121) and not Market.allowed_basis("curb", 1, 720), "Reject impossible costs")
 	var d := {"market":{}, "day":1, "seed":7}
 	check(Market.public_quote(d, "turbo").wholesale == 0, "Announcement is not supply")
 	while d.day < 36:
 		tomorrow(d)
+	var shop = Store.new()
+	shop.data.day = d.day
+	shop.data.market = d.market.duplicate(true)
+	check(shop.order("curb", 1) and not shop._parse(JSON.stringify(shop.data)).is_empty(), "Restore a real day 36 order")
+	shop.data.items["7"].cost = 560
+	check(shop._parse(JSON.stringify(shop.data)).is_empty(), "Reject a day 36 order at the future reprint cost")
 	d.market.curb.used = 1 # Constant competitor supply for this matched probe.
 	var unchanged := d.duplicate(true)
 	var visitors := Market.visits(d)

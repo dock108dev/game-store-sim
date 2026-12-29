@@ -186,7 +186,7 @@ func refresh():
 	var physical = [d.carried,d.cups,d.stack,d.hold,d.demo]
 	for id in d.items:
 		var item = d.items[id]
-		if item.location in ["shelf","backroom","box","demo"]:
+		if item.location in ["shelf","backroom","box","demo","collection"]:
 			physical.append([id,item])
 	if physical!=placed:
 		shop.sync(store.data)
@@ -715,7 +715,7 @@ func dispatch(cmd: String, arg: String):
 			var received = d.customers[arg].offer - store.credit_tender(d.customers[arg])
 			ok = store.sale(arg)
 			if ok:
-				receipt = "PAID\n"+HUD.money(d.customers[arg].offer)
+				receipt = "PAID %s\n%s" % [d.customers[arg].name,HUD.money(d.customers[arg].offer)]
 				msg = "+"+HUD.money(received)+"   /   "+str(d.sold)+" sold"
 				clear_scan()
 				feedback("receipt")
@@ -728,6 +728,20 @@ func dispatch(cmd: String, arg: String):
 			hud.show_page("Trade-in")
 			refresh_hud()
 			return
+		"collect","release_copy":
+			ok = Store.Collection.move(store,arg,cmd == "collect")
+			keep = true
+			msg = "Display updated • No cash moved"
+		"invite_rory":
+			ok = Store.Collection.invite(store,arg)
+			msg = "Reserved • Open up and serve Rory"
+		"buyback":
+			var offer = arg.split("|")
+			ok = offer.size() == 2 and Store.Provenance.buyback(store,offer[0],int(offer[1]))
+			msg = "Bought back • Ready tomorrow"
+		"advise_sam":
+			ok = store.advise_sam()
+			msg = "Sam • Thanks! I’ll send June over tomorrow."
 		"compare":
 			ok = store.compare_trade(arg == "first")
 			keep = true

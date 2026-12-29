@@ -265,6 +265,19 @@ func sync(data: Dictionary):
 	var boxes = data.items.values().filter(func(i): return i.location=="box").size()
 	var back = 0
 	var art = Interior.new(stock)
+	var display := preload("res://first_person/collection.gd").displayed(data)
+	if display:
+		# A small wooden ledge on the back wall, visible from the mall side.
+		art.at(Vector3(-4.26,1.44,1.18),PI/2)
+		art.box(Vector3.ZERO,Vector3(1.12,.045,.23),Color("8e573c"))
+		art.box(Vector3(0,.16,-.096),Vector3(1.12,.32,.025),Color("315158"))
+		art.sign_text(Vector3(0,.268,-.08),"OWNER’S COPIES   /   NOT FOR SALE",.043,Art.WHITE)
+		for n in display.size():
+			var copy := Art.unit(data.items[display[n]])
+			copy.set_meta("display_id",display[n])
+			stock.add_child(copy)
+			copy.transform = art.local * Transform3D(Basis.IDENTITY,Vector3((n-1.5)*.244,.123,.02))
+		art.at()
 	if data.get("demo",[]):
 		art.install_demo(data.items[data.demo[1]],Interior.DEMO)
 		if data.demo.size()==4:

@@ -36,6 +36,7 @@ func tender():
 		unit.erase("variant")
 		unit.erase("acquired")
 		unit.erase("credit_left")
+		unit.erase("cash_paid")
 	var converted = store._parse(JSON.stringify(legacy))
 	check(converted and converted.service.sales["7"].credit == 960 and converted.cash == d.cash, "Older paid business retains tender")
 	legacy.service.sales["7"].credit = 0
@@ -44,6 +45,9 @@ func tender():
 	check(store.close(), "Finish Friday")
 	Visitors.new(store).step(16)
 	check(store.finalize() and store.advance(), "Saturday returns")
+	var inflated = store.data.duplicate(true)
+	inflated.service.sales["7"].price += 5000
+	check(store._parse(JSON.stringify(inflated)).is_empty(),"Reject inflated cash after close")
 	var next = store.data.duplicate(true)
 	next.service.sales["7"].credit = 0
 	next.service.sales["8"].credit = 960

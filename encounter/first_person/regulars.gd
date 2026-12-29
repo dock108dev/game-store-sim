@@ -110,6 +110,8 @@ static func conversation(store, c: Dictionary) -> Dictionary:
 		reason = "I was at your first tournament. That’s the very disc we raced on!"
 	elif c.name == "June":
 		reason = "I saved up for the original track notes. Look for the first run with the booklet."
+		if store.data.history.get("Sam referral") == "June":
+			reason = "Sam said you know the good ones! Got another Curb with the original booklet?"
 	elif c.name == "Pip":
 		reason = "I just want something cheap for my GX. Orbit works too."
 	elif c.name == "Quinn":

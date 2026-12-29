@@ -3,6 +3,7 @@ extends RefCounted
 ## Quotes, loading and looking in the paper never advance the district.
 const Catalog = preload("res://first_person/catalog.gd")
 static var products := Catalog.products()
+const TAP_LAST_ORDER = 365
 const LOCAL = {"chain":0, "used":0, "club":0, "fulfilled":{}}
 
 
@@ -136,18 +137,39 @@ static func _percent(base: int, percent: int) -> int:
 	return int(base * percent / 100.0)
 
 
+# Only local stock can vary within a day. A historical invoice must fit its
+# dated supply window, even though today's stock cannot recover the old mix.
+const GLUT = 90
+const STANDARD = 100
+const SHORTAGE = 110
+
+
+static func _rate(product: String, day: int, age: int, local_rate: int) -> int:
+	if age < 0 or age >= _end(product):
+		return 0
+	if day <= 28:
+		return STANDARD
+	if _reprint(product, age):
+		return 70
+	return 80 if age > 180 else local_rate
+
+
 static func allowed_basis(product: String, acquired_day: int, cost: int) -> bool:
-	if not products.has(product) or acquired_day < 0:
+	if not products.has(product) or acquired_day < 0 or cost <= 0:
 		return false
 	var title: Dictionary = products[product]
-	var express: bool = title.type == "Game" and (acquired_day == 0 or acquired_day > title.release)
-	if cost == title.cost or (express and cost == title.cost + 400):
-		return true
-	if title.type != "Game" or acquired_day <= 28:
-		return false
-	for rate in [70, 80, 90, 110]:
+	# Migrated stock has no order date and predates variable wholesale.
+	if acquired_day == 0:
+		return cost == title.cost or (title.type == "Game" and cost == title.cost + 400)
+	var age: int = acquired_day - title.release
+	if title.type != "Game":
+		return (product != "tap" or acquired_day <= TAP_LAST_ORDER) and cost == title.cost and (age >= 0 or (title.type == "Console" and age == -1))
+	for local_rate in [GLUT, STANDARD, SHORTAGE]:
+		var rate := _rate(product, acquired_day, age, local_rate)
+		if not rate:
+			return false
 		var wholesale := _percent(title.cost, rate)
-		if cost == wholesale or (express and cost == wholesale + 400):
+		if cost == wholesale or (age > 0 and cost == wholesale + 400):
 			return true
 	return false
 
@@ -247,19 +269,12 @@ static func public_quote(d: Dictionary, product: String) -> Dictionary:
 		quote.wholesale = 0
 		quote.cause = "Due shortly" if age >= -3 else "Announced"
 		return quote
-	if expired:
-		quote.wholesale = 0
-	elif d.day > 28:
-		var rate := 100
-		if reprint:
-			rate = 70
-		elif age > 180:
-			rate = 80
-		elif local.chain >= 4 or local.used >= 3:
-			rate = 90
-		elif not local.chain and not local.used:
-			rate = 110
-		quote.wholesale = _percent(title.cost, rate)
+	var local_rate := STANDARD
+	if local.chain >= 4 or local.used >= 3:
+		local_rate = GLUT
+	elif not local.chain and not local.used:
+		local_rate = SHORTAGE
+	quote.wholesale = _percent(title.cost, _rate(product, d.day, age, local_rate))
 	if local.chain:
 		quote.mainstream = _percent(title.reference, 70 if sale else (80 if reprint or age > 180 else 100))
 	if local.used:

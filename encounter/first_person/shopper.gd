@@ -17,6 +17,15 @@ const LOOKS = [
 # Base look, jacket, trim and optional stature / jacket width. These are
 # visual choices only. Saved appearance remains the fallback for walk-ins.
 const WARDROBE = {
+	"June":[4,"923456","ffd395",.99,.95],
+	"Rory":[1,"383a62","f8b74c",1.04,1.1],
+	"Lena":[3,"245748","c3ec84",.975,.97],
+	"Hal":[0,"733f2a","e0cfa6",1.04,1.1],
+	"Mari":[5,"92632d","bde8ef",1.025,1.01],
+	"Gus":[2,"404754","f9efbf",.95,1.09],
+	"Vida":[4,"6a4489","ffd48a",1.04,.94],
+	"Belle":[1,"ba4636","dee4f0",.998,.96],
+	"Max":[5,"366b7d","b8e2cb",1.025,1.08],
 	"Devon":[4, "c4812a", "2a3444", 1.043, 1.09],
 	"Frankie":[5, "314161", "e46538", .965, .93],
 	"Taylor":[3, "3b4868", "e3c05b", .962, 1.04],

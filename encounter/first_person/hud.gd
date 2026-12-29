@@ -760,6 +760,7 @@ func supplier_page():
 		var unlock = (2 if d.day<=2 else 4) if id=="gx" else title.release - int(id in ["zip","arc"])
 		var eta = "Today" if title.release==d.day else "Tomorrow"
 		if title.type=="Console" and d.day==title.release-1: eta = "Due tomorrow"
+		if id == "tap" and d.day >= 336: note(box,"Final GX Four Tap orders • day 365",GOLD)
 		var cost = store.wholesale(id)
 		var caption = eta+"  •  "+money(cost) if cost else "Discontinued"
 		if d.day<unlock: caption = "Orders day %d"%unlock
@@ -892,6 +893,8 @@ func pages(which: String):
 				button(list,target,"page",target)
 			if not featured:
 				button(list,"Handhelds & linked play","page","Handhelds")
+			if d.day >= 2:
+				button(list,"Personal collection","page","Personal collection")
 			button(list,"Service desk","page","Service desk")
 			button(list,"Race nights","page","Race nights")
 			demo_buttons()
@@ -1022,6 +1025,8 @@ func pages(which: String):
 				if substitute:
 					button(list,"Exchange for #"+substitute,"exchange",id+"|"+line.receipt+"|"+substitute)
 				button(list,"Refund %s + %s credit"%[money(line.price-line.credit),money(line.credit)],"refund",id+"|"+line.receipt)
+		"Personal collection":
+			store.Collection.page(self)
 		"Market notes":
 			var quote = d.seller
 			if quote.get("inspected") and quote.status in ["ready","accepted","counter"]:
@@ -1047,6 +1052,9 @@ func pages(which: String):
 					var early = seller.variant.printing == 1
 					button(list,"Inspect the reissue" if early else "Inspect the first printing","compare","later" if early else "first")
 					note(list,"Sam • One today. The booklet has the original shortcuts. I’ll take the other one home.")
+					if early:
+						note(list,"My sister drew that track map. Would you keep this one? June collects them too.")
+						button(list,"Suggest keeping it • pass on both","advise_sam")
 			if d.day >= 2:
 				button(list,"Check ads & sales","page","Market notes")
 			var condition = {
@@ -1131,6 +1139,8 @@ func market_notes(product: String):
 		note(list,"$59  •  Sealed launch copy. Three weeks listed without a buyer.")
 	else:
 		note(list,"Club bulletin • No verified sale for this edition.")
+	if product == "curb" and d.history.get("Sam referral") == "June" and d.day <= 3:
+		note(list,"Sam • Thanks for saving the map. June’s looking for another first print on Friday.",MINT)
 	note(list,"Today’s mall circular  /  "+q.cause,GOLD)
 	note(list,"Joystick Monthly • Local interest looks "+q.signal+".",MINT)
 	note(list,"Big Box  •  "+(money(q.mainstream) if q.mainstream else "Out of stock")+"     Second Spin phone desk  •  "+(money(q.specialist) if q.specialist else "Out of stock"),WHITE)
@@ -1224,6 +1234,8 @@ func report():
 		note(list,"Toast Patrol  •  %d/6  •  Tickets %s"%[d.handheld.round-1,money(store.toast_income(d))],MINT)
 	var fee = 0
 	if d.event_done:
+		if d.events_hosted == 1:
+			note(list,"Jo marked the Curb disc we raced on. Check Personal collection tomorrow.",GOLD)
 		var meet = store.EVENTS[d.event]
 		fee = meet.cost
 		note(list,"%s  •  %d racers"%[meet.name,d.attendance],GOLD,17)

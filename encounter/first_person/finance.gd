@@ -195,7 +195,7 @@ static func summary(_store, w: Dictionary) -> String:
 	var average: float = (opening_stock(w) + p.stock) * 0.5
 	var turns := "%.2f×" % ((w.cost - w.returned_cost) / average) if average > 0 else "—"
 	var days := "%.1f days" % (float(p.days) / p.dated) if p.dated else "—"
-	result += "\nStock %s at cost • %d units" % [money(p.stock),p.units]
+	result += "\nStock %s at cost • %d %s" % [money(p.stock),p.units,"unit" if p.units == 1 else "units"]
 	if p.personal:
 		result += " • includes %s personal" % money(p.personal)
 	result += "\nPeriod turnover %s • net cost sold ÷ average opening and closing stock" % turns
