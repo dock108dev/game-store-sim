@@ -1,6 +1,7 @@
 extends RefCounted
 ## Endless shop. Prices, costs, bills and payments are integer cents. Keep only
 ## live copies and today's visitors so the checkpoint stays bounded over time.
+const Plan = preload("res://first_person/floor_plan.gd")
 const Service = preload("res://first_person/aftercare.gd")
 const Catalog = preload("res://first_person/catalog.gd")
 const Regulars = preload("res://first_person/regulars.gd")
@@ -46,7 +47,7 @@ var error := ""
 var data: Dictionary
 
 const NEW_DAY = {
-	"service":Service.EMPTY,
+	"service":Service.EMPTY, "plan":{}, "walnut":false, "plaque":false,
 	"books":[], "invested":0, "kept_today":0,
 	"version": 2, "seed": 1, "rush_day": 0, "demo": [], "best": 0,
 	"history": {}, "hold": {}, "kept": 0, "broken": 0, "regulars": 0,
@@ -84,6 +85,7 @@ const SELLER = {
 
 func _init():
 	upgrades.merge(Service.TOOLS)
+	upgrades.merge(Plan.OFFERS)
 	data = NEW_DAY.duplicate(true)
 	data.seed = randi_range(1, 999999)
 
@@ -116,12 +118,42 @@ func _capacity(owned: Array) -> int:
 
 
 func capacity() -> int:
-	return _capacity(data.upgrades)
+	return _capacity(data.upgrades) + (6 if "hooks" in data.upgrades else 0) + (8 if "cabinet" in data.upgrades else 0) + (8 if "bin" in data.upgrades else 0)
 
 
-func fits(slot: int, width: int) -> bool:
-	if slot < 0 or slot + width > capacity() or slot % 4 + width > 4:
+func display_slots() -> Array:
+	var slots := []
+	for rack in Plan.fixtures(data.upgrades):
+		for col in 8:
+			if rack!=4 or col%4!=3: slots.append(rack*8+col)
+	return slots
+
+
+func arrange(plan: Dictionary) -> bool:
+	if data.phase!="prep" or not Plan.valid(plan, data.upgrades):
+		return _fail("Leave the aisles clear. Choose another marked position.")
+	data.plan = plan.duplicate(true)
+	return true
+
+
+func print_labels() -> bool:
+	if data.phase!="prep" or "printer" not in data.upgrades:
+		return _fail("Install a printer before opening.")
+	for id in data.items:
+		var i = data.items[id]
+		if i.location=="shelf" and i.kind=="new" and i.slot<32 and catalog[i.product].type=="Game" and id!=data.hold.get("unit",""):
+			i.price = catalog[i.product].reference
+	return true
+
+
+func fits(slot: int, width: int, product := "", price := 0) -> bool:
+	if slot < 0 or slot/8 not in Plan.fixtures(data.upgrades) or slot % 4 + width > 4:
 		return false
+	if not product and data.carried:
+		var held = data.items[data.carried]
+		product = held.product
+		price = held.price
+	if product and not Plan.accepts(slot,catalog[product],price): return false
 	for item in data.items.values():
 		if item.slot >= 0 and slot < item.slot + catalog[item.product].width and slot + width > item.slot:
 			return false
@@ -142,7 +174,7 @@ func free_slot() -> int:
 		for slot in range(8, 16):
 			if fits(slot, width):
 				return slot
-	for slot in capacity():
+	for slot in display_slots():
 		if fits(slot, width):
 			return slot
 	return -1
@@ -335,6 +367,8 @@ func upgrade_blocker(id: String) -> String:
 		return "Buy the second rack first."
 	if id == "link" and ("expand" not in data.upgrades or "demo" not in data.upgrades):
 		return "Install a demo booth and open the next unit first."
+	if id in ["rack","expand","hooks","cabinet","bin"] and not Plan.valid(data.plan,data.upgrades+[id]):
+		return "Move a bay to clear this display first."
 	if data.rep < option.rep:
 		return "Requires %d reputation." % option.rep
 	if data.cash < option.cost:
@@ -357,6 +391,7 @@ func upgrade(id: String) -> bool:
 		data.lease_day = data.day + (7 - data.day % 7) % 7 + 7
 	if id == "remodel":
 		data.rep = mini(100, data.rep + 8)
+		if data.rep == 100: data.plaque = true
 	return true
 
 
@@ -382,8 +417,8 @@ func clerk_stock() -> bool:
 		var unit: Dictionary = data.items[id]
 		if unit.location != "backroom" or unit.available_day > data.day or id == data.hold.get("unit"):
 			continue
-		for slot in capacity():
-			if not fits(slot, catalog[unit.product].width):
+		for slot in display_slots():
+			if not fits(slot, catalog[unit.product].width,unit.product,unit.price if unit.price else resale(unit.product,unit.condition)):
 				continue
 			if not pick(id):
 				break
@@ -643,6 +678,7 @@ func _reward(points: int):
 	var earned := mini(points, 4 - data.rep_gain)
 	data.rep_gain += earned
 	data.rep = clampi(data.rep + earned, 0, 100)
+	if data.rep == 100: data.plaque = true
 
 
 func inspect_trade() -> bool:
@@ -762,7 +798,7 @@ func _record_miss(c: Dictionary, over_budget: bool) -> void:
 				reason = "held"
 			elif item.location == "backroom" and item.available_day <= data.day:
 				var width: int = catalog[product].width
-				reason = "stock" if range(capacity()).any(func(n): return fits(n, width)) else "space"
+				reason = "stock" if display_slots().any(func(n): return fits(n, width,product,item.price)) else "space"
 		if not eligible:
 			c.missing = product
 			c.reason = reason
@@ -1185,7 +1221,7 @@ func _valid_stock(d: Dictionary) -> bool:
 		if id == d.carried and (item.location != "backroom" or d.phase not in ["prep","open"] or item.available_day > d.day):
 			return false
 		if item.location in ["shelf", "customer"]:
-			if item.slot < 0 or item.slot >= _capacity(d.upgrades) or used_slots.has(item.slot) or item.price == 0:
+			if item.slot < 0 or item.slot/8 not in Plan.fixtures(d.upgrades) or not Plan.accepts(item.slot,catalog[item.product],item.price) or used_slots.has(item.slot) or item.price == 0:
 				return false
 			var width: int = catalog[item.product].width
 			if item.slot % 4 + width > 4:
@@ -1227,7 +1263,7 @@ func _valid_visits(d: Dictionary) -> bool:
 			return false
 		if catalog[c.product].release > d.day or not _valid_addon(c) or (c.addon and catalog[c.addon].release > d.day):
 			return false
-		if c.t > 1 or c.line > 2 or c.fixture * 8 >= _capacity(d.upgrades):
+		if c.t > 1 or c.line > 2 or c.fixture not in Plan.fixtures(d.upgrades):
 			return false
 		if c.state not in ["waiting", "arriving", "browsing", "queued", "leaving", "gone", "cancelled"]:
 			return false
@@ -1305,6 +1341,8 @@ func _valid_visits(d: Dictionary) -> bool:
 
 func _valid(d) -> bool:
 	if not _fields(d, NEW_DAY) or d.version != NEW_DAY.version or d.day < 1 or d.rep > 100:
+		return false
+	if not Plan.valid(d.plan,d.upgrades) or (d.walnut and "remodel" not in d.upgrades):
 		return false
 	if not Campaign.valid(self, d):
 		return false
@@ -1571,6 +1609,9 @@ func _parse(encoded: String) -> Dictionary:
 		json.data.merge({"books":[], "invested":0, "kept_today":0})
 	if json.data.version == 2 and not json.data.has("stack"):
 		json.data.stack = []
+	if not json.data.has("plan"):
+		if json.data.has("walnut") or json.data.has("plaque"): return {}
+		json.data.merge({"plan":{}, "walnut":false, "plaque":json.data.get("rep",0)==100})
 	if not json.data.has("service"):
 		json.data.service = Service.EMPTY.duplicate(true)
 	return json.data if _valid(json.data) else {}

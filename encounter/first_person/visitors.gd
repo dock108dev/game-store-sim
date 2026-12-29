@@ -4,10 +4,10 @@ extends RefCounted
 const LINE_LIMIT = 3
 const LINE_STEP = 0.45
 # Seconds per leg on each of Crowd's four rack routes.
-const DEMO_BROWSE := [4.5, 3.6, 6.8, 5.8]
-const ENTRY = [2.65, 3.65, 5.2, 4.55]
-const TO_COUNTER = [1.05, 1.9, 2.05, 2.75]
-const FROM_RACK = [2.8, 4.0, 4.6, 5.3]
+const DEMO_BROWSE := [4.5, 3.6, 6.8, 5.8, 6.2, 6.1, 5.1]
+const ENTRY = [2.65, 3.65, 5.2, 4.55, 4.8, 4.2, 3.7]
+const TO_COUNTER = [1.05, 1.9, 2.05, 2.75, 1.4, 1.1, 1.25]
+const FROM_RACK = [2.8, 4.0, 4.6, 5.3, 4.7, 4.4, 3.8]
 var state
 
 

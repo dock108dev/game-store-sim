@@ -827,7 +827,16 @@ func pages(which: String):
 					var tag = money(i.price) if i.price else "Unpriced"
 					var b = button(box,"%s  ·  %s  ·  %s"%[location,i.condition.capitalize(),tag],"pick",id)
 					b.disabled = d.phase not in ["prep","open"] or (d.phase=="open" and i.location!="backroom") or i.location not in ["shelf","backroom"] or d.carried!="" or i.available_day>d.day
+		"Floor plan":
+			floor_plan()
 		"Upgrades":
+			if d.phase=="prep":
+				button(list,"Move a bay","page","Floor plan")
+				if "printer" in d.upgrades:
+					button(list,"Label new shelf games at guide","labels")
+				if "remodel" in d.upgrades:
+					button(list,"Switch to "+("cool tile" if d.walnut else "warm walnut"),"finish")
+					button(list,"Change sign • "+d.settings.sign,"setting","sign")
 			note(list,"Reputation %d / 100    ·    %s cash"%[d.rep,money(d.cash)],MINT)
 			note(list,"%d display slots  •  %s"%[store.capacity(),"Expanded shop" if "expand" in d.upgrades else "Starter unit"])
 			if d.clerk:
@@ -843,7 +852,9 @@ func pages(which: String):
 				note(box,u.description)
 				var b = button(box,"Installed" if id in d.upgrades else "Buy %s  ·  Rep %d"%[money(u.cost),u.rep],"upgrade",id)
 				b.disabled = not store.can_upgrade(id)
-				if id not in d.upgrades and d.phase=="prep" and not store.Service.TOOLS.has(id):
+				if b.disabled and store.upgrade_blocker(id).begins_with("Move"):
+					note(box,store.upgrade_blocker(id),GOLD)
+				if id not in d.upgrades and d.phase=="prep" and not store.Service.TOOLS.has(id) and id!="printer":
 					button(box,"Preview in shop","preview",id)
 			demo_buttons()
 		"Close","Open":
@@ -957,7 +968,7 @@ func calendar_page():
 			var box = item_card(id,"%s cost  /  %s guide • %d space%s"%[money(p.cost),money(p.reference),p.width,"s" if p.width>1 else ""])
 			if p.type=="Console":
 				note(box,"Batteries included" if id=="zip" else "Includes 1 pad, power and AV")
-				var space = range(store.capacity()).any(func(i): return store.fits(i,p.width))
+				var space = store.display_slots().any(func(i): return store.fits(i,p.width,id,p.reference))
 				note(box,"Space available" if space else "Make room before stocking",MINT if space else GOLD)
 				if count_at("transit",id):
 					note(box,"Prepaid • arrives day %d"%date,MINT)
@@ -1094,3 +1105,79 @@ func report():
 	for title in store.catalog.values():
 		if title.active and title.release==d.day+1 and not failed:
 			note(list,"Launch tomorrow  /  "+title.name,GOLD)
+
+
+var arrangement := {}
+var previous := []
+var rack_id := 0
+
+
+func edit_plan(cmd: String):
+	if cmd=="next":
+		rack_id = (rack_id+1)%(store._capacity(store.data.upgrades)/8)
+	elif cmd=="undo":
+		if previous: arrangement = previous.pop_back()
+	else:
+		var p = arrangement.get(str(rack_id),[0,0,0]).duplicate()
+		match cmd:
+			"left": p[0] -= 1
+			"right": p[0] += 1
+			"up": p[1] -= 1
+			"down": p[1] += 1
+			"rotate": p[2] = (p[2]+1)%4
+			"reset": p = [0,0,0]
+			_: return
+		if absi(p[0])>5 or absi(p[1])>5: return
+		previous.append(arrangement.duplicate(true))
+		arrangement[str(rack_id)] = p
+	show_page("Floor plan",true)
+
+
+func floor_plan():
+	var ok = store.Plan.valid(arrangement,store.data.upgrades)
+	var map := Control.new()
+	map.custom_minimum_size = Vector2(300,250)
+	map.draw.connect(draw_plan.bind(map,ok))
+	list.add_child(map)
+	var names = ["New arrivals","Used games","Back catalog","Staff picks"]
+	note(list,names[rack_id]+"  ·  40 cm per step",GOLD)
+	var move = row(list)
+	for action_id in ["left","up","down","right"]:
+		button(move,action_id.capitalize(),"plan",action_id).size_flags_horizontal = SIZE_EXPAND_FILL
+	var tools = row(list)
+	button(tools,"Turn","plan","rotate")
+	button(tools,"Undo","plan","undo").disabled = previous.is_empty()
+	button(tools,"Reset","plan","reset")
+	if "rack" in store.data.upgrades:
+		button(tools,"Next","plan","next")
+	note(list,"Back cancels. Stickers and holds stay on each bay." if ok else "Blocked. Keep the bay on its marked pad with space to browse.",SKY if ok else RED)
+	button(list,"Apply floor plan","arrange","",true).disabled = not ok
+
+
+func draw_plan(map: Control, ok: bool):
+	var owned = store.data.upgrades
+	var origin = Vector2(map.size.x/2,144)
+	var back = -6.8 if "expand" in owned else -3.6
+	var room = Rect2(origin+Vector2(-4.5,back)*21,Vector2(9,4.8-back)*21)
+	map.draw_rect(room,Color("263c58"))
+	map.draw_rect(room,SKY,false,2)
+	for zone in [Rect2(-3.29,-1.06,1.54,4.31),Rect2(.51,.46,2.04,1.4)]:
+		map.draw_rect(Rect2(origin+zone.position*21,zone.size*21),INK)
+	for z in range(-2,10):
+		map.draw_circle(origin+Vector2(0,z*9),1,Color("63768d"))
+	map.draw_line(origin+Vector2(-19,100),origin+Vector2(19,100),MINT,3)
+	var home: Vector3 = store.Plan.BAYS[rack_id]
+	for dx in range(-2,3):
+		for dz in range(-1,2):
+			var dot = origin+Vector2(home.x+dx*.4,home.z+dz*.4)*21
+			map.draw_circle(dot,2,SKY)
+	for id in store.Plan.fixtures(owned):
+		var body: AABB = store.Plan.body(id,arrangement)
+		var face: Vector3 = store.Plan.transform(id,arrangement).basis.z
+		var center = origin+Vector2(body.get_center().x,body.get_center().z)*21
+		var edge = Vector2(body.size.x,body.size.z)*21
+		var tint = (GOLD if ok else RED) if id==rack_id else MINT
+		map.draw_rect(Rect2(center-edge/2,edge),tint)
+		map.draw_line(center,center+Vector2(face.x,face.z)*18,WHITE,2)
+	for pair in [["Till",Vector2(-3.25,1.3)],["Delivery",Vector2(.5,1.35)],["Exit",Vector2(-.55,4.5)]]:
+		map.draw_string(bold,origin+pair[1]*21,pair[0],HORIZONTAL_ALIGNMENT_LEFT,-1,12,WHITE)
