@@ -253,7 +253,7 @@ func sync(data: Dictionary):
 			slots[id] = game.position
 			var price_pos := Interior.slot_position(item.slot)+Vector3(.012,-.114,Interior.RAIL+.018)
 			art.sign_text(price_pos,"$%.2f"%(item.price*.01),.024,Art.INK)
-		if item.location=="backroom" and id!=data.carried and back<(3 if boxes else 9):
+		if item.location=="backroom" and id!=data.carried and id not in data.get("stack",[]) and back<(3 if boxes else 9):
 			var copy = Art.unit(item)
 			stock.add_child(copy)
 			copy.position = Interior.TABLE+Vector3(-.55+(back%3)*.325,1.068,.24-floorf(back/3.0)*.19)

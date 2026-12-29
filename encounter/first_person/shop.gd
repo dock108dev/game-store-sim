@@ -26,6 +26,7 @@ var save_path = SAVE
 var simulated_insets := Vector4.ZERO
 var looking = {}
 var touch_origin = {}
+var touched_slot = {}
 var cache = []
 var paused = false
 var receipt = ""
@@ -143,6 +144,7 @@ func resize():
 	hud.cancel_press()
 	looking.clear()
 	touch_origin.clear()
+	touched_slot.clear()
 	refresh_hud()
 
 
@@ -160,7 +162,7 @@ func refresh():
 		cancel_walk()
 		cancel_drag()
 	shop.show_league(Store.EVENTS[d.event].attendance if active else 0,d.demo.size()==4,d.event=="cup")
-	var physical = [d.items,d.carried,d.cups]
+	var physical = [d.items,d.carried,d.cups,d.stack]
 	if physical!=placed:
 		shop.sync(store.data)
 		placed = physical.duplicate(true)
@@ -263,6 +265,7 @@ func cancel_drag():
 	hud.cancel_press()
 	looking.clear()
 	touch_origin.clear()
+	touched_slot.clear()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -307,6 +310,7 @@ func _input(e):
 		if e.canceled:
 			looking.erase(e.index)
 			touch_origin.erase(e.index)
+			touched_slot.erase(e.index)
 		else:
 			release(e.index,e.position)
 	if e is InputEventMouseButton and not e.pressed:
@@ -328,7 +332,9 @@ func drag(id: int, p: Vector2, motion: Vector2):
 
 func release(id: int,p: Vector2):
 	if looking.has(id) and not looking[id] and p.distance_to(touch_origin[id]) <= 6*layer.scale.x:
-		tap(p)
+		if touched_slot.get(id,-1) == target_slot(p):
+			tap(p)
+	touched_slot.erase(id)
 	looking.erase(id)
 	touch_origin.erase(id)
 
@@ -339,10 +345,12 @@ func _unhandled_input(e):
 	if e is InputEventScreenTouch and e.pressed:
 		looking[e.index] = false
 		touch_origin[e.index] = e.position
+		touched_slot[e.index] = target_slot(e.position)
 		get_viewport().set_input_as_handled()
 	if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:
 		looking[-1] = false
 		touch_origin[-1] = e.position
+		touched_slot[-1] = target_slot(e.position)
 
 
 func target_slot(p: Vector2) -> int:
@@ -369,6 +377,11 @@ func target_slot(p: Vector2) -> int:
 				if other == rack: continue
 				var obstruction = Interior.rack_bounds(other).intersects_segment(origin,hit)
 				if obstruction != null: blocked = true
+			for actor in crowd.actors.values():
+				var person = AABB(actor.global_position - Vector3(.23,0,.16),Vector3(.46,1.75,.32))
+				if person.intersects_segment(origin,hit) != null:
+					blocked = true
+					break
 			if blocked: continue
 			distance = origin.distance_to(hit)
 			result = slot
@@ -540,7 +553,7 @@ func act(cmd: String, arg: String):
 	if pending: return
 	var destination = ""
 	match cmd:
-		"receive": destination = "box"
+		"receive","stack": destination = "box"
 		"pick":
 			if arg=="":
 				for id in d.items:
@@ -553,7 +566,19 @@ func act(cmd: String, arg: String):
 				return
 			var i = d.items[arg]
 			destination = "rack"+str(i.slot/8) if i.location=="shelf" else "box"
+		"to_bay":
+			var slot = store.free_slot()
+			if slot >= 0:
+				act("visit","rack"+str(slot/8))
+			return
 		"stock":
+			var current = target_slot(get_viewport().get_visible_rect().get_center())
+			if current >= 0 and not store.fits(current,aimed_width):
+				hud.toast("Choose an empty space.")
+				return
+			if aimed >= 0 and aimed != current:
+				hud.toast("Aim again to place this case.")
+				return
 			var slot = aimed if aimed >= 0 else store.free_slot()
 			arg = str(slot)
 			if slot >= 0 and aimed < 0:
@@ -596,6 +621,9 @@ func dispatch(cmd: String, arg: String):
 		"receive":
 			ok = store.receive()
 			msg = "Unpacked. Pick a case to set its price."
+		"stack":
+			ok = store.load_stack()
+			if ok: msg = "Tray loaded · Walk to a bay and tap each spot."
 		"pick":
 			ok = store.pick(arg)
 			if ok:
