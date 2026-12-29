@@ -5,7 +5,11 @@ The shop owns one dictionary per live unit, keyed by a never-reused decimal ID. 
 - A prepaid order already counts against storage in `transit`. Tomorrow it enters a delivery `box`. After receiving, `backroom` stock becomes eligible on its availability date. An accepted trade spends cash once and becomes eligible tomorrow.
 - The hand is a reference to one backroom ID. A hold is an exclusive claim on one ID, even before it reaches the shelf. A GX spans two adjacent slots. A queued customer's `basket` claims those exact items at location `customer`, keeping the original slots free for a cancellation. An allocated `demo` removes both units from sale until closing.
 - Only the settled front shopper can check out. A scan increments that shopper's unpaid count. Payment validates the complete basket and consumes its IDs, then records prices, costs and sources on today's receipt. The report preserves today's receipts until advancing. Prior v1 sales retain aggregate amounts because their individual IDs were never recorded. Returns and store credit have no command in this beta.
-- The day reconciles opening cash plus receipts minus purchases and investments, then subtracts paid rent. Unpaid rent leaves the till untouched. Receipts and visitors reset each morning. Up to 128 units, 24 shoppers and three queued buyers are accepted. Completed trades reference the purchased ID, independent of later sellers.
+- The day reconciles opening cash plus receipts and ticket income minus purchases, investments and hosting fees, then subtracts paid rent. Unpaid rent leaves the till untouched. Receipts and visitors reset each morning. Up to 128 units, 24 shoppers and three queued buyers are accepted. Completed trades reference the purchased ID, independent of later sellers.
+
+The growth build adds decorations and a second station to the purchased upgrades list. A booked event keeps its equipment in the demo allocation until finalizing the report. Closing with guests present reloads the event. The race animations restart while the booking, payment state and reserved IDs persist. Event fees count toward spend. Ticket income is separate from stock sales and can be collected only once. The counter trophy records hosted cups.
+
+The new fields are added when reading a complete older v2 shop. Keep a copy before testing. Earlier builds can reject the extra fields.
 
 ## Upgrade and recovery
 

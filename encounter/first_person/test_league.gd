@@ -1,0 +1,153 @@
+extends SceneTree
+## Synthetic day-five cash and reputation isolate the equipment and event rules.
+## Every console and extra copy still goes through a paid order and delivery.
+const Store = preload("res://first_person/store.gd")
+const Visitors = preload("res://first_person/visitors.gd")
+var shop
+var path: String
+var checks := 0
+var failures := 0
+
+
+func check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		push_error("%s (%s)" % [label, shop.error])
+
+
+func resume() -> void:
+	var restored := Store.new()
+	check(shop.save_to(path), "Save event state")
+	check(restored.load_from(path), "Resume event")
+	var expected: Dictionary = shop.data.duplicate()
+	check(is_equal_approx(restored.data.clock, expected.clock), "Keep the clock")
+	expected.clock = restored.data.clock
+	check(restored.data == expected, "Preserve money, gear, queue and event state")
+	shop = restored
+
+
+func prepare(rep: int, consoles: int) -> void:
+	path = "user://league-%d.json" % Time.get_ticks_usec()
+	shop = Store.new()
+	var d: Dictionary = shop.data
+	d.day = 5
+	d.seed = 7
+	d.rep = rep
+	d.cash = 110000
+	d.opening_cash = d.cash
+	check(shop.order("gx", consoles) and shop.order("curb", 1), "Order consoles and a spare game")
+	check(shop.receive() and shop.open() and shop.close() and shop.finalize(), "Close before delivery")
+	check(shop.advance() and shop.receive(), "Receive on Monday")
+	check(shop.upgrade("demo"), "Buy the booth")
+	if rep >= 52:
+		check(not shop.upgrade("link"), "Link requires more space")
+		check(shop.upgrade("rack") and shop.upgrade("expand"), "Make room for a second booth")
+		var cash: int = d.cash
+		check(shop.upgrade("link") and d.cash == cash - 14500, "Buy the second booth once")
+
+
+func option(id: String) -> Dictionary:
+	for row in shop.event_options():
+		if row.id == id:
+			return row
+	check(false, "Missing event option " + id)
+	return {}
+
+
+func reject(id: String, label: String) -> void:
+	var before: Dictionary = shop.data.duplicate(true)
+	check(not option(id).get("reason", "").is_empty(), label + " explained")
+	check(not shop.schedule_event(id) and shop.data == before, label + " leaves shop intact")
+
+
+func prerequisites() -> void:
+	# Reserve the lone Friday allocation before delivery. No replacement unit exists.
+	shop = Store.new()
+	shop.data.day = 2
+	shop.data.rep = 16
+	shop.data.cash = 16300
+	shop.data.opening_cash = 16300
+	check(shop.pin("Casey") and shop.order("gx", 1) and shop.receive(), "Promise Friday's GX")
+	check(shop.open() and shop.close() and shop.finalize() and shop.advance() and shop.receive(),
+		"Receive reserved console")
+	check(shop.upgrade("demo") and not shop.assign_demo() and shop.data.demo.is_empty()
+		and shop.data.hold.unit == "7", "First booth cannot borrow a held console")
+	prepare(52, 1)
+	reject("qualifier", "Unassigned booth")
+	check(shop.assign_demo(), "Set aside first GX and Curb")
+	reject("lan", "Only one console")
+	prepare(52, 2)
+	check(shop.assign_demo(), "First booth ready")
+	reject("cup", "Low reputation")
+	check(shop.pick("8"), "Carry the second GX")
+	reject("lan", "Second GX in hand")
+	check(shop.pick(""), "Return the second GX")
+	shop.data.hold = {"name":"Casey", "product":"gx", "unit":"8", "day":7}
+	reject("lan", "Second GX promised to a buyer")
+	shop.data.hold = {}
+	shop.data.cash = 2499
+	shop.data.opening_cash = shop.data.cash + shop.data.spent
+	reject("lan", "Cannot borrow against ticket receipts")
+
+
+func host(id: String, rep: int, fee: int, attendance: int, payout: int) -> void:
+	var consoles := 1 if id == "qualifier" else 2
+	prepare(rep, consoles)
+	check(shop.assign_demo(), "Prepare the first booth")
+	var row := option(id)
+	check(row.reason.is_empty() and row.cost == fee and row.attendance == attendance
+		and row.income == payout, "Quote " + id)
+	var cash: int = shop.data.cash
+	var spent: int = shop.data.spent
+	check(shop.schedule_event(id), "Book " + id)
+	resume()
+	var gear: Array = shop.data.demo.duplicate()
+	check(gear.size() == 2 * consoles and shop.data.event == id, "Reserve all equipment")
+	for unit in gear:
+		check(gear.count(unit) == 1 and shop.data.items[unit].location == "demo"
+			and not shop.pick(unit), "Protect each allocated copy")
+	check(not shop.schedule_event(id) and not shop.finish_event(), "No duplicate booking or early payout")
+	check(shop.data.cash == cash - fee and shop.data.spent == spent + fee
+		and shop.data.event_income == 0 and shop.data.events_hosted == 0, "Pay fee once")
+	var spare := str(7 + consoles)
+	check(shop.pick(spare) and shop.price(2000) and shop.stock(0) and shop.open(), "Stock only a spare")
+	Visitors.new(shop).step(7)
+	check(shop.scan("day6-00") and shop.close(), "Close with Alex scanned but unpaid")
+	resume()
+	check(not shop.event_active() and not shop.finish_event() and not shop.finalize(),
+		"Alex must be served before the race")
+	check(shop.sale("day6-00") and not shop.sale("day6-00"), "Pay for spare exactly once")
+	Visitors.new(shop).step(5)
+	resume()
+	check(shop.event_active() and not shop.finalize(), "Hold the room for the race")
+	check(shop.finish_event(), "Collect admissions after play")
+	resume()
+	var cups := int(id == "cup")
+	var balance := cash - fee + 2000 + payout
+	check(not shop.event_active() and not shop.finish_event() and shop.data.cash == balance,
+		"No repeat admissions after reload")
+	check(shop.data.event_income == payout and shop.data.attendance == attendance
+		and shop.data.revenue == 2000 and shop.data.margin == 1200 and shop.data.receipts.size() == 1,
+		"Admissions separate from the $20 sale")
+	check(shop.data.demo == gear and shop.finalize() and not shop.finalize(), "Return gear once")
+	resume()
+	check(shop.data.demo.is_empty() and not shop.data.items.has(spare), "Only the spare sold")
+	for unit in gear:
+		check(shop.data.items[unit].location == "backroom", "Return the same unit " + unit)
+	check(shop.advance(), "Next morning")
+	resume()
+	var d: Dictionary = shop.data
+	check(d.day == 7 and d.opening_cash == balance and d.cash == balance and d.events_hosted == 1
+		and d.cups == cups and not d.event and d.event_income == 0 and d.attendance == 0,
+		"Keep results and clear daily booking")
+	check(shop.assign_demo(), "Returned gear is available again")
+
+
+func _initialize():
+	prerequisites()
+	host("qualifier", 16, 1000, 4, 1600)
+	host("lan", 52, 2500, 8, 4000)
+	host("cup", 85, 6000, 12, 8400)
+	print("League: %d checks, %d failures" % [checks, failures])
+	quit(int(failures > 0))

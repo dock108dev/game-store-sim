@@ -63,7 +63,7 @@ func _ready():
 		shop.camera.look_at(shop.targets.box[1])
 	if store.data.phase in ["report","bankrupt"]:
 		hud.show_page("Report")
-	elif store.data.phase in ["open","closing"]:
+	elif store.data.phase in ["open","closing"] and not store.event_active():
 		shop.travel("register")
 
 
@@ -138,7 +138,13 @@ func refresh_hud():
 
 
 func refresh():
-	var physical = [store.data.items,store.data.carried]
+	var d = store.data
+	var active := store.event_active()
+	if active and not shop.league:
+		cancel_walk()
+		cancel_drag()
+	shop.show_league(Store.EVENTS[d.event].attendance if active else 0,d.demo.size()==4,d.event=="cup")
+	var physical = [d.items,d.carried,d.cups]
 	if physical!=placed:
 		shop.sync(store.data)
 		placed = physical.duplicate(true)
@@ -160,6 +166,8 @@ func status() -> Array:
 	for c in d.customers.values():
 		result.append(c.state)
 		result.append(c.settled)
+	result.append(store.event_active())
+	result.append(store.can_finalize())
 	return result
 
 
@@ -179,6 +187,8 @@ func _notification(what):
 
 
 func _process(delta):
+	if shop.league:
+		shop.league.set_process(not paused and not demo and hud.page=="")
 	if paused or demo or hud.page!="":
 		return
 	var move = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
@@ -201,7 +211,7 @@ func _process(delta):
 		var request = pending
 		pending = []
 		dispatch(request[0],request[1])
-	if store.data.phase in ["open","closing"]:
+	if store.data.phase in ["open","closing"] and not shop.league:
 		var missed = store.data.missed
 		visitors.step(delta)
 		crowd.people(visitors.people(),delta)
@@ -378,8 +388,8 @@ func tap(p: Vector2):
 			"register","trade":
 				extent = Vector3(.52,.81,.98)
 				center = Interior.TILL+Vector3(0,.8,1.3 if key=="trade" else -.52)
-			"demo":
-				center = Interior.DEMO+Vector3.UP
+			"demo","link":
+				center = (Interior.LINK if key=="link" else Interior.DEMO)+Vector3.UP
 				extent = Vector3(.55,1,.48)
 			_:
 				var body := Interior.rack_bounds(int(key.trim_prefix("rack")))
@@ -420,6 +430,8 @@ func tap(p: Vector2):
 		act("trade","")
 	elif target=="register" and d.queue and d.customers[d.queue[0]].settled:
 		dispatch("sale" if scan_ready() else "scan",d.queue.front())
+	elif target=="link":
+		act("page","Race nights")
 	elif target=="demo":
 		act("demo","")
 	elif target:
@@ -477,7 +489,8 @@ func act(cmd: String, arg: String):
 				destination = "rack"+str(slot/8)
 		"scan","sale": destination = "register"
 		"trade": destination = "trade"
-		"demo": destination = "demo"
+		"demo":
+			if not store.event_active(): destination = "demo"
 		"visit": destination = arg
 		"open":
 			if arg!="empty" and not hud.count_at("shelf"):
@@ -565,6 +578,14 @@ func dispatch(cmd: String, arg: String):
 			shop.travel("home")
 			for title in store.catalog.values():
 				if title.active and title.release==d.day: msg = "New release  /  "+title.name
+		"book":
+			ok = store.schedule_event(arg)
+			if ok: msg = Store.EVENTS[arg].name+" booked for closing time"
+		"finish_event":
+			ok = store.finish_event()
+			if ok:
+				receipt = "RACE NIGHT\n+"+HUD.money(d.event_income)
+				msg = "Tickets collected  •  "+HUD.money(d.event_income)
 		"setting":
 			var opts = d.settings
 			var choices := {"badge":["Jamie","Rae","Lee","Max"], "sign":["Replay Junction","Pixel Plaza","Game Stopover"], "sleeve":["Teal","Rust","Navy"]}
@@ -588,6 +609,7 @@ func dispatch(cmd: String, arg: String):
 				receipt = ""
 		"setup_demo":
 			ok = store.assign_demo()
+			keep = hud.page=="Race nights"
 			msg = "GX + Curb at the booth until close."
 		"recover","retry_week":
 			ok = store.recover(save_path) if cmd == "recover" else arg == "confirm" and store.retry_week(save_path)
@@ -623,6 +645,7 @@ func dispatch(cmd: String, arg: String):
 			if not d.demo:
 				hud.toast("Assign GX and Curb to the demo at the desk.",true)
 				return
+			hud.hide_page()
 			cancel_drag()
 			demo = Demo.new()
 			demo.best_ms = d.best

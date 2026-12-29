@@ -18,6 +18,14 @@ It’s January 2003. You have $75, two starter packs and an empty display in a m
 
 Walking manually cancels an automatic walk. Opening the desk pauses the shop. The game saves locally after actions and resumes on launch. See [inventory and save recovery](encounter/first_person/SAVES.md) before moving a prior shop. Native development runs use `user://shop-floor.json`. Exports and the older first-week game use separate saves. Web saves belong to the browser profile and site.
 
+## From an empty unit to a LAN night
+
+Begin with bare walls, one eight-slot rack, a register and two sealed starter packs. Visit **Desk → Upgrades** before opening. Posters ($8), palms ($15) and signs ($28) use real till money. Decor is optional and has no effect on sales. A used rack opens eight more slots. The next unit adds two more displays and enough room for a second booth. The remodel refits the walls, floor and lights.
+
+At 16 reputation, buy the $95 demo booth. Unpack a spare GX and Curb and open **Desk → Race nights**. Set up the demo, then book Jo’s four-person time trial for $10. The fee is paid immediately. Close admission and serve the remaining shoppers. During the event, watch from the aisle, race a lap yourself or finish the night to collect ticket money. Counting the till returns the same equipment to your backroom.
+
+For linked play, buy the next unit and the $145 LAN booth with its crossover cable. You need two unreserved GX sets and two copies of Curb. The shop simulates local races between guests. At 52 reputation, host eight racers for $25 and collect $40 in tickets. At 85, spend $60 to run a twelve-person community cup, collect $84 and keep a trophy on the counter. You can stay small and skip every event.
+
 ## Play from source
 
 Use Godot **4.6.2 Standard**. On macOS, with Godot installed at `/Applications/Godot.app`, run from the repository root:

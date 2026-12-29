@@ -10,8 +10,9 @@ func build(upgrades: Array):
 	art = Art.new(self)
 	mesh = art.surface(null)
 	var rear := -6.8 if "expand" in upgrades else -3.6
-	for side in [-1, 1]:
-		_plant(Vector3(3.84 * side, 0, rear + .66), side)
+	if "plants" in upgrades:
+		for side in [-1, 1]:
+			_plant(Vector3(3.84 * side, 0, rear + .66), side)
 	_desk()
 	art.finish()
 	art = null

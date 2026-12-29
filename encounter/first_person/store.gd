@@ -10,14 +10,32 @@ const MAX_COPIES = 128
 const MAX_SAVE = 512 * 1024
 const CONDITION = {"good": 80, "fair": 60, "worn": 40}
 
+# Ticket receipts stay separate from sales of inventory.
+const EVENTS = {
+	"qualifier": {"name":"Jo’s time trial", "cost":1000, "rep":16, "attendance":4, "income":1600,
+		"description":"Jo wants to start a racing club. Four friends take turns on one GX at $4 each."},
+	"lan": {"name":"LAN league", "cost":2500, "rep":52, "attendance":8, "income":4000,
+		"description":"Jo brings eight racers for a head-to-head Curb bracket at $5 each."},
+	"cup": {"name":"Community cup", "cost":6000, "rep":85, "attendance":12, "income":8400,
+		"description":"Twelve local challengers race for the mall title at $7 each."},
+}
+
 var catalog: Dictionary = Catalog.products()
 var upgrades := {
 	"rack": {"name": "Second rack", "cost": 5500, "rep": 4,
 		"description": "Eight more spaces. Display used games here to draw bargain hunters and a second seller."},
+	"posters": {"name": "Game posters", "cost": 800, "rep": 1,
+		"description": "Hang a collection of cover art on the walls."},
+	"plants": {"name": "Potted palms", "cost": 1500, "rep": 3,
+		"description": "Put a palm in each back corner."},
+	"signs": {"name": "Shop signs", "cost": 2800, "rep": 7,
+		"description": "Dress up the shop with professional signs."},
 	"demo": {"name": "Demo booth", "cost": 9500, "rep": 16,
 		"description": "Assign a GX and Curb for racing trials. Keep a spare copy to sell."},
 	"expand": {"name": "Next unit", "cost": 21000, "rep": 40,
 		"description": "Open the next room with 16 more slots. Requires a second rack."},
+	"link": {"name": "LAN booth", "cost": 14500, "rep": 52,
+		"description": "Second station and crossover cable. Requires the next unit and demo booth. Supply two GX sets and two Curb copies."},
 	"remodel": {"name": "Remodel", "cost": 31000, "rep": 70,
 		"description": "New lighting, fresh paint and 8 reputation."},
 }
@@ -38,6 +56,8 @@ const NEW_DAY = {
 	"queue": [], "customers": {}, "seller": {}, "clock": 0.0,
 	"sold": 0, "revenue": 0, "margin": 0, "missed": 0,
 	"opening_cash": 7500, "spent": 0, "rent": 0,
+	"event": "", "event_done": false, "attendance": 0, "event_income": 0,
+	"events_hosted": 0, "cups": 0,
 }
 const COPY = {
 	"seller": "", "product": "", "kind": "new", "condition": "new", "price": 0, "cost": 0,
@@ -242,6 +262,8 @@ func upgrade(id: String) -> bool:
 	var option: Dictionary = upgrades[id]
 	if id == "expand" and "rack" not in data.upgrades:
 		return _fail("Buy the second rack first.")
+	if id == "link" and ("expand" not in data.upgrades or "demo" not in data.upgrades):
+		return _fail("Install a demo booth and open the next unit first.")
 	if data.rep < option.rep:
 		return _fail("Requires %d reputation." % option.rep)
 	if data.cash < option.cost:
@@ -287,9 +309,7 @@ func _reserve_hold():
 		return
 
 
-func assign_demo() -> bool:
-	if data.phase != "prep" or "demo" not in data.upgrades or data.demo:
-		return _fail("Set up an empty booth before opening.")
+func _available_pair() -> Array:
 	var gear := []
 	for product in ["gx", "curb"]:
 		for id in data.items:
@@ -298,12 +318,71 @@ func assign_demo() -> bool:
 					and id != data.carried and id != data.hold.get("unit",""):
 				gear.append(id)
 				break
-	if gear.size() != 2:
-		return _fail("Unpack one spare GX with its pad and one Curb first.")
-	data.demo = gear
+	return gear if gear.size() == 2 else []
+
+
+func _install_pair(gear: Array):
 	for id in gear:
+		data.demo.append(id)
 		data.items[id].location = "demo"
 		data.items[id].slot = -1
+
+
+func assign_demo() -> bool:
+	error = ""
+	if data.phase != "prep" or "demo" not in data.upgrades or data.demo:
+		return _fail("Set up an empty booth before opening.")
+	var gear := _available_pair()
+	if not gear:
+		return _fail("Unpack one spare GX with its pad and one Curb first.")
+	_install_pair(gear)
+	return true
+
+
+func _event_blocker(id: String, spare: Array) -> String:
+	if data.event:
+		return "Tonight is already booked."
+	if data.phase != "prep":
+		return "Book before opening."
+	var event: Dictionary = EVENTS[id]
+	if data.rep < event.rep:
+		return "Requires %d reputation." % event.rep
+	if data.demo.size() != 2 or not _valid_event(data):
+		return "Set up the racing demo first."
+	if id != "qualifier":
+		if "link" not in data.upgrades:
+			return "Install the LAN booth first."
+		if not spare:
+			return "Unpack a second unreserved GX and Curb."
+	if data.cash < event.cost:
+		return "Not enough cash for the event fee."
+	return ""
+
+
+func event_options() -> Array:
+	var rows := []
+	var spare := _available_pair()
+	for id in EVENTS:
+		var row: Dictionary = EVENTS[id].duplicate()
+		row.id = id
+		row.reason = _event_blocker(id, spare)
+		rows.append(row)
+	return rows
+
+
+func schedule_event(id: String) -> bool:
+	error = ""
+	if not EVENTS.has(id):
+		return _fail("Choose an available event.")
+	var spare := _available_pair()
+	var reason := _event_blocker(id, spare)
+	if reason:
+		return _fail(reason)
+	# Commit the fee only after both stations and all unclaimed units check out.
+	if id != "qualifier":
+		_install_pair(spare)
+	_pay(EVENTS[id].cost)
+	data.event = id
 	return true
 
 
@@ -598,9 +677,33 @@ func close() -> bool:
 	return true
 
 
+func _shop_empty(d: Dictionary) -> bool:
+	return d.phase == "closing" and d.seller.t == 0.0 and d.queue.is_empty() \
+		and d.customers.values().all(func(c): return c.state in ["cancelled", "gone"])
+
+
+func event_active() -> bool:
+	return data.event != "" and not data.event_done and _shop_empty(data)
+
+
+func finish_event() -> bool:
+	error = ""
+	if not event_active() or not _valid_event(data):
+		return _fail("Close admission and finish serving shoppers before the race.")
+	var event: Dictionary = EVENTS[data.event]
+	data.attendance = event.attendance
+	data.event_income = event.income
+	data.cash += event.income
+	data.event_done = true
+	data.events_hosted += 1
+	if data.event == "cup":
+		data.cups += 1
+	_reward(1)
+	return true
+
+
 func can_finalize() -> bool:
-	return data.phase == "closing" and data.seller.t == 0.0 and data.queue.is_empty() \
-		and data.customers.values().all(func(c): return c.state in ["cancelled", "gone"])
+	return (data.event == "" or data.event_done) and _shop_empty(data)
 
 
 func finalize() -> bool:
@@ -637,6 +740,10 @@ func advance() -> bool:
 			"legacy_sales", "legacy_margin", "rep_gain","trials","conversions","demo_margin","stockouts"]:
 		data[key] = NEW_DAY[key]
 	data.receipts = []
+	data.event = ""
+	data.event_done = false
+	data.event_income = 0
+	data.attendance = 0
 	for unit in data.items.values():
 		if unit.location == "transit":
 			unit.location = "box"
@@ -810,7 +917,7 @@ func _valid(d) -> bool:
 			return false
 		if d.hold.unit and not d.items.has(d.hold.unit):
 			return false
-	if d.demo and (d.demo.size() != 2 or "demo" not in d.upgrades):
+	if "link" in d.upgrades and ("expand" not in d.upgrades or "demo" not in d.upgrades):
 		return false
 	if not _valid_receipts(d):
 		return false
@@ -822,7 +929,7 @@ func _valid(d) -> bool:
 		if not upgrade_id is String or not upgrades.has(upgrade_id) or d.upgrades.count(upgrade_id) != 1:
 			return false
 	var due := RENT if d.phase in ["report", "bankrupt"] and d.day % 7 == 0 else 0
-	var balance: int = d.opening_cash + d.revenue - d.spent
+	var balance: int = d.opening_cash + d.revenue + d.event_income - d.spent
 	if d.rent != due or (d.phase == "bankrupt") != (balance < due):
 		return false
 	if d.cash != (balance if balance < due else balance - due) or d.total_sold < d.sold:
@@ -833,11 +940,48 @@ func _valid(d) -> bool:
 		var held = d.items[d.hold.unit]
 		if held.product != d.hold.product or held.location == "demo" or held.available_day > d.hold.day:
 			return false
-	for idx in d.demo.size():
-		var unit = d.items.get(d.demo[idx], {})
-		if unit.get("location") != "demo" or unit.product != ["gx", "curb"][idx]:
+	return _valid_visits(d) and _valid_event(d)
+
+
+func _valid_event(d: Dictionary) -> bool:
+	var reported: bool = d.phase in ["report", "bankrupt"]
+	if d.cups > d.events_hosted or d.events_hosted > d.day:
+		return false
+	if (d.events_hosted and "demo" not in d.upgrades) or (d.cups and "link" not in d.upgrades):
+		return false
+	if not d.event_done and (d.event_income or d.attendance or d.events_hosted >= d.day):
+		return false
+	if d.event:
+		if not EVENTS.has(d.event) or d.spent < EVENTS[d.event].cost:
 			return false
-	return _valid_visits(d)
+		if d.event != "qualifier" and "link" not in d.upgrades:
+			return false
+		if d.event_done:
+			if not reported and not _shop_empty(d):
+				return false
+			if (d.cups if d.event == "cup" else d.events_hosted - d.cups) < 1:
+				return false
+			if d.event_income != EVENTS[d.event].income or d.attendance != EVENTS[d.event].attendance:
+				return false
+		elif reported:
+			return false
+	elif d.event_done:
+		return false
+	if reported:
+		return d.demo.is_empty()
+	if not d.demo:
+		return d.event == ""
+	var linked: bool = d.event in ["lan", "cup"]
+	if "demo" not in d.upgrades or d.demo.size() != (4 if linked else 2):
+		return false
+	for idx in d.demo.size():
+		var id = d.demo[idx]
+		if not id is String or d.demo.count(id) != 1 or id == d.carried or id == d.hold.get("unit",""):
+			return false
+		var unit = d.items.get(id, {})
+		if unit.get("location") != "demo" or unit.product != ["gx", "curb"][idx % 2]:
+			return false
+	return true
 
 
 func _valid_receipts(d: Dictionary) -> bool:
@@ -972,6 +1116,12 @@ func _parse(encoded: String) -> Dictionary:
 	var json := JSON.new()
 	if json.parse(encoded) != OK or not json.data is Dictionary or not json.data.get("version") is float:
 		return {}
+	# Early v2 checkpoints predate events. Never fill a partially written booking.
+	if json.data.version == 2 and not json.data.has("event"):
+		for key in ["event", "event_done", "attendance", "event_income", "events_hosted", "cups"]:
+			if json.data.has(key):
+				return {}
+			json.data[key] = NEW_DAY[key]
 	if json.data.get("version") == 1 and not _migrate(json.data):
 		return {}
 	return json.data if _valid(json.data) else {}
