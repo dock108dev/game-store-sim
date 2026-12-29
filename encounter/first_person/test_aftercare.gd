@@ -24,6 +24,19 @@ func _initialize():
 	check(store.scan(receipt) and store.sale(receipt),"Accept split tender")
 	check(store.data.cash==7940 and store.data.service.credit_used==960 and store.data.service.balances.Sam==0,"$4.40 cash")
 	resume()
+	# A corrupt tender split would refund $14 cash instead of $4.40 the next day.
+	var paid = store.data.duplicate(true)
+	for change in [{"credit":0}, {"buyer":"Pat"}, {"receipt":"day2-01"}, {"day":1},
+			{"product":"curb"}, {"price":1500}, {"cost":600}]:
+		var damaged = paid.duplicate(true)
+		damaged.service.sales["3"].merge(change,true)
+		check(store._parse(JSON.stringify(damaged)).is_empty(),"Reject inconsistent return right " + str(change))
+	store.data.service.sales.clear()
+	check(not store.save_to(path),"Block writing missing credit record")
+	check(store.load_from(path) and store.data == paid,"Keep paid checkpoint including original credit")
+	if failures:
+		quit(1)
+		return
 	check(store.close(),"Finish")
 	Visitors.new(store).step(8)
 	check(store.finalize() and store.advance(),"Returns open")
@@ -85,6 +98,10 @@ func opened_return(exchange: bool):
 		return
 	var receipt = store.data.queue.front()
 	check(store.scan(receipt) and store.sale(receipt) and store.close(),"One sale")
+	var legacy = store.data.duplicate(true)
+	legacy.erase("service")
+	var migrated = store._parse(JSON.stringify(legacy))
+	check(not migrated.is_empty() and migrated.service.sales.is_empty(),"Pre-service receipt gains no return right")
 	visitors.step(12)
 	check(store.finalize() and store.advance(),"Return window opens")
 	resume()

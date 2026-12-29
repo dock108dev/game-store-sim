@@ -1455,6 +1455,7 @@ func _valid_event(d: Dictionary) -> bool:
 func _valid_receipts(d: Dictionary) -> bool:
 	if d.legacy_sales + d.receipts.size() != d.sold or d.receipts.size() > 24:
 		return false
+	var redeemed := 0
 	var ids := {}
 	var orders := {}
 	var gross: int = d.legacy_margin
@@ -1475,6 +1476,15 @@ func _valid_receipts(d: Dictionary) -> bool:
 			if ids.has(line.id) or d.items.has(line.id) or not catalog.has(line.product) or catalog[line.product].release > d.day \
 					or int(line.id) < 1 or int(line.id) >= d.next_id:
 				return false
+			# Older receipts without a recorded tender have no return right.
+			# When present it must describe this exact sale before the refund window opens.
+			if d.service.sales.has(line.id):
+				var right: Dictionary = d.service.sales[line.id]
+				if right.day != d.day or right.receipt != receipt.id or right.buyer != receipt.name:
+					return false
+				if right.product != line.product or right.price != line.price or right.cost != line.cost:
+					return false
+				redeemed += right.credit
 			ids[line.id] = true
 			cost += line.cost
 			total += line.price
@@ -1485,7 +1495,10 @@ func _valid_receipts(d: Dictionary) -> bool:
 		if total != receipt.total or cost != receipt.cost:
 			return false
 		gross += total - cost
-	return gross == d.margin
+	for id in d.service.sales:
+		if d.service.sales[id].day == d.day and not ids.has(id):
+			return false
+	return gross == d.margin and redeemed == d.service.credit_used
 
 
 # Keep the original key on web so a new install can find a v1 shop.
