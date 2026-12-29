@@ -102,12 +102,17 @@ final class Shop: UIViewController, WKNavigationDelegate {
         config.userContentController.addUserScript(WKUserScript(source: """
             window.addEventListener('webglcontextlost', () => {
                 window.replayDisplayLost = true;
-                const block = event => event.stopImmediatePropagation();
-                for (const name of ['pointerdown','pointerup','touchstart','touchend',
-                                    'mousedown','mouseup','click','keydown','keyup']) {
-                    window.addEventListener(name, block, true);
-                }
             }, true);
+            // Register before the engine. A drag in progress can keep moving
+            // after context loss even if no further pointer goes down.
+            const guardInput = event => {
+                if (window.replayDisplayLost) event.stopImmediatePropagation();
+            };
+            for (const name of ['pointerdown','pointerup','pointermove','pointercancel',
+                                'touchstart','touchend','touchmove','touchcancel',
+                                'mousedown','mouseup','mousemove','wheel','click','keydown','keyup']) {
+                window.addEventListener(name, guardInput, true);
+            }
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let shop = WKWebView(frame: .zero, configuration: config)
         shop.scrollView.isScrollEnabled = false
