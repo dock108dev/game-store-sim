@@ -123,6 +123,25 @@ func checkout() -> void:
 	check(store.scan(next) and store.sale(next), "Serve next shopper during close")
 
 
+func casey_return() -> void:
+	# Continue the paid Friday fixture. Sunday brings an unrelated Save 8 visit.
+	Visitors.new(store).step(12)
+	check(store.finalize() and store.advance(), "Saturday after the set sale")
+	for day in range(4,9):
+		check(store.open() and store.close() and store.finalize() and store.advance(), "Skip day "+str(day))
+	resume()
+	var d = store.data
+	check(d.day==9 and d.history.get("Casey")=="cancelled", "Missed Sunday card after paid GX")
+	var wants_set = func(): return Regulars.roster(store).any(func(row): return row.name=="Casey" and row.product=="gx")
+	check(not wants_set.call(), "A failed card pickup cannot undo a paid console")
+	# Isolate ownership from refund liquidity after Tuesday rent.
+	d.cash += 11000
+	d.opening_cash += 11000
+	check(Store.Service.refund(store,"7","day3-00"), "Return the GX to the store")
+	resume()
+	check(wants_set.call(), "Unresolved GX need can return without a retained console")
+
+
 func conflicts() -> void:
 	friday()
 	check(store.open(), "Friday conflict setup")
@@ -268,6 +287,7 @@ func _initialize() -> void:
 		var before = store.data.duplicate(true)
 		check(not store.invest(test[0]) and test[2] in store.error and store.data == before, "Whole cart shortfall " + test[2])
 	checkout()
+	casey_return()
 	conflicts()
 	print("Commerce: %d checks, %d failures" % [checks, failures])
 	quit(int(failures > 0))
