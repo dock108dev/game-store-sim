@@ -264,10 +264,10 @@ func _supply(product: String, qty: int, express: bool) -> bool:
 	if data.phase != "prep" or not catalog.has(product) or not catalog[product].active:
 		return _fail("Order active titles before opening.")
 	var title: Dictionary = catalog[product]
-	var advance_gx: bool = product == "gx" and data.day == 2
-	if advance_gx:
-		if qty != 1 or data.items.values().any(func(i): return i.product == "gx"):
-			return _fail("Only one Friday allocation per shop.")
+	var advance: bool = product in ["gx","zip","arc"] and data.day == title.release - 1
+	if advance or (product in ["zip","arc"] and data.day == title.release):
+		if qty != 1 or data.items.values().any(func(i): return i.product == product):
+			return _fail("Only one launch allocation. Reorder the day after launch.")
 	elif title.release > data.day or (product == "gx" and data.day == 3):
 		return _fail("Next delivery window starts day %d." % (4 if product == "gx" else title.release))
 	if express and (data.rush_day == data.day or title.release >= data.day or title.type != "Game"):
@@ -402,13 +402,13 @@ func profile(who: String) -> Dictionary:
 	return Regulars.profile(who, data.history.get(who, ""))
 
 
-const PICKUPS = {"Blair":"curb","Casey":"gx","Dee":"signal","Sid":"curb"}
+const PICKUPS = Campaign.PICKS
 
 
 func request_name() -> String:
 	if data.stockouts and data.day >= 4 and not data.hold:
 		return "Sid"
-	return {1:"Blair", 2:"Casey", 3:"Dee"}.get(data.day, "")
+	return Campaign.appointment(data.day + 1)
 
 
 func pin(who: String) -> bool:
@@ -536,7 +536,11 @@ func open() -> bool:
 	if data.items.values().any(func(item): return item.location == "box"):
 		return _fail("Receive your delivery before opening.")
 	_reserve_hold()
-	for row in Regulars.roster(self):
+	var roster := Regulars.roster(self)
+	if data.hold.get("name") in Campaign.CLUB and data.hold.day == data.day:
+		roster.append({"name":data.hold.name, "appearance":4, "product":data.hold.product,
+			"budget":catalog[data.hold.product].reference})
+	for row in roster:
 		var i: int = data.customers.size()
 		var buyer := CUSTOMER.duplicate(true)
 		for field in ["name","appearance","product","budget","addon","used_only","demo"]:

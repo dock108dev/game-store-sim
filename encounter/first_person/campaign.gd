@@ -100,3 +100,43 @@ static func goal(d: Dictionary) -> String:
 			return "Weekend sales %d vs %s last week. Try a race night at 16 rep or hire help at 30. Staying solo? Beat last weekend." % [w.weekend, last]
 		_:
 			return "%d events or %d/3 pickups • %d/3 returning buyers. Finish in profit. Missed it? Try again next week." % [w.events, w.promises, w.returning.size()]
+
+
+# Returning owners can run an affordable reservation shop past January.
+# The dates below are pickup days; the request is posted the day before.
+const INQUIRIES = {
+	2:"Blair", 3:"Casey", 4:"Dee", 8:"Ellis", 10:"Sunny", 11:"Kit",
+	15:"Dale", 17:"Rae", 18:"Alex", 27:"Leon"
+}
+const CLUB = ["Pip", "Em", "Jax", "Nico"]
+const PICKS = {
+	"Blair":"curb", "Casey":"gx", "Dee":"signal", "Sid":"curb", "Ellis":"glass",
+	"Sunny":"zip", "Kit":"worm", "Dale":"arc", "Rae":"pet", "Alex":"wheel",
+	"Leon":"vector", "Pip":"orbit", "Em":"tide", "Jax":"curb", "Nico":"rally"
+}
+const RELEASES = {"gx":"GX", "zip":"ZIP POCKET", "arc":"ARC DISC", "vector":"VECTOR"}
+const DATES = [
+	"Grand opening", "Two offers, one till", "Friday shipment", "First Saturday",
+	"Sunday rush", "After school", "First rent", "Collector call", "Skate night",
+	"Handheld launch", "Two-player test", "Space weekend", "Late bus", "Second rent",
+	"Arc arrival", "Cable mix-up", "Gift list", "Wheel trial", "RPG weekend",
+	"Time trials", "Third rent", "League night", "Slow Thursday", "Linked play",
+	"Trade weekend", "Returns desk", "Last launch", "Lease review"
+]
+
+
+static func appointment(day: int) -> String:
+	if INQUIRIES.has(day):
+		return INQUIRIES[day]
+	if day >= 22 and day % 2 == 0:
+		return CLUB[floori((day - 22) * .5) % CLUB.size()]
+	return ""
+
+
+static func poster(store) -> String:
+	var day: int = store.data.day
+	for key in RELEASES:
+		var release: int = store.catalog[key].release
+		if day <= release and day >= release - 2:
+			return "%s\nJAN %02d" % [RELEASES[key], release]
+	return "RACE NIGHT\nASK JO" if day >= 15 else "TRADE IN\nFOR CASH"
