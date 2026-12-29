@@ -186,6 +186,18 @@ func _run():
 	crowd.scanning_id = "casey"
 	crowd.people([buyer],.2)
 	check(not hand.visible,"No duplicates on scan")
+	# Kit has two separate copies of the same cartridge and a link lead.
+	buyer.lines = [
+		{"id":"21","product":"worm","price":2700},
+		{"id":"22","product":"worm","price":2700},
+		{"id":"23","product":"link","price":1100},
+	]
+	for scanned in 4:
+		buyer.scanned = scanned
+		crowd.people([buyer],.2)
+		var remaining = hand.get_children().map(func(n): return n.get_meta("unit_id"))
+		check(remaining==["21","22","23"].slice(scanned),"Only unscanned IDs remain with Kit")
+		check(hand.visible==(scanned<3),"Last line releases the grip")
 	buyer.route = "out"
 	buyer.from_till = true
 	buyer.carrying = false

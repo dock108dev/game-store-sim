@@ -3,7 +3,7 @@ extends Node3D
 const Interior = preload("res://first_person/interior.gd")
 const Art = preload("res://first_person/fixtures.gd")
 const EYE = 1.59
-const HOME = Vector3(.06,EYE,3.24)
+const HOME = Vector3(-.10,EYE,4.05)
 var camera := Camera3D.new()
 var room: Node3D
 var stock: Node3D
@@ -21,7 +21,7 @@ var turn: Tween
 var lights := DirectionalLight3D.new()
 var obstacles: Array[Rect2] = []
 var bounds := Rect2()
-var initial_angle := Vector3(-.145,-.025,0)
+var initial_angle := Vector3(-.105,.018,0)
 var path := PackedVector3Array()
 var look_at_end: Vector3
 var carrying_key := ""
@@ -51,8 +51,14 @@ func _ready():
 	env.background_color = Color("ddedff")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("f4f3ff")
-	env.ambient_light_energy = .44
+	env.ambient_light_energy = .39
 	camera.environment = env
+	# A cool skylight from the mall separates skin and hair from the walls.
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-27,132,0)
+	rim.light_color = Color("b8d9ff")
+	rim.light_energy = .28
+	add_child(rim)
 	add_child(lights)
 	lights.rotation_degrees = Vector3(-55,-24,0)
 	lights.light_color = Color("fff3de")
@@ -81,7 +87,7 @@ func rebuild(upgrades: Array):
 		lamp.light_color = Color("fff2dd") if p.z>1 else Color("e1efff")
 		lamp.omni_range = 5
 		lamp.light_energy = .75 if p.z>=0 else (.52 if "posters" in upgrades else .24)
-		lamp.shadow_enabled = is_equal_approx(p.z,.01)
+		lamp.shadow_enabled = is_equal_approx(p.z,.01) and not OS.has_feature("mobile")
 		room.add_child(lamp)
 		overheads.append(lamp)
 	terminal = interior.screen
@@ -173,7 +179,7 @@ func show_league(attendance: int, linked: bool, cup: bool, booked := 0):
 	lights.light_energy = .08 if attendance else .21
 	var env = camera.environment
 	env.ambient_light_color = Color("a3bafa") if attendance else Color("f4f3ff")
-	env.ambient_light_energy = .31 if attendance else .44
+	env.ambient_light_energy = .31 if attendance else .39
 	if attendance:
 		league = _reserved
 		league.admit()
@@ -299,7 +305,7 @@ func sync(data: Dictionary):
 			flipped = false
 			held = Art.unit(item)
 			camera.add_child(held)
-			add_hand(item.product=="gx")
+			add_hand(held.has_meta("console"))
 			for mesh in held.find_children("*","GeometryInstance3D",true,false):
 				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			frame_hand()
@@ -353,12 +359,24 @@ func flip():
 
 
 func scan(package: Node3D):
-	package.rotation = Vector3(-PI/2,-PI/2,0)
-	package.position = Interior.TILL+Vector3(.44,1.29,0)
+	# Take the front-facing copy from the customer's grip, then turn the
+	# reverse barcode down over the laser. Timing never drives the ledger.
+	package.rotation = Vector3(0,-PI/2,0)
+	package.position = Interior.TILL+Vector3(.54,1.246,-.079)
+	preload("res://first_person/hand.gd").attach(package,package.has_meta("console"),sleeve,true)
 	var level := 1.102 + float(package.get_meta("half_depth",.0095))
 	var pass_over := package.create_tween()
-	pass_over.tween_property(package,"position",Interior.TILL+Vector3(.12,level+.032,0),.16)
+	var grip := package.get_node("Grip")
+	# Rotate at the wrist so the sleeve extends back to the player through
+	# the turn, rather than swinging down into the checkout counter.
+	for hand in grip.get_children():
+		hand.rotation.x = -PI/2
+		pass_over.parallel().tween_property(hand,"rotation:x",0,.24).set_trans(Tween.TRANS_SINE)
+	pass_over.parallel().tween_property(package,"position",Interior.TILL+Vector3(.12,level+.054,0),.24)
+	pass_over.parallel().tween_property(package,"rotation:x",-PI/2,.24).set_trans(Tween.TRANS_SINE)
 	pass_over.tween_property(package,"position",Interior.TILL+Vector3(0,level,0),.14).set_trans(Tween.TRANS_SINE)
+	pass_over.tween_property(grip,"position",Vector3(.04,-.18,.032),.13)
+	pass_over.tween_callback(grip.hide)
 
 
 func highlight(slot: int, width := 1):

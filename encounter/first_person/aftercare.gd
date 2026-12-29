@@ -1,0 +1,179 @@
+extends RefCounted
+## Lines stay returnable for the following seven shifts. Preserve their actual
+## split tender even if the account changes before the item comes back.
+const EMPTY = {"balances":{}, "sales":{}, "jobs":{}, "credit_units":{},
+	"credit_issued":0, "credit_used":0, "credit_restored":0,
+	"refunds":0, "returned_cost":0, "opening_credit":0, "parts":0, "exchanges":0, "exchange_basis":0, "replaced_basis":0}
+const LINE = {"day":0,"buyer":"","receipt":"","product":"","cost":0,"price":0,"credit":0}
+const JOB = {"ready":0,"part":"","paid":0}
+const TOOLS = {"mat":{"name":"Test mat","cost":2500,"rep":8,"description":"Check consoles, pads, leads and storage before resale."},
+	"bench":{"name":"Cleaning bench","cost":7500,"rep":26,"description":"Two overnight repairs per evening. Parts cost extra."}}
+
+
+static func outstanding(s: Dictionary) -> int:
+	var total := 0
+	for amount in s.balances.values():
+		total += amount
+	return total
+
+
+static func advance(d: Dictionary):
+	var s: Dictionary = d.service
+	for key in ["refunds","returned_cost","credit_issued","credit_used","credit_restored","parts","exchanges","exchange_basis","replaced_basis"]:
+		s[key] = 0
+	s.opening_credit = outstanding(s)
+	s.credit_units = {}
+	for id in s.sales.keys():
+		if s.sales[id].day + 7 < d.day:
+			s.sales.erase(id)
+
+
+static func book_sale(d: Dictionary, buyer: String, receipt: String, lines: Array) -> int:
+	var s: Dictionary = d.service
+	var redeemed := 0
+	for item in lines:
+		var draw := mini(s.balances.get(buyer,0),item.price)
+		if draw:
+			s.balances[buyer] -= draw
+			s.credit_used += draw
+			redeemed += draw
+		s.sales[item.id] = {"day":d.day, "buyer":buyer, "receipt":receipt,
+			"product":item.product, "cost":item.cost, "price":item.price, "credit":draw}
+	return redeemed
+
+
+static func refund(store, id: String, receipt: String) -> bool:
+	var d: Dictionary = store.data
+	var s: Dictionary = d.service
+	var line: Dictionary = s.sales.get(id,{})
+	if d.phase != "prep" or not line or line.receipt != receipt or line.day >= d.day or d.items.has(id):
+		return store._fail("Check the original receipt and copy. Returns open next morning for seven days.")
+	var cash: int = line.price - line.credit
+	if d.cash < cash or d.items.size() >= store.MAX_COPIES:
+		return store._fail("You need cash and a free stock position for this return.")
+	var item: Dictionary = store.COPY.duplicate()
+	item.merge({"product":line.product, "cost":line.cost, "kind":"used", "seller":line.buyer,
+		"condition":"worn","location":"quarantine","available_day":d.day},true)
+	d.items[id] = item
+	d.total_sold -= 1
+	d.cash -= cash
+	if line.credit:
+		s.balances[line.buyer] = s.balances.get(line.buyer,0) + line.credit
+	s.credit_restored += line.credit
+	s.refunds += line.price
+	s.returned_cost += line.cost
+	s.sales.erase(id)
+	return true
+
+
+static func replacement(d: Dictionary, id: String) -> String:
+	var line = d.service.sales.get(id)
+	if not line: return ""
+	for key in d.items:
+		var item = d.items[key]
+		if item.product == line.product and item.location == "backroom" and item.available_day <= d.day \
+				and item.kind == "new" and key != d.carried and key not in d.stack and key != d.hold.get("unit"):
+			return key
+	return ""
+
+
+# An even exchange passes the same tender to the substitute. Returning
+# the original ID twice cannot produce a second refund or another item.
+static func exchange(store, id: String, receipt: String, substitute: String) -> bool:
+	var d = store.data
+	var s = d.service
+	var line = s.sales.get(id)
+	if d.phase != "prep" or not line or line.receipt != receipt or line.day >= d.day or not substitute or replacement(d,id) != substitute:
+		return store._fail("Choose a matching, unreserved replacement from the backroom.")
+	var basis: int = d.items[substitute].cost
+	d.items.erase(substitute)
+	var item: Dictionary = store.COPY.duplicate()
+	item.merge({"product":line.product,"cost":line.cost,"kind":"used","condition":"worn",
+		"location":"quarantine","seller":line.buyer,"available_day":d.day},true)
+	d.items[id] = item
+	s.exchanges += 1
+	s.exchange_basis += basis
+	s.replaced_basis += line.cost
+	s.sales.erase(id)
+	line.cost = basis
+	s.sales[substitute] = line
+	return true
+
+
+static func part_for(product: String) -> String:
+	return {"arc":"aav","gx":"av","zip":"cells","pad":"pad","apad":"apad"}.get(product,"cloth")
+
+
+static func repair(store, id: String) -> bool:
+	var d: Dictionary = store.data
+	var item: Dictionary = d.items.get(id,{})
+	var s: Dictionary = d.service
+	if d.phase != "prep" or item.get("location") != "quarantine" or id in s.jobs or "bench" not in d.upgrades:
+		return store._fail("Choose an unserviced return at the cleaning bench before opening.")
+	if not store.catalog[item.product].trade:
+		return store._fail("This item cannot be resold after opening.")
+	if s.jobs.values().filter(func(j): return j.ready > d.day).size() >= 2:
+		return store._fail("Both evening repair slots are taken.")
+	var part = part_for(item.product)
+	var cost: int = store.catalog[part].cost
+	if cost > d.cash or store.catalog[part].release > d.day:
+		return store._fail("Wait for parts or raise cash before repairing.")
+	store._pay(cost)
+	s.parts += cost
+	item.cost += cost
+	s.jobs[id] = {"ready":d.day + 1,"part":part,"paid":cost}
+	return true
+
+
+static func retest(store, id: String) -> bool:
+	var d: Dictionary = store.data
+	var s: Dictionary = d.service
+	if d.phase != "prep" or "mat" not in d.upgrades or not s.jobs.has(id) or s.jobs[id].ready > d.day:
+		return store._fail("Use the test mat after the overnight job finishes.")
+	var item: Dictionary = d.items[id]
+	item.location = "backroom"
+	item.condition = "fair"
+	s.jobs.erase(id)
+	store._reserve_hold()
+	return true
+
+
+static func valid(store, d: Dictionary) -> bool:
+	var s: Dictionary = d.service
+	if not store._fields(s, EMPTY) or s.balances.size()>64 or s.sales.size()>8*24*3 or s.jobs.size()>store.MAX_COPIES:
+		return false
+	for name in s.balances:
+		var amount = s.balances[name]
+		if not name is String or name.is_empty() or name.length()>80 or not (amount is float or amount is int) or amount<0 or amount>1e12 or int(amount)!=amount:
+			return false
+		s.balances[name] = int(amount)
+	if outstanding(s) != s.opening_credit + s.credit_issued - s.credit_used + s.credit_restored:
+		return false
+	if s.credit_used > d.revenue or s.credit_restored > s.refunds or s.parts > d.spent:
+		return false
+	var issued := 0
+	for id in s.credit_units:
+		var amount = s.credit_units[id]
+		var item = d.items.get(id)
+		if not item is Dictionary or not (item.get("cost") is float or item.get("cost") is int) or not (amount is int or amount is float) or amount != int(amount) or amount <= 0 or amount > item.get("cost",0):
+			return false
+		s.credit_units[id] = int(amount)
+		issued += int(amount)
+	if issued != s.credit_issued:
+		return false
+	for id in s.sales:
+		var line = s.sales[id]
+		if not id is String or not store._fields(line,LINE) or d.items.has(id) or id != str(int(id)) or int(id)<=0 or int(id)>=d.next_id:
+			return false
+		if not store.catalog.has(line.product) or not line.receipt or not line.buyer or line.day < maxi(1,d.day-7) or line.day>d.day or line.credit>line.price or line.price<100 or line.price>99999 or not line.cost:
+			return false
+	var waiting := 0
+	for id in s.jobs:
+		var job = s.jobs[id]
+		var item = d.items.get(id)
+		if not store._fields(job,JOB) or not item is Dictionary or item.get("location")!="quarantine" or "bench" not in d.upgrades:
+			return false
+		if not store.catalog.has(job.part) or job.part != part_for(item.get("product","")) or job.paid != store.catalog[job.part].cost or job.ready>d.day+1 or job.ready<1:
+			return false
+		waiting += int(job.ready>d.day)
+	return waiting <= 2

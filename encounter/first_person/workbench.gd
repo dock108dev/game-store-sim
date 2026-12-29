@@ -105,7 +105,8 @@ static func register(h):
 	var scanner = h.button(keys,"Scan","scan",id,not complete)
 	scanner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scanner.disabled = complete
-	var charge = h.button(keys,"Charge "+h.money(buyer.offer),"sale",id,complete)
+	var credit = h.store.credit_tender(buyer)
+	var charge = h.button(keys,"Charge "+h.money(buyer.offer-credit),"sale",id,complete)
 	charge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	charge.disabled = not complete
 	h.button(col,"Talk to "+buyer.name,"page","Customer")
@@ -113,10 +114,10 @@ static func register(h):
 	for bill in [1,5,10,20]:
 		h.button(tender,"+$%d"%bill,"bill",str(bill)).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var calc = h.row(col)
-	var change = h.cash_note - buyer.offer
+	var change = h.cash_note - buyer.offer + credit
 	h.note(calc,"Cash %s   /   %s %s"%[h.money(h.cash_note),"Change" if change>=0 else "Short",h.money(absi(change))],ink)
 	h.button(calc,"Clear","bill","0")
-	h.note(col,"Optional change calculator. Charge always takes the exact total.",ink,13)
+	h.note(col,h.money(credit)+" credit applied" if credit else "Optional change calculator. Charge always takes the exact total.",ink,13)
 
 
 static func inspect(h):
@@ -179,6 +180,15 @@ static func draw_case(canvas, product: String, wear: String, opened: bool, wide:
 	var tray = Rect2(Vector2(center.x+seam*.5,cover.position.y),page)
 	canvas.draw_rect(tray.grow(5),PLASTIC)
 	var hub = tray.get_center()
+	var platform = Art.products[product].platform
+	if platform == "Zip":
+		# The handheld takes a cartridge. Its label repeats the box illustration.
+		var shell = Rect2(hub-Vector2(width*.32,width*.39),Vector2(width*.64,width*.78))
+		canvas.draw_rect(shell.grow(4),GRAPHITE)
+		canvas.draw_rect(shell,Color("3c6576"))
+		canvas.draw_texture_rect_region(image,shell.grow(-width*.06),source)
+		canvas.draw_string(ThemeDB.fallback_font,shell.end-Vector2(shell.size.x,-width*.13),product.to_upper(),HORIZONTAL_ALIGNMENT_CENTER,shell.size.x,int(width*.077),PAPER)
+		return
 	var radius = width*.46
 	canvas.draw_circle(hub,radius+3,GRAPHITE)
 	canvas.draw_circle(hub,radius,Color("b8dfde"))
@@ -187,7 +197,7 @@ static func draw_case(canvas, product: String, wear: String, opened: bool, wide:
 		canvas.draw_arc(hub,radius*.94,i*TAU/12,(i+1)*TAU/12,18,Color.from_hsv(i/12.0,.33,1),radius*.09,true)
 	canvas.draw_circle(hub,radius*.88,Color("126568"))
 	canvas.draw_arc(hub,radius*.77,.22,4.1,48,Color("ffd149"),radius*.025,true)
-	canvas.draw_string(ThemeDB.fallback_font,hub+Vector2(-radius,-radius*.32),"GX  •  "+product.to_upper(),HORIZONTAL_ALIGNMENT_CENTER,2*radius,int(radius*.14),PAPER)
+	canvas.draw_string(ThemeDB.fallback_font,hub+Vector2(-radius,-radius*.32),platform+"  •  "+product.to_upper(),HORIZONTAL_ALIGNMENT_CENTER,2*radius,int(radius*.14),PAPER)
 	if wear in ["fair","worn"]:
 		for i in (6 if wear=="worn" else 2):
 			canvas.draw_line(hub+Vector2(-.55+i*.14,.38)*radius,hub+Vector2(-.3+i*.14,.64)*radius,Color("d1ebea88"),1.5)
