@@ -121,7 +121,7 @@ func restore_scan():
 		model.set_meta("unit_id",key)
 		scan_case.add_child(model)
 		if i == buyer.scanned-1:
-			shop.scan(model)
+			shop.scan(model, crowd.presented(id,key))
 		else:
 			# Place earlier scans beside the scanner until the player pays.
 			model.rotation = Vector3(-PI/2,-PI/2,0)

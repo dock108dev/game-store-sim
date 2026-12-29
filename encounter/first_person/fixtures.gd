@@ -267,9 +267,11 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 		art.box(Vector3(label_x-.025+i*.003,-.07,.002),Vector3(stripe,.026,.001),INK)
 	art.at(Vector3(0,0,depth+.001))
 	if tag:
-		var pos := Vector3(half-.034,-.073,0)
-		art.box(pos,Vector3(.062,.03,.001),YELLOW)
-		art.sign_text(pos+Vector3.BACK*.001,tag,.013,INK)
+		# Keep the sticker inboard of the shopper's fingers, clear of
+		# the accessory title above it and the wear along the left edge.
+		var pos := Vector3(.076 if wide else .009,-.078,0)
+		art.box(pos,Vector3(.083,.032,.001),YELLOW)
+		art.sign_text(pos+Vector3.BACK*.001,tag,.017 if tag.length()>6 else .019,INK)
 	if used:
 		art.box(Vector3(-half+.034,.068,0),Vector3(.065,.028,.001),RED)
 		art.sign_text(Vector3(-half+.034,.068,.001),"USED\n"+condition.to_upper(),.009)

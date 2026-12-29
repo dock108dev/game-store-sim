@@ -180,9 +180,12 @@ func _run():
 		"unit":box,"extra":{"product":"pad","kind":"new","price":1800},"carrying":true}
 	box.location = "customer"
 	floor_node.sync({"items":{"gx":box},"carried":"","demo":[]})
-	crowd.people([buyer],.2)
+	crowd.people([buyer],0)
 	var hand = crowd.actors.casey.hand
 	check(hand.visible and hand.get_child_count()==2,"Buyer carries exactly two units")
+	check(hand.global_position.y>1.1 and hand.global_basis.get_scale().is_equal_approx(Vector3.ONE),
+		"Reload presents the set at chest height without scaling it")
+	check(hand.get_child(1).position.x+.0725 < -.12,"Spare pad clears the GX lettering")
 	crowd.scanning_id = "casey"
 	crowd.people([buyer],.2)
 	check(not hand.visible,"No duplicates on scan")
@@ -198,11 +201,39 @@ func _run():
 		var remaining = hand.get_children().map(func(n): return n.get_meta("unit_id"))
 		check(remaining==["21","22","23"].slice(scanned),"Only unscanned IDs remain with Kit")
 		check(hand.visible==(scanned<3),"Last line releases the grip")
+		if scanned==1:
+			var source := crowd.presented("casey","22")
+			check(source==hand.get_child(0) and crowd.presented("casey","21")==null,
+				"Scanner targets the outstanding cartridge by ID, not by product")
+			var model := Art.unit(buyer.lines[1])
+			root.add_child(model)
+			floor_node.scan(model,source)
+			check(model.global_transform.is_equal_approx(source.global_transform),
+				"Scan starts at the offered copy")
+			model.free()
+			var restored := Art.unit(buyer.lines[1])
+			root.add_child(restored)
+			floor_node.scan(restored)
+			check(not restored.has_node("Grip") and restored.basis.z.is_equal_approx(Vector3.UP)
+				and restored.position.is_equal_approx(Interior.TILL+Vector3.UP*1.1115),
+				"Interrupted scan restores on glass without replaying a handoff")
+			restored.free()
 	buyer.route = "out"
 	buyer.from_till = true
 	buyer.carrying = false
 	buyer.t = 0.0
 	check(crowd._position(buyer).distance_to(Crowd.TILL_LINE)<.01,"Counter refusal exits from till")
+	# The old roster alternated just two models for every walk-in.
+	var silhouettes := []
+	for visitor in [["Devon",4],["Taylor",4],["Frankie",5],["Kai",5],["Pat",4],["Pat",5]]:
+		var actor := Crowd.Shopper.new(visitor[1],visitor[0])
+		var shape := [actor._look,actor._height]
+		if visitor==["Pat",5]:
+			check(shape==silhouettes.back(),"Pat returns to trade with the same build")
+		else:
+			check(shape not in silhouettes,"Distinct walk-in silhouette for "+visitor[0])
+		silhouettes.append(shape)
+		actor.free()
 	# Shop identity and the label survive a case inspection and layout event.
 	var copy := {"kind":"used","condition":"good","product":"curb","price":1600,"location":"backroom","slot":-1}
 	floor_node.owner("Jo",Color.TEAL,"JO'S GAMES")
