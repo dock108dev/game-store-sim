@@ -14,7 +14,11 @@ zsh 'encounter/Launch Encounter.command'
 
 Or import `encounter/project.godot` in Godot. For an engine installed elsewhere, launch directly with its executable and `--path /absolute/path/to/game-sim/encounter`. The validator accepts `--engine /absolute/path/to/Godot`; it has no `GODOT_BIN` environment override. The root historical scripts support that variable, but target `game/`.
 
-See [play and controls](../../encounter/README.md). Launch offers New week or Continue from the last successful checkpoint. Running a project imports assets and can create/update `.godot` caches. Do not mistake those generated files for source changes.
+The launcher starts the [first-person shop](../../README.md) in `first_person/shop.tscn`. It resumes `user://shop-floor.json` automatically. It uses a responsive HUD and preserves the carried item and price across viewport changes. See [builds and save locations](../../encounter/first_person/BUILD.md).
+
+## Illustrated first-week game
+
+Use `godot --path encounter res://main.tscn` with your Godot executable to open the [illustrated game](../../encounter/README.md) and its New week / Continue menu. The following configuration, save and launch arguments describe that scene. Add its path before `--` for assortment or capture runs. Running a project imports assets and can create/update `.godot` caches. Do not mistake those generated files for source changes.
 
 ## Configuration and local state
 
@@ -39,7 +43,7 @@ For ordinary source changes, run the basic headless selection from the repositor
 python3 encounter/scripts/validate.py --ci
 ```
 
-The runner uses a temporary `game-sim-b6-*` project and unique save namespace. The basic selection imports assets and runs week state/shared regressions, SSOT/security/storage, pending-price, presentation and restart checks. Without `--ci`, the larger selection also runs native exit/relaunch and integrated-week/base-shop breadth scenes; it requires a graphical session for native exit checks. It retains context hashes (including uncommitted source), logs, process exits, results and generated media in a fresh `encounter/evidence/validation-<timestamp>/` directory. It fails closed before engine launch if the expected v10 custom namespace is missing, duplicated or disabled; old namespaces including v9 are rejected. It never reads owner saves.
+The runner uses a temporary `game-sim-b6-*` project and unique save namespace. The basic selection imports assets and runs week state/shared regressions, SSOT/security/storage, pending-price, presentation, restart and first-person checks. The two first-person tests cover store progression, visitors, save validation, the checkout and trade-in flow and resizing with a case in hand. Without `--ci`, the larger selection also runs native exit/relaunch and integrated-week/base-shop breadth scenes; it requires a graphical session for native exit checks. It retains context hashes (including uncommitted source), logs, process exits, results and generated media in a fresh `encounter/evidence/validation-<timestamp>/` directory. It fails closed before engine launch if the expected v10 custom namespace is missing, duplicated or disabled; old namespaces including v9 are rejected. It never reads owner saves.
 
 The wrapper rejects nonzero exits, `SCRIPT ERROR:` and lines beginning with `ERROR:` (including the first line); it does not reject all warnings. Inspect logs for warnings separately. A failed run can leave partial evidence. See [current CI scope and evidence](../04-validation/ci-readiness.md) for the basic selection and [validation history](../04-validation/local-validation-plan.md) for older results. Source changes need a new applicable check, not an inherited pass.
 

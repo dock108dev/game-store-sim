@@ -1,17 +1,24 @@
 config_version=5
 [application]
-config/name="Replay Junction • B6 first-week retail"
-run/main_scene="res://main.tscn"
+config/icon="res://first_person/shop_icon.svg"
+boot_splash/fullsize=false
+config/name="Replay Junction"
+run/main_scene="res://first_person/shop.tscn"
+run/main_scene.personal_beta="res://main.tscn"
+config/custom_user_dir_name.shop_floor="replay-junction-floor-v1"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/use_custom_user_dir=true
 config/custom_user_dir_name="game-sim-first-week-dev-v10"
 config/name.personal_beta="Replay Junction Personal Beta"
 config/custom_user_dir_name.personal_beta="game-sim-personal-beta-v10"
 [display]
+window/handheld/orientation=6
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/size/window_width_override=2560
 window/size/window_height_override=1440
+window/size/window_width_override.shop_floor=1280
+window/size/window_height_override.shop_floor=720
 window/stretch/mode="canvas_items"
 window/dpi/allow_hidpi=true
 [rendering]

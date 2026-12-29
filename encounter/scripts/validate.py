@@ -90,6 +90,9 @@ def run_basic_checks(work, output, render=False):
     for mode in ['headless'] + (['normal', 'retina'] if render else []):
         run_check(work, output, 'presentation-' + mode, (['--headless'] if mode == 'headless' else []) + ['--fixed-fps', '30', '--script', 'res://scripts/test_presentation.gd'] + (['--', '--retina'] if mode == 'retina' else []))
     run_check(work, output, 'restart-flow', ['--headless', '--fixed-fps', '30', '--script', 'res://scripts/test_restart_flow.gd'])
+    for name in ['visitors', 'shop']:
+        run_check(work, output, 'first-person-' + name,
+                  ['--headless', '--fixed-fps', '30', '--script', 'res://first_person/test_' + name + '.gd'])
 
 
 def main():

@@ -1,0 +1,95 @@
+extends Node3D
+## A visitor's saved route and progress determine their position. The mall
+## opening has separate lanes for arriving shoppers, departures and trades.
+const Interior = preload("res://first_person/interior.gd")
+const Art = preload("res://first_person/fixtures.gd")
+const Shopper = preload("res://first_person/shopper.gd")
+const TILL_LINE = Interior.TILL + Vector3(.97, 0, 0)
+const QUEUE_GAP = .71
+const INTAKE = TILL_LINE + Vector3(0, 0, 1.42)
+const FRONT = Interior.FRONT
+var scanning_id := ""
+var actors := {}
+var _racks := []
+var _trade: Curve3D
+var _exit: Curve3D
+
+
+func _init():
+	var entry := [Vector3(.59, 0, FRONT + 1.2), Vector3(.56, 0, FRONT),
+		Vector3(.2, 0, 2.08), Vector3(.2, 0, .26)]
+	var departure := [Vector3(-.57, 0, 2.2), Vector3(-.17, 0, FRONT),
+		Vector3(-.17, 0, FRONT + 1.2)]
+	_exit = _curve([TILL_LINE, Vector3(-.78, 0, 1.57)] + departure)
+	_trade = _curve([Vector3(-.87, 0, FRONT + 1.2), Vector3(-.87, 0, FRONT - .4),
+		Vector3(-1.55, 0, 3.64), INTAKE])
+
+	for index in 4:
+		var rack := (Interior.slot_position(index * 8) + Interior.slot_position(index * 8 + 3)) * .5
+		var browse := Vector3(rack.x, 0, rack.z + .75)
+		var inbound := []
+		var outbound := []
+		if index == 1:
+			inbound = [Vector3(.68, 0, -.22)]
+		elif index >= 2:
+			# Enter the annex via the gap between the two front racks and
+			# return down the till-side aisle, away from the incoming lane.
+			inbound = [Vector3(1.33, 0, -.54), Vector3(1.33, 0, -2.57)]
+			outbound = [Vector3(-1.43, 0, -2.77), Vector3(-1.43, 0, -.98)]
+		_racks.append({
+			"browse": browse,
+			"in": _curve(entry + inbound + [browse]),
+			"to_counter": _curve([browse] + outbound + [TILL_LINE - Vector3.BACK * 2 * QUEUE_GAP]),
+			"out": _curve([browse] + outbound + [Vector3(-.66, 0, -.59)] + departure),
+		})
+
+
+func _curve(points: Array) -> Curve3D:
+	var curve := Curve3D.new()
+	curve.bake_interval = .06
+	for point in points:
+		curve.add_point(point)
+	return curve
+
+
+func _position(v: Dictionary) -> Vector3:
+	var path: Curve3D
+	match v.route:
+		"browse": return _racks[v.fixture].browse
+		"queue": return TILL_LINE - Vector3.BACK * QUEUE_GAP * v.line
+		"seller": path = _trade
+		"out": path = _exit if v.carrying else _racks[v.fixture].out
+		_: path = _racks[v.fixture][v.route]
+	return path.sample_baked(path.get_baked_length() * v.t, true)
+
+
+func people(visitors: Array, delta: float):
+	var active := []
+	for v in visitors:
+		var spawned := not actors.has(v.id)
+		if spawned:
+			var person = Shopper.new(v.appearance)
+			add_child(person)
+			person.hand.add_child(Art.make_case(v.product))
+			Art.shadow(person, Vector3.ZERO, Vector2(1.05, .66))
+			actors[v.id] = person
+		var actor = actors[v.id]
+		active.append(v.id)
+		var pos := _position(v)
+		var shift: Vector3 = pos - actor.position
+		var moving := not spawned and shift.length() > .0001
+		var angle := PI
+		if moving:
+			angle = atan2(shift.x, shift.z)
+		elif v.route == "queue" or (v.route == "seller" and v.t == 1.0):
+			angle = 0.0 if v.line > 0.0 else -PI / 2
+		elif v.route == "out":
+			angle = 0.0
+		actor.rotation.y = lerp_angle(actor.rotation.y, angle, 1.0 if spawned else minf(delta * 10, 1))
+		actor.position = pos
+		var scanning: bool = v.route == "queue" and v.id == scanning_id
+		actor.pose(delta, moving, v.carrying and not scanning)
+	for id in actors.keys():
+		if id not in active:
+			actors[id].queue_free()
+			actors.erase(id)

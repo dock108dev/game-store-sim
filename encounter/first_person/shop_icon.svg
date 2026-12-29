@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+  <path fill="#172134" d="M0 0h512v512H0z"/>
+  <path fill="#23324e" d="M0 364 512 214v298H0z"/>
+  <path fill="#ee4625" d="m0 304 512-150v42L0 346zm0 63 512-150v16L0 383z"/>
+  <g transform="rotate(-12 256 256)" stroke="#172134" stroke-width="17" stroke-linejoin="round">
+    <path fill="#e86c27" d="M85 244q17-64 86-64h170q69 0 86 64l26 109c15 65-57 88-98 34l-24-32H181l-24 32c-41 54-113 31-98-34z"/>
+    <path fill="#ffcc38" d="M85 214q17-64 86-64h170q69 0 86 64l26 109c15 65-57 88-98 34l-24-32H181l-24 32c-41 54-113 31-98-34z"/>
+    <path fill="none" stroke="#fff9e6" stroke-width="10" stroke-linecap="round" d="M103 217q14-50 69-50h90"/>
+    <path stroke-width="32" d="M163 192v96m-48-48h96"/>
+    <path stroke-width="12" stroke-linecap="round" d="m224 292 14-10m21 10 14-10"/>
+    <circle fill="#ee4625" stroke-width="9" cx="328" cy="263" r="23"/>
+    <circle fill="#172134" stroke="none" cx="375" cy="219" r="27"/>
+  </g>
+  <path fill="#fff9e6" d="m303 27 12 29 29 12-29 12-12 29-12-29-29-12 29-12zM213 64l7 15 15 7-15 7-7 15-7-15-15-7 15-7z"/>
+</svg>

@@ -12,7 +12,7 @@ plist=app/'Contents/Info.plist';meta=plistlib.loads(plist.read_bytes());meta['CF
 engine=str(app/'Contents/MacOS/Godot')
 (out/'capture-app.json').write_text(json.dumps({'bundle':str(app),'id':'local.game-sim.r5-capture','purpose':'Separate capture identity; explicit drawing does not depend on window focus.'},indent=2))
 (out/'context.json').write_text(json.dumps({'project':str(w),'namespace':w.parent.name,'capture_profile':'1280x720 window override, unchanged 1280x720 logical viewport; isolated save namespace','source':{str(p.relative_to(r)):hashlib.sha256(p.read_bytes()).hexdigest() for p in r.rglob('*') if p.is_file() and not any(x in p.relative_to(r).parts for x in ['.godot','evidence','__pycache__'])}},indent=2))
-for name,args in [('import',['--headless','--editor','--import','--quit']),('movie',['--fixed-fps','30','--resolution','1280x720','--','--capture'])]:
+for name,args in [('import',['--headless','--editor','--import','--quit']),('movie',['--fixed-fps','30','--resolution','1280x720','res://main.tscn','--','--capture'])]:
  with (out/(name+'.log')).open('w') as f:result=subprocess.run([engine,'--path',str(w)]+args,stdout=f,stderr=subprocess.STDOUT,timeout=900)
  log=(out/(name+'.log')).read_text();assert result.returncode==0 and 'SCRIPT ERROR:' not in log and '\nERROR:' not in log
 frame_dir=next((w/'evidence/frames').iterdir());frames=sorted(frame_dir.glob('*.png'));assert len(frames)>3000

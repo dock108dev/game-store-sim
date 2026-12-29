@@ -1,0 +1,510 @@
+extends Node3D
+
+const Floor = preload("res://first_person/floor.gd")
+const Store = preload("res://first_person/store.gd")
+const Visitors = preload("res://first_person/visitors.gd")
+const Crowd = preload("res://first_person/crowd.gd")
+const HUD = preload("res://first_person/hud.gd")
+const Demo = preload("res://first_person/demo.gd")
+const Art = preload("res://first_person/fixtures.gd")
+const Interior = preload("res://first_person/interior.gd")
+const SAVE = "user://shop-floor.json"
+
+var store = Store.new()
+var shop = Floor.new()
+var visitors = Visitors.new(store)
+var crowd = Crowd.new()
+var hud = HUD.new()
+var layer = CanvasLayer.new()
+var touch = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
+var demo: Control
+var pending = []
+var scan_case: Node3D
+var failed_save = false
+var save_path = SAVE
+var looking = {}
+var touch_origin = {}
+var cache = []
+var paused = false
+var receipt = ""
+var placed = []
+var beep = AudioStreamPlayer.new()
+
+
+func _ready():
+	# Scale the touch HUD independently of the 3D view. Desktop and phone use
+	# the same scene, and a fold must never restart the shop.
+	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	add_child(shop)
+	add_child(crowd)
+	add_child(layer)
+	layer.add_child(hud)
+	add_child(beep)
+	hud.action.connect(act)
+	if store.has_save(save_path) and not store.load_from(save_path):
+		failed_save = true
+		hud.toast(store.error,true)
+	shop.rebuild(store.data.upgrades)
+	get_viewport().size_changed.connect(resize)
+	resize()
+	refresh()
+	if hud.narrow and hud.count_at("box"):
+		shop.camera.rotation = Vector3(-.18,-.32,0)
+	if not store.data.carried.is_empty():
+		shop.camera.position = shop.targets.box[0]
+		shop.camera.look_at(shop.targets.box[1])
+	if store.data.phase in ["report","bankrupt"]:
+		hud.show_page("Report")
+	elif store.data.phase in ["open","closing"]:
+		shop.travel("register")
+
+
+func resize():
+	var area = Rect2(Vector2.ZERO,get_viewport().get_visible_rect().size)
+	# iOS safe areas and the native viewport are in display pixels.
+	if OS.has_feature("mobile"):
+		var inset = Rect2(DisplayServer.get_display_safe_area())
+		if inset.has_area() and area.intersects(inset):
+			area = area.intersection(inset)
+	if not area.has_area():
+		return
+	var ratio = area.size.aspect()
+	var scale_factor = 1.0
+	if ratio < .8:
+		scale_factor = area.size.x / 390.0
+	elif minf(area.size.x,area.size.y)>850 or OS.has_feature("mobile"):
+		scale_factor = minf(area.size.x/860.0,area.size.y/720.0) if ratio < 1.6 else area.size.y/(412.0 if OS.has_feature("mobile") else 720.0)
+	scale_factor = minf(scale_factor,minf(area.size.x/370,area.size.y/350))
+	# Keep touch targets large in web builds using CSS pixel dimensions.
+	if OS.has_feature("web") and touch and ratio>=.8:
+		scale_factor = minf(area.size.x/720,area.size.y/420)
+	shop.camera.fov = clampf(76-ratio*6,64,80) if ratio>=.8 else 86
+	shop.frame_hand()
+	layer.scale = Vector2.ONE*scale_factor
+	layer.offset = area.position
+	hud.size = (area.size/scale_factor).floor()
+	hud.reset_stick()
+	looking.clear()
+	touch_origin.clear()
+	refresh_hud()
+
+
+func refresh_hud():
+	hud.rebuild(store,not pending.is_empty(),scan_case!=null,touch,failed_save)
+	if demo:
+		hud.main.hide()
+		demo.move_to_front()
+
+
+func refresh():
+	var physical = [store.data.items,store.data.carried]
+	if physical!=placed:
+		shop.sync(store.data)
+		placed = physical.duplicate(true)
+	crowd.people(visitors.people(),0.0)
+	shop.terminal.text = receipt if receipt else "REPLAY POS\n"+HUD.money(store.data.cash)
+	cache = status()
+	refresh_hud()
+
+
+func save_progress():
+	failed_save = not store.save_to(save_path)
+	if failed_save:
+		hud.toast(store.error,true)
+
+
+func status() -> Array:
+	var d = store.data
+	var result = [d.phase,d.seller.get("status","")]
+	for c in d.customers.values():
+		result.append(c.state)
+		result.append(c.settled)
+	return result
+
+
+func _notification(what):
+	if not is_node_ready():
+		return
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT:
+			paused = true
+			cancel_drag()
+			save_progress()
+		NOTIFICATION_APPLICATION_RESUMED,NOTIFICATION_APPLICATION_FOCUS_IN:
+			paused = false
+			refresh_hud()
+
+
+func _process(delta):
+	if paused or demo or hud.page!="":
+		return
+	var move = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
+	move += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),
+		float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))+hud.stick
+	if move and pending:
+		cancel_walk()
+	shop.walk(move,delta)
+	if pending and shop.path.is_empty():
+		var request = pending
+		pending = []
+		dispatch(request[0],request[1])
+	if store.data.phase in ["open","closing"]:
+		var missed = store.data.missed
+		visitors.step(delta)
+		crowd.people(visitors.people(),delta)
+		if cache!=status():
+			if store.data.missed>missed:
+				var buyer = store.data.customers.values().filter(func(c): return c.state=="leaving" and c.decision in ["decline","unavailable"])
+				if buyer:
+					hud.toast(store.catalog[buyer.back().product].name+(" · Over budget" if buyer.back().decision=="decline" else " · Sold out"),true)
+			refresh()
+
+
+func cancel_walk():
+	shop.path.clear()
+	pending.clear()
+	refresh_hud()
+
+
+func cancel_drag():
+	hud.reset_stick()
+	looking.clear()
+	touch_origin.clear()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _input(e):
+	if demo or paused:
+		return
+	if e is InputEventScreenTouch and not touch:
+		touch = true
+		refresh_hud()
+	if e is InputEventKey and e.pressed and not e.echo:
+		match e.keycode:
+			KEY_ESCAPE:
+				if pending:
+					cancel_walk()
+				elif hud.page!="":
+					act("back","")
+				else:
+					act("page","Desk")
+				get_viewport().set_input_as_handled()
+			KEY_E:
+				if hud.page=="" and hud.primary and not hud.primary.disabled:
+					hud.primary.pressed.emit()
+			KEY_F:
+				if hud.page=="":
+					Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+	if hud.page!="":
+		return
+	if e is InputEventScreenDrag and e.index==hud.finger or e is InputEventMouseMotion and hud.finger==-2:
+		if is_instance_valid(hud.pad):
+			hud.set_stick(hud.pad.get_global_transform_with_canvas().affine_inverse()*e.position)
+	if e is InputEventScreenTouch and not e.pressed and e.index==hud.finger or e is InputEventMouseButton and not e.pressed and hud.finger==-2:
+		hud.reset_stick()
+	if e is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+		turn(e.relative)
+	if e is InputEventMouseMotion and looking.has(-1):
+		drag(-1,e.position,e.relative)
+	if e is InputEventScreenDrag and looking.has(e.index):
+		drag(e.index,e.position,e.relative)
+	if e is InputEventScreenTouch and not e.pressed:
+		release(e.index,e.position)
+	if e is InputEventMouseButton and not e.pressed:
+		release(-1,e.position)
+
+
+func turn(motion: Vector2):
+	if pending:
+		cancel_walk()
+	shop.look(motion/layer.scale.x)
+
+
+func drag(id: int, p: Vector2, motion: Vector2):
+	if p.distance_to(touch_origin[id])>6*layer.scale.x:
+		looking[id] = true
+	if looking[id]:
+		turn(motion)
+
+
+func release(id: int,p: Vector2):
+	if looking.has(id) and not looking[id]:
+		tap(p)
+	looking.erase(id)
+	touch_origin.erase(id)
+
+
+func _unhandled_input(e):
+	if demo or paused or hud.page!="":
+		return
+	if e is InputEventScreenTouch and e.pressed:
+		looking[e.index] = false
+		touch_origin[e.index] = e.position
+		get_viewport().set_input_as_handled()
+	if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:
+		looking[-1] = false
+		touch_origin[-1] = e.position
+
+
+func tap(p: Vector2):
+	if pending: return
+	var origin = shop.camera.position
+	var ray = shop.camera.project_ray_normal(p)
+	var nearest = INF
+	var target = ""
+	for key in shop.targets:
+		if key=="home": continue
+		var center = shop.targets[key][1]
+		var extent = Vector3(.84,.81,.34)
+		match key:
+			"box":
+				extent = Vector3(.81,.67,.47)
+				center.y = .63
+			"register","trade":
+				extent = Vector3(.52,.81,.98)
+				center = Interior.TILL+Vector3(0,.8,1.3 if key=="trade" else -.52)
+			"demo":
+				center = Interior.DEMO+Vector3.UP
+				extent = Vector3(.55,1,.48)
+			_:
+				center += Vector3(0,-.26,-.23)
+		var hit = AABB(center-extent,extent*2).intersects_ray(origin,ray)
+		if hit!=null and origin.distance_to(hit)<nearest:
+			nearest = origin.distance_to(hit)
+			target = key
+	var d = store.data
+	if target.begins_with("rack") and d.phase=="prep":
+		if d.carried!="" and store.free_slot()>=0:
+			act("stock","")
+			return
+		for id in shop.slots:
+			var pos = shop.slots[id]
+			if target=="rack"+str(d.items[id].slot/8) and AABB(pos-Vector3(.102,.112,.062),Vector3(.204,.224,.124)).intersects_ray(origin,ray)!=null:
+				act("pick",id)
+				return
+	if target=="box" and d.phase=="prep" and d.carried=="":
+		if hud.count_at("box"):
+			act("receive","")
+			return
+		var selection = ""
+		var distance = INF
+		for id in shop.tray:
+			var pos = shop.tray[id]
+			var hit = AABB(pos-Vector3(.104,.112,.062),Vector3(.208,.224,.124)).intersects_ray(origin,ray)
+			if hit!=null and origin.distance_to(hit)<distance:
+				distance = origin.distance_to(hit)
+				selection = id
+		act("pick",selection)
+	elif target=="trade" and d.seller.get("status") in ["ready","counter","accepted"]:
+		act("trade","")
+	elif target=="register" and d.queue and d.customers[d.queue[0]].settled:
+		act("sale" if scan_case else "scan",d.queue.front())
+	elif target=="demo":
+		act("demo","")
+	elif target:
+		act("visit",target)
+
+
+func act(cmd: String, arg: String):
+	var d = store.data
+	if demo: return
+	if cmd=="stop":
+		cancel_walk()
+		return
+	if cmd=="page":
+		if pending: cancel_walk()
+		cancel_drag()
+		hud.show_page(arg)
+		return
+	if cmd=="back":
+		if hud.page in ["Desk","Report","Close","Trade-in","Open"]:
+			hud.hide_page()
+		else:
+			hud.show_page("Desk")
+		return
+	if cmd=="save":
+		save_progress()
+		refresh_hud()
+		if not failed_save: hud.toast("Shop saved")
+		return
+	if pending: return
+	var destination = ""
+	match cmd:
+		"receive": destination = "box"
+		"pick":
+			if arg=="":
+				for id in d.items:
+					var item = d.items[id]
+					if item.location=="backroom" and item.available_day<=d.day:
+						arg = id
+						break
+			if arg=="":
+				hud.show_page("Stock")
+				return
+			var i = d.items[arg]
+			destination = "rack"+str(i.slot/8) if i.location=="shelf" else "box"
+		"stock":
+			if store.free_slot()>=0:
+				destination = "rack"+str(store.free_slot()/8)
+		"scan","sale": destination = "register"
+		"trade": destination = "trade"
+		"demo": destination = "demo"
+		"visit": destination = arg
+		"open":
+			if arg!="empty" and not hud.count_at("shelf"):
+				hud.show_page("Open")
+				return
+	if destination:
+		hud.hide_page()
+		shop.travel(destination)
+		if shop.path.is_empty():
+			hud.toast("Aisle blocked. Step away from the fixture.",true)
+			return
+		pending = [cmd,arg]
+		refresh_hud()
+	else:
+		dispatch(cmd,arg)
+
+
+func dispatch(cmd: String, arg: String):
+	var d = store.data
+	var ok = true
+	var msg = ""
+	var keep = false
+	match cmd:
+		"visit": pass
+		"receive":
+			ok = store.receive()
+			msg = "Unpacked. Pick a case to set its price."
+		"pick":
+			ok = store.pick(arg)
+			if ok:
+				hud.cleanup(hud.alert)
+			if ok and d.items[arg].price==0:
+				var item = d.items[arg]
+				store.price(store.resale(item.product,item.condition))
+		"stock":
+			ok = store.stock()
+			if ok:
+				tone(false)
+				msg = "On display  ·  %d of %d spaces filled"%[hud.count_at("shelf"),store.capacity()]
+		"put": ok = store.pick("")
+		"adjust","suggest":
+			var i = d.items[d.carried]
+			ok = store.price(i.price+int(arg)*100 if cmd=="adjust" else store.resale(i.product,i.condition))
+		"open":
+			ok = store.open()
+			if ok:
+				shop.travel("register")
+				msg = "Open for business"
+		"scan":
+			if not d.queue or arg!=d.queue[0] or scan_case: return
+			var c = d.customers[arg]
+			crowd.scanning_id = arg
+			scan_case = Art.make_case(c.product,"$%.2f"%(c.offer*.01))
+			add_child(scan_case)
+			scan_case.rotation = Vector3(-PI/2,-PI/2,0)
+			scan_case.position = Interior.TILL+Vector3(.44,1.29,0)
+			scan_case.create_tween().tween_property(scan_case,"position",Interior.TILL+Vector3(0,1.162 if c.product=="gx" else 1.112,0),.25)
+			receipt = "SUBTOTAL\n$%.2f"%(c.offer*.01)
+			tone(true)
+		"sale":
+			if not scan_case or arg!=crowd.scanning_id: return
+			ok = store.sale(arg)
+			if ok:
+				receipt = "PAID\n"+HUD.money(d.customers[arg].offer)
+				msg = "+"+HUD.money(d.customers[arg].offer)+"   /   "+str(d.sold)+" sold"
+				clear_scan()
+				tone(false)
+		"trade":
+			hud.show_page("Trade-in")
+			refresh_hud()
+			return
+		"offer":
+			ok = store.offer(int(arg))
+			keep = d.seller.status!="refused"
+			if not keep: msg = "Offer declined"
+		"purchase":
+			ok = store.purchase_used()
+			msg = "Purchased. Ready to sell tomorrow."
+		"refuse": ok = store.refuse()
+		"close": ok = store.close()
+		"finalize": ok = store.finalize()
+		"advance":
+			ok = store.advance()
+			receipt = ""
+			shop.travel("home")
+			for title in store.catalog.values():
+				if title.release==d.day: msg = "New release  /  "+title.name
+		"order":
+			ok = store.order(arg,1)
+			keep = true
+			msg = "Ordered "+store.catalog[arg].name+"  ·  "+HUD.money(d.cash)+" left"
+		"upgrade":
+			ok = store.upgrade(arg)
+			if ok:
+				shop.rebuild(d.upgrades)
+				shop.travel("home")
+				msg = store.upgrades[arg].name+" installed"
+		"demo":
+			cancel_drag()
+			demo = Demo.new()
+			hud.add_child(demo)
+			hud.main.hide()
+			demo.finished.connect(end_demo)
+			return
+		"reset":
+			var fresh = Store.new()
+			if not fresh.save_to(save_path):
+				hud.toast(fresh.error,true)
+				return
+			clear_scan()
+			receipt = ""
+			store = fresh
+			visitors = Visitors.new(store)
+			shop.rebuild([])
+			shop.travel("home")
+	if not ok:
+		hud.toast(store.error,true)
+		refresh_hud()
+		return
+	if not keep: hud.hide_page()
+	if cmd not in ["visit","scan"]:
+		save_progress()
+	if msg and not failed_save: hud.toast(msg)
+	refresh()
+	if cmd=="finalize":
+		hud.show_page("Report")
+
+
+func end_demo(score: int):
+	demo.queue_free()
+	demo = null
+	refresh_hud()
+	hud.toast("Curb Circuit 02  /  %d passed"%score)
+
+
+func clear_scan():
+	crowd.scanning_id = ""
+	if scan_case:
+		scan_case.queue_free()
+		scan_case = null
+
+
+# Short non-musical scanner chirp and case click.
+func tone(scanner: bool):
+	if DisplayServer.get_name()=="headless": return
+	var samples := PackedByteArray()
+	var rate = 22050
+	var n = 2400 if scanner else 1100
+	samples.resize(n*2)
+	for i in n:
+		var x = i/float(n)
+		var pulse = sin(TAU*(1210 if scanner else 330-210*x)*i/rate)
+		samples.encode_s16(i*2,int(pulse*5400*minf(1,x*40)*pow(1-x,2)))
+	var clip = AudioStreamWAV.new()
+	clip.mix_rate = rate
+	clip.format = AudioStreamWAV.FORMAT_16_BITS
+	clip.data = samples
+	beep.stream = clip
+	beep.play()

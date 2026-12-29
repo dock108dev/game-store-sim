@@ -8,4 +8,4 @@ case "$assortment_choice" in
  stocked|missing) ;;
  *) echo 'Enter stocked or missing.'; exit 1 ;;
 esac
-exec /Applications/Godot.app/Contents/MacOS/Godot --path "$assortment_root" -- --assortment-demo="$assortment_choice"
+exec /Applications/Godot.app/Contents/MacOS/Godot --path "$assortment_root" res://main.tscn -- --assortment-demo="$assortment_choice"

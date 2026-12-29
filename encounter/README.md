@@ -4,14 +4,14 @@ Run a game shop for seven days: arrange and expand displays, price new and used 
 
 ## Personal Mac delivery
 
-Run from source with the launcher below, or see [Mac build instructions](MAC-BUILD.md) to create an app bundle. Packaged builds are not included in a fresh clone.
+Run from source with the command below, or see [Mac build instructions](MAC-BUILD.md) to create an app bundle. Packaged builds are not included in a fresh clone.
 
 ## Play
 
-Double-click **Launch Encounter.command**, or run from the root of the checkout you intend to use:
+The default launcher opens the [first-person shop](../README.md). To play the illustrated first-week game described here, run this command from the repository root on a Mac with Godot 4.6.2 installed.
 
 ```sh
-zsh 'encounter/Launch Encounter.command'
+/Applications/Godot.app/Contents/MacOS/Godot --path encounter res://main.tscn
 ```
 
 Receive two prepaid copies of each original title (six total, $50 historical cost; no cash charge). Choose each product in the shift desk, enter its price and press **Label / reprice this product**. Select a rack by clicking it or using the rack menu, then open **Assortment** to choose a copy. Rowan walks to that rack to stock it; each rack has four slots. **Return 1** puts an unsold copy in the backroom with its identity, price and purchase cost intact. Open the shop, serve the numbered queue, close admission, finish admitted visitors, then finalize the report.
