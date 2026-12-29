@@ -128,9 +128,15 @@ func people() -> Array:
 		})
 	var row: Dictionary = state.data.seller
 	if not row.is_empty() and row.t > 0.0:
+		var offered := {"product":row.product,"kind":"used","condition":row.condition,"price":0,"variant":row.variant}
+		var second := {}
+		if row.variant and row.status in ["arriving","ready"]:
+			var early: bool = row.variant.printing != 1
+			second = {"product":row.product,"kind":"used","condition":"good" if early else "fair",
+				"price":0,"variant":state.Provenance.variant(1 if early else 2,early,false)}
 		result.append({
 			"id": "seller-%d" % state.data.day, "name": row.name, "appearance": 6 if row.name == "Sam" else 5, "product": row.product,
-			"unit":{"product":row.product,"kind":"used","condition":row.condition,"price":0},
+			"unit":offered, "extra":second,
 			"fixture": 0, "slot": -1, "line": -1.0, "carrying": row.status != "completed",
 			"route": "seller", "t": row.t,
 		})

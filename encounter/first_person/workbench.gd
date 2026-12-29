@@ -125,7 +125,7 @@ static func inspect(h):
 	var unit = d.items[d.carried]
 	var product = h.store.catalog[unit.product]
 	var wide = h.size.x>=630
-	var opened = wide if h.case_side=="" else h.case_side=="inside"
+	var opened = (wide if h.case_side=="" else h.case_side=="inside") and not unit.variant.get("seal",false)
 	var gap = h.fold_gap
 	var half = (h.size.x-gap)*.5
 	var w = minf(420,half-24 if wide else h.size.x-20)
@@ -137,7 +137,9 @@ static func inspect(h):
 	var header = h.row(col)
 	h.note(header,product.name,h.WHITE,17)
 	h.button(header,"Done","back")
-	var manual = unit.condition in ["new","good"]
+	var manual = unit.variant.get("manual",unit.condition in ["new","good"])
+	if unit.variant:
+		h.note(col,h.store.Provenance.describe(unit.variant),h.GOLD)
 	h.note(col,"#%s   /   %s   /   %s   /   %s"%[d.carried,product.platform,unit.condition.capitalize(),"Manual" if manual else "No manual"],h.SKY)
 	var price = h.row(col)
 	h.button(price,"−","adjust","-1")
@@ -145,7 +147,10 @@ static func inspect(h):
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.button(price,"+","adjust","1")
-	h.button(price,"Cover" if opened else "Open","case_side","cover" if opened else "inside",true)
+	if unit.variant.get("seal"):
+		h.note(price,"Sealed",h.SKY)
+	else:
+		h.button(price,"Cover" if opened else "Open","case_side","cover" if opened else "inside",true)
 	h.note(col,"Cost %s    /    Guide %s"%[h.money(unit.cost),h.money(h.store.resale(unit.product,unit.condition))],h.MINT)
 	var art = Control.new()
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -153,10 +158,10 @@ static func inspect(h):
 	art.size = Vector2(h.size.x,box.position.y-8)
 	var product_id = unit.product
 	var wear = unit.condition
-	art.draw.connect(func(): draw_case(art,product_id,wear,opened,wide,gap))
+	art.draw.connect(func(): draw_case(art,product_id,wear,opened,wide,gap,manual))
 
 
-static func draw_case(canvas, product: String, wear: String, opened: bool, wide: bool, gap: float):
+static func draw_case(canvas, product: String, wear: String, opened: bool, wide: bool, gap: float, manual = null):
 	var center = canvas.size*.5
 	var seam = maxf(gap,10) if wide else 6.0
 	var width = minf((canvas.size.x-seam-20)*.5 if opened or wide else canvas.size.x-44,canvas.size.y*.69)
@@ -168,7 +173,7 @@ static func draw_case(canvas, product: String, wear: String, opened: bool, wide:
 	var region = Art.region(product)
 	var source = Rect2(region.position*image.get_size(),region.size*image.get_size())
 	canvas.draw_rect(cover.grow(5),PLASTIC)
-	if not opened or wear in ["good","new"]:
+	if not opened or (wear in ["good","new"] if manual == null else manual):
 		var insert = cover.grow(-width*.08 if opened else 0.0)
 		canvas.draw_rect(insert.grow(2),PAPER)
 		canvas.draw_texture_rect_region(image,insert,source)

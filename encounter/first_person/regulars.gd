@@ -95,7 +95,11 @@ const JOBS = {
 static func conversation(store, c: Dictionary) -> Dictionary:
 	var profile_row: Dictionary = store.profile(c.name)
 	var reason := ""
-	if c.name == "Quinn":
+	if c.name == "June":
+		reason = "I saved up for the original track notes. Look for the first run with the booklet."
+	elif c.name == "Pip":
+		reason = "I just want something cheap for my GX. Orbit works too."
+	elif c.name == "Quinn":
 		reason = "I’ve got $90 for an Arc. A used GX in good shape works too. I only need one pad."
 	elif c.name == "Charlie":
 		reason = "We play Orbit together at a friend’s. We need a GX with two pads at home."

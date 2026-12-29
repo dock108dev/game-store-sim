@@ -183,10 +183,10 @@ static func footprint(product: String) -> int:
 static func unit(item: Dictionary) -> Node3D:
 	var price: int = item.get("price",0)
 	var tag := "$%.2f"%(price*.01) if price else ""
-	return make_case(item.product,tag,item.get("kind","new")=="used",item.get("condition","good"))
+	return make_case(item.product,tag,item.get("kind","new")=="used",item.get("condition","good"),item.get("variant",{}))
 
 
-static func make_case(product: String, tag := "", used := false, condition := "good") -> Node3D:
+static func make_case(product: String, tag := "", used := false, condition := "good", variant := {}) -> Node3D:
 	var node = Node3D.new()
 	var art = new(node)
 	var info: Dictionary = products[product]
@@ -266,6 +266,19 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 		var stripe := .001 if ((i+product.length())%3) else .002
 		art.box(Vector3(label_x-.025+i*.003,-.07,.002),Vector3(stripe,.026,.001),INK)
 	art.at(Vector3(0,0,depth+.001))
+	if variant:
+		var stamp := "1st PRESS" if variant.printing == 1 else "REISSUE"
+		if variant.serial: stamp = "%02d / %02d" % [variant.serial,variant.run]
+		if variant.inaugural: stamp = "CUP  1 / 1"
+		var band := Vector3(.029,.068,.001)
+		art.box(band,Vector3(.075,.027,.001),WHITE)
+		art.sign_text(band+Vector3.BACK*.001,stamp,.009,INK)
+		if variant.manual:
+			art.box(Vector3(-half+.003,0,0),Vector3(.004,.17,.003),WHITE)
+		else:
+			art.sign_text(Vector3(0,-.051,.002),"NO BOOKLET",.011)
+		if variant.seal:
+			art.box(Vector3(0,.038,.002),Vector3(.143,.005,.001),METAL)
 	if tag:
 		# Keep the sticker inboard of the shopper's fingers, clear of
 		# the accessory title above it and the wear along the left edge.

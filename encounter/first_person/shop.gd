@@ -573,7 +573,13 @@ func act(cmd: String, arg: String):
 	if cmd=="plan" and hud.page=="Floor plan":
 		hud.edit_plan(arg)
 		return
+	if cmd == "research" and arg in store.catalog:
+		hud.research_id = arg
+		hud.show_page("Market notes")
+		hud.scroll.scroll_vertical = 0
+		return
 	if cmd=="page":
+		hud.research_id = ""
 		if arg=="Floor plan":
 			if d.phase!="prep": return
 			hud.arrangement = d.plan.duplicate(true)
@@ -722,6 +728,9 @@ func dispatch(cmd: String, arg: String):
 			hud.show_page("Trade-in")
 			refresh_hud()
 			return
+		"compare":
+			ok = store.compare_trade(arg == "first")
+			keep = true
 		"offer":
 			ok = store.offer(int(arg))
 			keep = d.seller.status!="refused"
