@@ -80,6 +80,7 @@ func run():
 	check(s.store.needs_load(path) and s.store.has_backup,"Present backup on missing primary")
 	s.save_progress()
 	s.act("reset","")
+	await frames(5)
 	check(not a.has_save(path),"No unintended creation")
 	await view("recovery-load")
 	await click("page_Recover")

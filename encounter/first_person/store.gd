@@ -1356,7 +1356,17 @@ func _lock(path: String) -> bool:
 	if DirAccess.dir_exists_absolute(guard):
 		var owners := DirAccess.get_files_at(guard)
 		if owners.size() == 1 and owners[0].is_valid_int():
-			if OS.get_name() != "iOS" and OS.is_process_running(int(owners[0])):
+			# Unix Godot tracks child processes via waitpid. It cannot
+			# establish that a sibling editor or export is dead.
+			var owner := int(owners[0])
+			if owner <= 0 or owners[0] == pid:
+				return false
+			if OS.get_name() in ["macOS", "Linux"]:
+				var out := []
+				var status := OS.execute("/bin/ps", ["-p", str(owner), "-o", "pid="], out)
+				if status != 1 or not "".join(out).strip_edges().is_empty():
+					return false
+			elif OS.get_name() != "iOS" and OS.is_process_running(owner):
 				return false
 			if DirAccess.remove_absolute(guard.path_join(owners[0])) != OK:
 				return false
