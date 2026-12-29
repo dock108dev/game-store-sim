@@ -27,14 +27,14 @@ func resume() -> void:
 	shop = restored
 
 
-func prepare(rep: int, consoles: int) -> void:
+func prepare(rep: int, consoles: int, funding := 110000) -> void:
 	path = "user://league-%d.json" % Time.get_ticks_usec()
 	shop = Store.new()
 	var d: Dictionary = shop.data
 	d.day = 5
 	d.seed = 7
 	d.rep = rep
-	d.cash = 110000
+	d.cash = funding
 	d.opening_cash = d.cash
 	check(shop.order("gx", consoles) and shop.order("curb", 1), "Order consoles and a spare game")
 	check(shop.receive() and shop.open() and shop.close() and shop.finalize(), "Close before delivery")
