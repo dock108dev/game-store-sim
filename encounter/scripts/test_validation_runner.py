@@ -59,7 +59,7 @@ class ValidationRunnerTests(unittest.TestCase):
                                  'first-person-growth', 'first-person-preview', 'price-request',
                                  'presentation-headless', 'restart-flow',
                                  'first-person-visitors', 'first-person-shop',
-                                 'first-person-bay', 'first-person-commerce'])
+                                 'first-person-bay', 'first-person-commerce', 'first-person-recovery'])
         self.assertTrue(all('--headless' in call.args[3] for call in run.call_args_list))
 
     def test_warning_alone_is_not_an_error(self):
