@@ -1,0 +1,55 @@
+name: Shop iOS build
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ios.yml'
+      - 'encounter/scripts/export_ios.py'
+      - 'encounter/export_presets.cfg'
+      - 'encounter/project.godot'
+permissions:
+  contents: read
+concurrency:
+  group: shop-ios-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  unsigned:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: encounter
+      - name: Install verified Godot Standard and iOS template
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          url=https://github.com/godotengine/godot-builds/releases/download/4.6.2-stable
+          curl -fLsS --retry 2 --max-time 300 -o godot.zip "$url/Godot_v4.6.2-stable_macos.universal.zip"
+          echo '666b2a64e4b5c59db0e4974605b888eb72eb7d4e60e870d2be6cc19727b50807  godot.zip' | shasum -a 256 -c -
+          ditto -x -k godot.zip godot
+          curl -fLsS --retry 2 --max-time 300 -o templates.tpz "$url/Godot_v4.6.2-stable_export_templates.tpz"
+          echo 'ce6a91e8d86df3183452c5e40d75fa0faf94268257b1d3dc1e4538caa277ca7c0fd3d113f8104a5515c3af84d49c5cefc77d7d1e7847ba422413d5466feb49fd  templates.tpz' | shasum -a 512 -c -
+          dest="$HOME/Library/Application Support/Godot/export_templates/4.6.2.stable"
+          mkdir -p "$dest"
+          unzip -j templates.tpz templates/ios.zip templates/version.txt -d "$dest"
+      - name: Prepare the shop and build for generic iOS without signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Review revision $GITHUB_SHA"
+          xcodebuild -version
+          python3 encounter/scripts/export_ios.py "$RUNNER_TEMP/shop" \
+            --bundle org.example.replayjunction --engine "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
+          cd "$RUNNER_TEMP/shop"
+          xcodebuild -list -project ReplayJunction.xcodeproj
+          xcrun lipo -archs ReplayJunction.xcframework/ios-arm64/libgodot.a
+          xcrun lipo -archs MoltenVK.xcframework/ios-arm64/libMoltenVK.a
+          xcodebuild -project ReplayJunction.xcodeproj -scheme ReplayJunction \
+            -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphoneos/ReplayJunction.app"
+          xcrun lipo -verify_arch arm64 "$app/ReplayJunction"
+          test -s "$app/ReplayJunction.pck"
