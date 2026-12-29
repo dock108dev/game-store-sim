@@ -6,6 +6,8 @@ The Shop presets use the `shop_floor` feature. The shop reuses the original cata
 
 ## Personal iPhone or iPad install
 
+**Existing development install** · Follow the [in-place upgrade check](#in-place-upgrade-check) before building or running anything on the phone. Preserve the app, team and bundle ID. The following fresh-install instructions are for a separate isolated business.
+
 On a Mac, check [Xcode’s supported macOS and iOS versions](https://developer.apple.com/support/xcode/) and [Personal Team limits](https://developer.apple.com/support/compare-memberships/). Install Xcode, open it once, install the iOS platform if prompted and add your regular Apple Account in **Xcode → Settings → Accounts**. This development workflow needs no paid enrollment.
 
 From the repository root, with Godot Standard at `/Applications/Godot.app`, choose a unique reverse-domain ID and keep it for future installs. Use a new output folder each time.
@@ -22,10 +24,15 @@ The native app requires iOS 15.0 or later. The 27.2 device SDK requires at least
 The script uses **Shop iOS** with **Export Project Only** and Debug. It points the shared scheme at the generated app target, clears the placeholder team and sets your bundle ID in the local project. It checks the privacy resources and icons and launches the game pack in desktop Godot with a disposable save. Look for **Verified shop, starter save and app icons** followed by a PCK checksum. Keep the adjacent PCK, frameworks and resources together. Godot requires a placeholder to export. Leave the checked-in preset alone and keep signing information local. Do not use the generated `export_options.plist` to distribute an app.
 
 1. Connect and unlock your iPhone. Trust the Mac and finish pairing in Xcode’s **Devices and Simulators**. If prompted, enable **Settings → Privacy & Security → Developer Mode**, restart and confirm.
-2. In the **ReplayJunction** app target under **Signing & Capabilities**, leave automatic signing enabled and choose your **Personal Team**. Resolve a bundle conflict by choosing a unique ID. Confirm **Edit Scheme → Run → Debug**, Apple Development signing and your phone as the destination. Press **⌘R**. If iOS asks you to trust your developer account, use **Settings → General → VPN & Device Management**.
+2. In the **ReplayJunction** app target under **Signing & Capabilities**, leave automatic signing enabled and choose the authorized development team. For a new personal installation you can use a **Personal Team** with a unique ID. Confirm **Edit Scheme → Run → Debug**, Apple Development signing and your phone as the destination. Press **⌘R**. If iOS asks you to trust your developer account, use **Settings → General → VPN & Device Management**.
 3. After the first launch, stop the debugger, disconnect the cable and launch from the Home Screen. Renew an expired profile by running again with the same team and bundle ID. Avoid deleting the app, which can erase local progress. Personal Team profiles are short-lived. Check Apple’s current limits before relying on a renewal date.
 
-**Check a disposable save.** Start at $75. Walk to delivery, unpack, pick up Curb, label it $20 and put it on display. Open, scan at the till, background and reopen before payment. Expect $75 and an unpaid sale or a safe rescan. Charge once, cold launch and confirm $95, one fewer copy and no second charge. Close and reopen day two. Repeat the installation with a newer source revision and the same identity over that save. Verify inventory, cash and day after launch. Record both revisions, device class, iOS, Xcode version and observed steps in [#21](https://github.com/dock108dev/game-store-sim/issues/21). Omit account, team, device and bundle identifiers. Keep longer-term renewal separate.
+### In-place upgrade check
+
+1. On the paired phone, launch the existing app from the Home Screen without a debugger. Before any change, inspect the day, cash, remaining unit IDs, receipts and outstanding actions. Keep a private backup of the [checkpoint group](SAVES.md#upgrade-and-recovery) on the authorized Mac. If the shop has progressed, preserve it and compare its actual state across the update. Never reset it to match the example.
+2. For the isolated $75 opening business, unpack both cartons, put Curb on display at $20, open and scan. Background and resume before payment. Expect $75 and an unpaid basket or a safe rescan. Charge once, cold launch and verify **day one, $95, five units, one $20 receipt**. Record the surviving IDs and receipt before advancing. Keep this paid checkpoint separately.
+3. Install the prepared development update over the same app with the same team and bundle ID. Verify the intended source revision, signature and profile locally first. Stop if anything would require deleting the app or changing its identity. Relaunch from the Home Screen and compare cash, day, exact unit IDs and receipt with the paid checkpoint. Only then finish the shift, start day two and make a useful order or stock a case. For a progressed business verify a suitable next action.
+4. Record both revisions, device class, iOS, Xcode version and observed results in [#21](https://github.com/dock108dev/game-store-sim/issues/21) and [#23](https://github.com/dock108dev/game-store-sim/issues/23). Keep account, team, device and bundle identifiers private. Record profile renewal separately.
 
 ### Diagnose a build before signing
 
@@ -45,7 +52,7 @@ xcodebuild -project ReplayJunction.xcodeproj -scheme ReplayJunction \
 Expect the **ReplayJunction** scheme, **arm64** twice and **BUILD SUCCEEDED**. Record that result, the source revision, template and Xcode versions in [#58](https://github.com/dock108dev/game-store-sim/issues/58). An unsigned build cannot run on the phone. If export fails or the scheme is missing, close Xcode, check the engine and template versions and export to another new folder. Reuse the bundle ID and select your team again. Avoid overlaying an existing project or copying target IDs from another export.
 
 - **Wrong command line tools**. In Xcode’s **Settings → Locations** select the installed full Xcode and confirm `xcrun --sdk iphoneos --show-sdk-version` returns a version. If the phone appears as unavailable, check that Xcode supports its OS.
-- **No profile or team**. Confirm the Apple Account, Personal Team, automatic signing, connected device and unique bundle ID. If your account has reached a free provisioning limit, check the [membership comparison](https://developer.apple.com/support/compare-memberships/) before retrying. Changing the ID creates a separate app and save container.
+- **No profile or team**. Confirm the Apple Account, original development team, automatic signing, connected device and matching bundle ID. If your account has reached a free provisioning limit, check the [membership comparison](https://developer.apple.com/support/compare-memberships/) before retrying. Changing the ID creates a separate app and save container.
 - **Unexpected privacy, icon or pack check**. Keep the error message and revision for [#47](https://github.com/dock108dev/game-store-sim/issues/47). Use the official Standard engine and matching templates. A changed permission, library or save path needs review before continuing.
 
 Release engineering has a [separate unsigned rehearsal and archive checklist](APPLE.md). Keep using Debug for personal installation.
@@ -80,11 +87,18 @@ The simulator target packages the Shop Web export inside a local WKWebView. It l
 
 Keep the app installed. The simulator withholds taps until the Web export has started, WebGL has a context and the view shows a nonuniform frame. A startup timeout (30 seconds), later display stall, context loss or WebKit process failure opens the native retry screen. Tap the main message to reopen the same local save. If audio startup repeatedly times out, **Reopen without sound** bypasses Web Audio for this session only. The next ordinary launch tries sound again. Recovery depends on the last successful save. A timeout alone cannot identify an audio fault.
 
-Compare the same simulator binary using the regular launch above and this diagnostic control. Capture the first visible frame, rotate and interrupt the game before and after payment. Confirm an unpaid $75 scan can resume or be rescanned, then reopen at $95 with one receipt for a $20 sale. Record normal and silent results separately. For a Duo screenshot select the active display listed by `xcrun simctl io "$device" enumerate`.
+For [#57](https://github.com/dock108dev/game-store-sim/issues/57) use the same simulator binary on a conventional iPhone and Duo. On each, compare known healthy and unavailable host audio. Keep silent diagnostics separate. Use dedicated simulator businesses and preserve each installation.
 
 ```sh
+# Run an ordinary cold start, then exercise the shop before the next trial.
+xcrun simctl launch --terminate-running-process "$device" "$bundle"
+# Diagnostic control only
 xcrun simctl launch --terminate-running-process "$device" "$bundle" --silent-diagnostic
 ```
+
+- Target five consecutive sustained cold starts per model and condition. Record every attempt, first usable frame, active display size, continuing visibility, actual sound, GPU or audio failure and recovery. Capture the active Duo display listed by `xcrun simctl io "$device" enumerate`. A launch screenshot alone cannot establish sustained play.
+- Rotate, stock, scan and interrupt before payment. Background immediately after a successful display probe for longer than eight seconds. On return the simulator must wait for a fresh visible frame before accepting taps. Check the unpaid basket, charge once, reopen and verify the receipt and remaining units. With $20 Curb and a $75 start the paid balance is $95. Try another action after recovery.
+- On healthy outputs, compare speakers and headphones while walking, trading, scanning and during a cup. Switch outputs, mute, interrupt and resume. Check for doubled loops, clipping, unmistakable scan and payment cues, saved mute and visible feedback while silent. Record listening and device results separately under [#71](https://github.com/dock108dev/game-store-sim/issues/71).
 
 ### Native arm64 simulator diagnosis
 
