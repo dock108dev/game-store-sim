@@ -585,7 +585,8 @@ func item_card(product: String, detail: String) -> VBoxContainer:
 		art.custom_minimum_size = Vector2(52,78)
 		desc.add_child(art)
 	var info = row(desc,true,2)
-	note(info,store.catalog[product].name,WHITE,16)
+	var model = store.catalog[product].model
+	note(info,store.catalog[product].name+("  •  "+model if model else ""),WHITE,16)
 	note(info,detail)
 	return box
 
@@ -748,7 +749,10 @@ func race_nights():
 		else:
 			note(list,"Booked for tonight. Close admission and serve the last shopper to start. Gear returns after counting the till.")
 		return
-	if d.cups:
+	var invitation = store.Campaign.invitation(d.day)
+	if invitation:
+		note(list,"Jo  /  “The club’s asking for %s. Want to host?”"%store.EVENTS[invitation].name,WHITE,16)
+	elif d.cups:
 		note(list,"Jo  /  “Everyone’s asking when they can defend the cup. Want me to bring the bracket?”",WHITE,16)
 	elif d.events_hosted:
 		note(list,"Jo  /  “Word got around at school. Can we run two machines side by side?”",WHITE,16)
@@ -762,6 +766,7 @@ func race_nights():
 	for meet in store.event_options():
 		var box = row(card(list,11,Color("203455")),true)
 		text(box,meet.name,17,WHITE,true)
+		if meet.id == invitation: note(box,"Club pick • optional",MINT)
 		note(box,"%d of %d racers • %d days without sales"%[meet.attendance,store.EVENTS[meet.id].attendance,d.empty_days])
 		note(box,"Serve shoppers to rebuild turnout. Booking confirms tonight’s field.")
 		note(box,"Entry fees %s   •   Net %s"%[money(meet.income),money(meet.income-meet.cost)],MINT)
@@ -932,14 +937,19 @@ func pages(which: String):
 			}
 			if seller.unsafe:
 				note(list,"Stick drift and failed buttons. Return the pad." if item.type=="Accessory" else "Deep ring scratch. Boot failed twice. Pass on this disc.",RED,17)
-				button(list,"Return unreadable copy","refuse","",true)
+				button(list,"Return faulty pad" if item.type=="Accessory" else "Return unreadable copy","refuse","",true)
 				return
 			if item.type != "Game":
 				note(list,item.platform+" test mat • Both sticks centered. Buttons respond.",MINT)
 				if item.type == "Console":
-					note(list,"Power, disc read and video pass. Settings and saves wiped.",WHITE)
+					note(list,"Model matches box. Power, disc and video pass. Settings and saves wiped.",WHITE)
 					if seller.parts:
 						note(list,"Missing Arc AV lead. Bench lead tested. Replacement "+money(seller.parts)+" charged once at purchase.",GOLD)
+					else:
+						note(list,"Power and AV leads included. Manual present.",MINT)
+			elif item.platform=="Zip":
+				var shell = {"good":"Clean contacts. Manual present.", "fair":"Scuffed shell. No manual.", "worn":"Worn label. No manual."}
+				note(list,"Cartridge boots. Saves wiped. "+shell[seller.condition],WHITE)
 			elif seller.parts:
 				note(list,"Boot passed. "+condition[seller.condition]+" Replacement case costs "+money(seller.parts)+".",WHITE)
 				if seller.asking + seller.parts > seller.resale:
