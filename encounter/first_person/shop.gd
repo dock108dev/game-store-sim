@@ -187,7 +187,7 @@ func _process(delta):
 	if move and pending:
 		cancel_walk()
 	shop.walk(move,delta)
-	if not pending and store.data.phase == "prep" and shop.path.is_empty():
+	if not pending and (store.data.phase == "prep" or store.data.carried) and shop.path.is_empty():
 		var aim := target_slot(get_viewport().get_visible_rect().get_center())
 		if aim >= 0 and store.data.carried and not store.fits(aim, aimed_width):
 			aim = -1
@@ -206,6 +206,7 @@ func _process(delta):
 		visitors.step(delta)
 		crowd.people(visitors.people(),delta)
 		if cache!=status():
+			save_progress()
 			if cache.size() == status().size() and cache.count("waiting") > status().count("waiting"):
 				tone(false, 740)
 			if store.data.missed>missed:
@@ -357,7 +358,7 @@ func use_slot(slot: int):
 
 func tap(p: Vector2):
 	if pending: return
-	if store.data.phase == "prep":
+	if store.data.phase == "prep" or store.data.carried:
 		var exact := target_slot(p)
 		if exact >= 0:
 			use_slot(exact)
@@ -397,7 +398,7 @@ func tap(p: Vector2):
 	if target.begins_with("rack"):
 		hud.toast("Aim at an individual shelf space.")
 		return
-	if target=="box" and d.phase=="prep" and d.carried=="":
+	if target=="box" and d.phase in ["prep","open"] and d.carried=="":
 		if hud.count_at("box"):
 			act("receive","")
 			return
@@ -409,7 +410,12 @@ func tap(p: Vector2):
 			if hit!=null and origin.distance_to(hit)<distance:
 				distance = origin.distance_to(hit)
 				selection = id
-		act("pick",selection)
+		if selection:
+			dispatch("pick",selection)
+		else:
+			act("page","Stock")
+	elif d.carried:
+		hud.toast("Place the item or return it first.")
 	elif target=="trade" and d.seller.get("status") in ["ready","counter","accepted"]:
 		act("trade","")
 	elif target=="register" and d.queue and d.customers[d.queue[0]].settled:
@@ -558,7 +564,7 @@ func dispatch(cmd: String, arg: String):
 			receipt = ""
 			shop.travel("home")
 			for title in store.catalog.values():
-				if title.release==d.day: msg = "New release  /  "+title.name
+				if title.active and title.release==d.day: msg = "New release  /  "+title.name
 		"setting":
 			var opts = d.settings
 			var choices := {"badge":["Jamie","Rae","Lee","Max"], "sign":["Replay Junction","Pixel Plaza","Game Stopover"], "sleeve":["Teal","Rust","Navy"]}
@@ -619,6 +625,7 @@ func dispatch(cmd: String, arg: String):
 				return
 			cancel_drag()
 			demo = Demo.new()
+			demo.best_ms = d.best
 			hud.add_child(demo)
 			hud.main.hide()
 			demo.finished.connect(end_demo)
@@ -649,7 +656,7 @@ func dispatch(cmd: String, arg: String):
 
 
 func end_demo(score: int):
-	store.data.best = maxi(store.data.best, score)
+	store.data.best = demo.best_ms
 	save_progress()
 	demo.queue_free()
 	demo = null

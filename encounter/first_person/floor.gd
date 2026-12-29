@@ -9,6 +9,7 @@ var room: Node3D
 var stock: Node3D
 var held: Node3D
 var lift = 0.0
+var carry_height := 0.0
 var hand_tween: Tween
 var terminal: Label3D
 var badge: Label3D
@@ -172,7 +173,7 @@ func walk(move: Vector2, delta: float):
 	camera.v_offset = lerpf(camera.v_offset,.016*sin(movement_time) if walking else 0.0,minf(delta*12,1))
 	if held:
 		held.rotation.z = -.11 + camera.v_offset*.65
-		held.position.y = carry_height() + camera.v_offset*.4 - lift
+		held.position.y = carry_height + camera.v_offset*.4 - lift
 
 
 func look(relative: Vector2):
@@ -247,18 +248,24 @@ func add_hand(console: bool):
 	preload("res://first_person/hand.gd").attach(held, console, sleeve)
 
 
-func carry_height() -> float:
-	return -.062 if get_viewport().get_visible_rect().size.aspect()>1.2 else -.174
-
-
 func frame_hand():
 	if held:
-		var aspect = get_viewport().get_visible_rect().size.aspect()
-		var console = held.has_meta("console")
+		var aspect := get_viewport().get_visible_rect().size.aspect()
+		var console := held.has_meta("console")
 		var distance := .45 if console else .39
-		var offset := (.182 if console else .194) if aspect>1.2 else 0.0
-		held.position = Vector3(offset,carry_height(),-distance*maxf(1,.72/aspect))
-		held.rotation = Vector3(-.15,-.33 if aspect>1.2 else -.1,-.11)
+		var offset := 0.0
+		if aspect < .8:
+			# Carry just below the second row, above the compact action strip.
+			distance *= maxf(1.45,.72/aspect)
+			carry_height = -.36*distance
+		else:
+			# Keep the label clear of the central action strip, including square windows.
+			var projection := 2.0 * tan(deg_to_rad(camera.fov*.5)) * aspect
+			distance = maxf(distance,(1.0 if console else .72)/projection)
+			offset = projection*distance*(.234 if console else .29)
+			carry_height = -.016 if aspect>1.75 else -.045
+		held.position = Vector3(offset,carry_height,-distance)
+		held.rotation = Vector3(-.15,-.33 if aspect>=.8 else -.1,-.11)
 		held.rotation.y += PI if flipped else 0.0
 
 

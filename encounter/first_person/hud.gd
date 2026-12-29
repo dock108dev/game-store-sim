@@ -190,7 +190,7 @@ func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 	if travel:
 		text(col,"Walking…",17,WHITE,true)
 		primary = button(col,"Stop","stop")
-	elif d.phase=="prep":
+	elif d.phase=="prep" or d.carried:
 		prep(col)
 	elif d.phase in ["open","closing"]:
 		trading(col,scanning)
@@ -528,7 +528,7 @@ func demo_buttons():
 	if "demo" not in d.upgrades:
 		return
 	if d.demo:
-		note(list,"GX and Curb reserved until close. Best score %d."%d.best)
+		note(list,"GX and Curb reserved until close." + (" Best %.2f s."%(d.best*.001) if d.best else ""))
 		button(list,"Play Curb Circuit 02","demo","",true)
 	elif d.phase=="prep":
 		note(list,"Use a spare GX and Curb until close. Keep another Curb on sale for racers.")
@@ -581,7 +581,7 @@ func pages(which: String):
 
 		"Stock":
 			note(list,store.forecast(),GOLD)
-			note(list,"Pick up a copy before opening. Trades need one night of testing.")
+			note(list,"Fetch backroom stock any time before closing. Trades need one night of testing.")
 			if d.phase=="prep" and d.carried=="":
 				button(list,"Order from supplier","page","Supplier",true)
 			for product in store.catalog:
@@ -595,7 +595,7 @@ func pages(which: String):
 					if d.hold.get("unit","")==id: location = "Held"
 					var tag = money(i.price) if i.price else "Unpriced"
 					var b = button(box,"%s  ·  %s  ·  %s"%[location,i.condition.capitalize(),tag],"pick",id)
-					b.disabled = d.phase!="prep" or i.location not in ["shelf","backroom"] or d.carried!="" or i.available_day>d.day
+					b.disabled = d.phase not in ["prep","open"] or (d.phase=="open" and i.location!="backroom") or i.location not in ["shelf","backroom"] or d.carried!="" or i.available_day>d.day
 		"Upgrades":
 			note(list,"Reputation %d / 100    ·    %s cash"%[d.rep,money(d.cash)],MINT)
 			for id in store.upgrades:

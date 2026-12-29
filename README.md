@@ -4,17 +4,19 @@ It’s January 2003. You have $75, two starter packs and an empty display in a m
 
 ## First shift
 
-1. **Unpack delivery** at the table. Pick up a case and use **+** or **−** to adjust its label. **Place on shelf** fills the first free slot. Every displayed game is part of your stock.
-2. Put out one of each starter title at the guide price for a straightforward first day. **Stock** shows what shoppers want. Open up and wait for your first customer to reach the counter.
-3. Scan the case, then charge the customer. The trade counter takes a separate seller. Purchases there can go on display tomorrow.
-4. Close and check the report. Use **Desk** to buy from the supplier or spend cash and reputation on upgrades. Unlock a playable racing demo, grow from 8 to 32 slots and remodel the store. The calendar continues after the last scheduled release on day 14.
+1. **Unpack delivery** at the table. Pick up Curb, leave its sticker at $20, then walk to a rack and tap the space you want. **Place** offers a guided walk to an available space. Use **Flip** to inspect the back.
+2. Put out Tidebound and Orbit at their guide prices. Open up and let Alex reach the till. Scanning previews the total. Charging once should take the till from $75 to $95.
+3. During service use **Desk → Stock** to fetch backroom copies. Visit the trade counter to inspect Sam’s racer. Offer $8 for a good copy and confirm. **Requests** lets you promise Blair a tested $16 copy for tomorrow. The shop pauses while you read.
+4. Serve all three shoppers and count the till. With Sam paid you should have $127. On Thursday use **Supplier** before opening. The $90 cart includes Fury, a second pad and Friday’s GX. The $69 cart buys Fury and a used rack. You can also buy just Fury. A GX needs two neighboring spaces in one row.
+5. Display tested copies on the second rack to advertise used games. Save a GX and a spare pad for Casey if you chose hardware. Visit Requests after each pickup to plan the next one. Earn 16 reputation to buy the $95 booth. It ties up an actual GX and Curb until close.
+6. Watch the rent countdown. Tuesday’s report deducts $150 once. If you fall short, confirm **Replay this week** to restore the protected start of the week. Keep playing on day eight. The later January releases and services are still in development.
 
 | Input | Move | Look | Interact |
 | --- | --- | --- | --- |
 | Touch | Left thumbstick | Drag the scene | Tap an object or action. Open **Desk** for the full menu. |
 | Desktop | WASD or arrows | Drag, or press F to toggle mouse capture | Click an object, press E for the highlighted action or Esc for the desk. |
 
-Walking manually cancels an automatic walk. Opening the desk pauses the shop. The game saves locally after actions and resumes on launch. Native development runs use `user://shop-floor.json`. Exports and the older first-week game use separate saves. Web saves belong to the browser profile and site.
+Walking manually cancels an automatic walk. Opening the desk pauses the shop. The game saves locally after actions and resumes on launch. See [inventory and save recovery](encounter/first_person/SAVES.md) before moving a prior shop. Native development runs use `user://shop-floor.json`. Exports and the older first-week game use separate saves. Web saves belong to the browser profile and site.
 
 ## Play from source
 

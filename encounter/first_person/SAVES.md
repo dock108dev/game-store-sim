@@ -1,0 +1,17 @@
+# Replay Junction shop checkpoints
+
+The shop owns one dictionary per live unit, keyed by a never-reused decimal ID. Catalog entries describe products, including the footprint and the parts already in the box. Store commands update the ledger in integer cents. A failed command returns false and exposes an error to the desk.
+
+- A prepaid order already counts against storage in `transit`. Tomorrow it enters a delivery `box`. After receiving, `backroom` stock becomes eligible on its availability date. An accepted trade spends cash once and becomes eligible tomorrow.
+- The hand is a reference to one backroom ID. A hold is an exclusive claim on one ID, even before it reaches the shelf. A GX spans two adjacent slots. A queued customer's `basket` claims those exact items at location `customer`, keeping the original slots free for a cancellation. An allocated `demo` removes both units from sale until closing.
+- Only the settled front shopper can check out. A scan increments that shopper's unpaid count. Payment validates the complete basket and consumes its IDs, then records prices, costs and sources on today's receipt. The report preserves today's receipts until advancing. Prior v1 sales retain aggregate amounts because their individual IDs were never recorded. Returns and store credit have no command in this beta.
+- The day reconciles opening cash plus receipts minus purchases and investments, then subtracts paid rent. Unpaid rent leaves the till untouched. Receipts and visitors reset each morning. Up to 128 units, 24 shoppers and three queued buyers are accepted. Completed trades reference the purchased ID, independent of later sellers.
+
+## Upgrade and recovery
+
+Native saves use `user://shop-floor.json`. Personal shop exports use the Godot directory `replay-junction-floor-v1`. Browser saves use `replay-junction.shop-floor.v1` in the same origin and profile. The illustrated game's checkpoint is separate.
+
+1. Before testing an upgrade, copy the original and its siblings somewhere safe with the app closed. Loading v1 converts in memory. Queued GX sets get priority if a wider box displaces a shelf copy. Displaced stock keeps its ID and price in back. The next save validates the conversion and retains the old bytes with a `.v1` suffix before replacing the primary.
+2. Native writes stage and read back a temporary file before rename. Browser writes use synchronous local storage. A `.bak` preserves the previous valid state and `.week` protects the first saved prep of the current week. A write error leaves the session live. Free space and use **Desk → Retry save** before quitting. Avoid replaying the purchase or charge.
+3. When the primary cannot load, **Desk → Recover previous save** can restore a validated backup after preserving the damaged value as `.damaged`. Newer versions and oversized saves stay protected. If recovery is unavailable, keep the originals and use a matching game version. A recovered checkpoint may precede the last transaction. Check the till and receipt before continuing.
+4. To roll back to the original game, close the game, preserve the current files separately and restore the untouched `.v1` copy as the primary. For browser rollback, first export both values from the same origin’s local storage. Restore the saved v1 value under the original key with no game tab running. Progress made after conversion will remain only in the newer copy.

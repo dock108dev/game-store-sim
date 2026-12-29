@@ -12,6 +12,8 @@ enum Race { READY, RUNNING, CRASH, WIN }
 
 var race := Race.READY
 var score := 0
+var elapsed := 0.0
+var best_ms := 0
 var distance := 0.0
 var lane := 0.0
 var target := 0
@@ -93,6 +95,7 @@ func _run():
 	if race != Race.READY:
 		_set_grid()
 	distance = 0
+	elapsed = 0
 	score = 0
 	target = 0
 	lane = 0
@@ -139,6 +142,7 @@ func _process(delta: float):
 	while dt > 0 and race == Race.RUNNING:
 		var step := minf(dt, 1.0/60.0)
 		dt -= step
+		elapsed += step
 		distance += step * (12 + score * .9)
 		lane = move_toward(lane, target, step * 4.5)
 		if absf(_depth(score)) < 1.2 and absf(lane - traffic[score]) < .64:
@@ -147,6 +151,9 @@ func _process(delta: float):
 			score += 1
 			if score == GOAL:
 				race = Race.WIN
+				var ms := roundi(elapsed * 1000)
+				if not best_ms or ms < best_ms:
+					best_ms = ms
 	if race != Race.RUNNING:
 		start.text = "Race again"
 		start.show()
@@ -279,9 +286,9 @@ func _car(point: Vector2, p: float, paint: Color, player: bool):
 func _hud():
 	draw_rect(Rect2(0,0,size.x,64), Color("141531ed"))
 	draw_string(font, Vector2(14,25), "CURB CIRCUIT 02", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, GOLD)
-	var progress := "%d / %d passed" % [score, GOAL]
+	var progress := "%d / %d  •  %.2f s" % [score, GOAL, elapsed]
 	if race == Race.READY:
-		progress = "Pass %d cars" % GOAL
+		progress = "Best  %.2f s"%(best_ms*.001) if best_ms else "Pass %d cars" % GOAL
 	draw_string(font, Vector2(14,48), progress, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, WHITE)
 	var count := float(score)/GOAL
 	draw_rect(Rect2(0,60,size.x*count,4), GOLD)

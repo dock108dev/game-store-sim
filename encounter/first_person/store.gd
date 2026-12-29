@@ -102,6 +102,10 @@ func fits(slot: int, width: int) -> bool:
 
 func free_slot() -> int:
 	var width: int = catalog[data.items[data.carried].product].width if data.carried else 1
+	if data.carried and data.items[data.carried].kind == "used" and "rack" in data.upgrades:
+		for slot in range(8, 16):
+			if fits(slot, width):
+				return slot
 	for slot in capacity():
 		if fits(slot, width):
 			return slot
@@ -122,8 +126,8 @@ func receive() -> bool:
 
 func pick(id: String) -> bool:
 	error = ""
-	if data.phase != "prep":
-		return _fail("Handle stock before opening.")
+	if data.phase not in ["prep","open"]:
+		return _fail("Finish closing before handling stock.")
 	if id == "":
 		data.carried = ""
 		return true
@@ -132,6 +136,8 @@ func pick(id: String) -> bool:
 	var item: Dictionary = data.items.get(id, {})
 	if item.is_empty() or item.location not in ["shelf", "backroom"]:
 		return _fail("Receive the delivery first.")
+	if data.phase == "open" and item.location != "backroom":
+		return _fail("While open, fetch a copy from the backroom.")
 	if item.available_day > data.day:
 		return _fail("Trade-ins are ready tomorrow.")
 	item.location = "backroom"
@@ -142,7 +148,7 @@ func pick(id: String) -> bool:
 
 func price(cents: int) -> bool:
 	error = ""
-	if data.phase != "prep" or data.carried == "":
+	if data.phase not in ["prep","open"] or data.carried == "":
 		return _fail("Pick up a case before pricing.")
 	if cents < 100 or cents > 99999:
 		return _fail("Choose a price from $1 to $999.99.")
@@ -152,7 +158,7 @@ func price(cents: int) -> bool:
 
 func stock(slot := -1) -> bool:
 	error = ""
-	if data.phase != "prep" or data.carried == "":
+	if data.phase not in ["prep","open"] or data.carried == "":
 		return _fail("Pick up a case before stocking.")
 	var item: Dictionary = data.items[data.carried]
 	if item.price == 0:
@@ -339,8 +345,10 @@ func _seller(who: String) -> Dictionary:
 
 func next_seller():
 	if data.phase == "open" and data.extra_seller and data.seller.t == 0 and data.seller.status in ["completed","refused"]:
-		data.extra_seller = false
-		data.seller = _seller("Morgan")
+		# Saturday and Sunday bring an extra seller to the advertised rack.
+		var after_sam: bool = data.seller.name == "Sam"
+		data.extra_seller = after_sam and data.day % 7 in [4, 5]
+		data.seller = _seller("Morgan" if after_sam else "Pat")
 
 
 func _reward(points: int):
@@ -580,6 +588,7 @@ func close() -> bool:
 	error = ""
 	if data.phase != "open":
 		return _fail("The shop is already closed.")
+	data.carried = ""
 	data.phase = "closing"
 	for buyer in data.customers.values():
 		if buyer.state == "waiting":
@@ -691,7 +700,7 @@ func _valid_stock(d: Dictionary) -> bool:
 			return false
 		if item.price > 99999 or (item.price != 0 and item.price < 100):
 			return false
-		if id == d.carried and (item.location != "backroom" or d.phase != "prep" or item.available_day > d.day):
+		if id == d.carried and (item.location != "backroom" or d.phase not in ["prep","open"] or item.available_day > d.day):
 			return false
 		if item.location in ["shelf", "customer"]:
 			if item.slot < 0 or item.slot >= _capacity(d.upgrades) or used_slots.has(item.slot) or item.price == 0:
@@ -725,7 +734,7 @@ func _valid_visits(d: Dictionary) -> bool:
 	var missed := 0
 	for id in d.customers:
 		var c = d.customers[id]
-		if not _fields(c, CUSTOMER) or not catalog.has(c.product) or c.appearance >= Week.NAMES.size():
+		if not _fields(c, CUSTOMER) or not catalog.has(c.product) or not catalog[c.product].active or c.appearance >= Week.NAMES.size():
 			return false
 		if c.addon not in ["","pad"] or (c.addon and c.product != "gx") or c.t > 1 or c.line > 2 or c.fixture * 8 >= _capacity(d.upgrades):
 			return false
@@ -766,7 +775,7 @@ func _valid_visits(d: Dictionary) -> bool:
 	var row: Dictionary = d.seller
 	if d.customers.is_empty() or not _fields(row, SELLER) or row.t > 1:
 		return false
-	if not catalog.has(row.product) or not CONDITION.has(row.condition) or row.product == "gx":
+	if not catalog.has(row.product) or catalog[row.product].type != "Game" or not catalog[row.product].active or not CONDITION.has(row.condition):
 		return false
 	if row.resale != resale(row.product, row.condition) or row.floor != floori(row.resale * 0.5) \
 			or row.asking != floori(row.resale * 70 / 100.0):
@@ -881,7 +890,7 @@ func _migrate(d: Dictionary) -> bool:
 				return false
 			d[key] = NEW_DAY.duplicate(true)[key]
 	d.version = 2
-	if not _fields(d, NEW_DAY):
+	if not _fields(d, NEW_DAY) or d.items.size() > MAX_COPIES or d.customers.size() > 12:
 		return false
 	d.legacy_sales = d.sold
 	d.legacy_margin = d.margin
@@ -907,8 +916,11 @@ func _migrate(d: Dictionary) -> bool:
 		taken[unit.slot] = key
 		if unit.product == "gx":
 			consoles.append(key)
+	consoles.sort_custom(func(a,b): return d.items[a].location == "customer" and d.items[b].location != "customer")
 	for key in consoles:
 		var unit = d.items[key]
+		if unit.slot == -1:
+			continue
 		taken.erase(unit.slot)
 		var pos: int = unit.slot
 		if pos % 4 == 3 or taken.has(pos + 1):
@@ -1022,9 +1034,9 @@ func recover(path: String) -> bool:
 	var restored := _parse(_read(path, ".bak"))
 	var json := JSON.new()
 	var parsed = json.data if json.parse(original) == OK else null
-	if not original or not restored or (parsed is Dictionary and parsed.get("version", 0) is float and parsed.version > 2):
+	if not original or not restored or not _parse(original).is_empty() or (parsed is Dictionary and parsed.get("version", 0) is float and parsed.version > 2):
 		return _fail("Keep the original. Check its size and game version.")
-	if has_save(path, ".damaged") or not _write(path, ".damaged", original):
+	if _read(path, ".damaged") != original and (has_save(path, ".damaged") or not _write(path, ".damaged", original)):
 		return _fail("Could not preserve the damaged file.")
 	if not _write(path, "", JSON.stringify(restored, "", false, true)):
 		return _fail("Recovery failed. Check free space.")
@@ -1035,7 +1047,7 @@ func recover(path: String) -> bool:
 
 func retry_week(path: String) -> bool:
 	var start := _parse(_read(path, ".week"))
-	if data.phase != "bankrupt" or not start or start.day != data.day - 6 or start.phase != "prep":
+	if data.phase != "bankrupt" or not start or start.seed != data.seed or start.day != data.day - 6 or start.phase != "prep":
 		return _fail("No matching start of week.")
 	var failed := data
 	data = start

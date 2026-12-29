@@ -89,6 +89,8 @@ static func roster(store) -> Array:
 		rows.append(_buyer("Chris", "curb", 1600, 4, true))
 		if rng.randf() < 0.75:
 			rows.append(_buyer("Jamie", "curb", 1600, 5, true))
+		if day % 7 in [5, 6]:
+			rows.append(_buyer("Drew", "curb", 1600, 4, true))
 	if not store.data.demo.is_empty() and has_demo_trial:
 		rows.append(_buyer("Sid", "curb", 2000, 5, false, "", true))
 	return rows

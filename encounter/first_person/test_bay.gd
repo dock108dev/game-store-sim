@@ -67,6 +67,34 @@ func _run():
 		floor_node.highlight(-1)
 		check(not floor_node.highlight_mesh.visible,"Deselect")
 		await process_frame
+	var box := {"kind":"new","product":"gx","price":11000,"location":"demo","slot":-1}
+	var demo_game := {"kind":"new","product":"curb","price":2000,"location":"demo","slot":-1}
+	floor_node.sync({"items":{"gx":box,"disc":demo_game},"carried":"","demo":["gx","disc"]})
+	check(floor_node.slots.is_empty() and floor_node.tray.is_empty(),"Gear off shelves during trial")
+	for i in 4:
+		for frame in 101:
+			var pos := crowd._position({"route":"browse","fixture":i,"t":frame/100.0,"demo":true})
+			if frame==10:
+				check(pos==Crowd.BOOTH,"Visitor stops at active booth")
+			if frame==100:
+				check(pos.distance_to(Interior.browsing_point(i))<.01,"Visitor returns to shelf")
+			for j in 4:
+				check(not Interior.rack_bounds(j).grow(.27).has_point(pos),"Trial route avoids racks")
+	var buyer := {"id":"casey","appearance":2,"product":"gx","route":"queue","line":0,"t":1.0,
+		"unit":box,"extra":{"product":"pad","kind":"new","price":1800},"carrying":true}
+	box.location = "customer"
+	floor_node.sync({"items":{"gx":box},"carried":"","demo":[]})
+	crowd.people([buyer],.2)
+	var hand = crowd.actors.casey.hand
+	check(hand.visible and hand.get_child_count()==2,"Buyer carries exactly two units")
+	crowd.scanning_id = "casey"
+	crowd.people([buyer],.2)
+	check(not hand.visible,"No duplicates on scan")
+	buyer.route = "out"
+	buyer.from_till = true
+	buyer.carrying = false
+	buyer.t = 0.0
+	check(crowd._position(buyer).distance_to(Crowd.TILL_LINE)<.01,"Counter refusal exits from till")
 	# Shop identity and the label survive a case inspection and layout event.
 	var copy := {"kind":"used","condition":"good","product":"curb","price":1600,"location":"backroom","slot":-1}
 	floor_node.owner("Jo",Color.TEAL,"JO'S GAMES")
