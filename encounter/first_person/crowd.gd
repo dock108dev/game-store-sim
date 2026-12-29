@@ -107,6 +107,16 @@ func _position(v: Dictionary) -> Vector3:
 	return path.sample_baked(path.get_baked_length() * v.t, true)
 
 
+# The scanner takes the pose of the exact line being scanned. A resumed
+# checkout may have no shopper model yet, so it starts on the scanner.
+func presented(id: String, unit_id: String) -> Node3D:
+	if actors.has(id):
+		for model in actors[id].hand.get_children():
+			if model.get_meta("unit_id") == unit_id:
+				return model
+	return null
+
+
 func people(visitors: Array, delta: float):
 	var active := []
 	for v in visitors:
@@ -160,12 +170,14 @@ func people(visitors: Array, delta: float):
 				var depth: float = model.get_meta("half_depth")
 				if i:
 					stack += depth + .003
-					model.position = Vector3(-.071 if actor.two_hands else -.029*i,-.014*i,stack)
+					# The spare pad rests across the corner instead of hiding
+					# the system name on the face of the console.
+					model.position = Vector3(-.201 if actor.two_hands else -.029*i,-.014*i,stack)
 					model.rotation.z = .025*i
 				stack += depth
 		var browsing: bool = v.route == "browse" and not playing
 		var contact: bool = (v.route == "queue" and v.line == 0) or (v.route == "seller" and v.t == 1)
-		actor.pose(delta, moving, not lines.is_empty(), browsing, contact, playing)
+		actor.pose(delta, moving, not lines.is_empty(), browsing, contact, playing, spawned)
 	for id in actors.keys():
 		if id not in active:
 			actors[id].queue_free()
