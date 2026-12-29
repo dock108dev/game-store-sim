@@ -1106,7 +1106,7 @@ func report():
 		note(list,"Rent unpaid. You needed %s more."%money(d.rent-d.cash),RED,17)
 	else:
 		note(list,"Rep %d  •  %d earned  •  %d repeat visits"%[d.rep,d.rep_gain,d.regulars],MINT,16)
-	if d.handheld.rematch > d.day:
+	if d.handheld.rematch and d.handheld.best > d.handheld.rival:
 		note(list,"Kit’s coming for a rematch. Put out Turbo Finch for $25 tomorrow.",GOLD)
 	if d.handheld.round:
 		note(list,"Toast Patrol  •  %d/6  •  Tickets %s"%[d.handheld.round-1,money(store.toast_income(d))],MINT)
