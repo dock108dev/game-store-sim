@@ -145,8 +145,14 @@ func run():
 	# Exclude initial shader work. Do include the change to the race scene.
 	for i in 5:
 		await RenderingServer.frame_post_draw
+	var deadline := Time.get_ticks_msec()+5000
+	while session.paused or not root.has_focus():
+		if Time.get_ticks_msec()>=deadline:
+			return fail("Window unavailable at startup.")
+		await RenderingServer.frame_post_draw
 	var times := PackedInt64Array()
 	var split := -1
+	var handoff := {}
 	var next_save := 0
 	var next_walk := 8 * SECOND
 	var stops := ["rack0","link","rack3","trade","home","register"]
@@ -162,6 +168,8 @@ func run():
 		if split<0 and elapsed>=duration/2:
 			if not start_cup():
 				return fail("Missing race, guests or equipment after closing.")
+			handoff = session.shop.league.build_us.duplicate()
+			handoff.close_to_refresh = Time.get_ticks_usec()-previous
 			split = times.size()
 			phase = "cup"
 			next_save = elapsed
@@ -189,6 +197,7 @@ func run():
 	trace.close()
 	var result := {"engine":Engine.get_version_info().string,"os":OS.get_name(),
 		"gpu":RenderingServer.get_video_adapter_name(),"viewport":str(root.size),
+		"handoff_us":handoff,"cup_entry_ms":times[split]/1000.0,
 		"first_frame_ms":loading_ms,"store":frames(times.slice(0,split)),
 		"cup":frames(times.slice(split)),"overall":frames(times),"saves":distribution(saves)}
 	var report := FileAccess.open(output.path_join("profile.json"),FileAccess.WRITE)

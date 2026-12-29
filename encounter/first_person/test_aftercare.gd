@@ -27,7 +27,11 @@ func _initialize():
 	check(store.close(),"Finish")
 	Visitors.new(store).step(8)
 	check(store.finalize() and store.advance(),"Returns open")
+	check(store.pick("6") and store.pick(""),"Spare in back")
 	var snapshot = store.data.duplicate(true)
+	check(Store.Service.exchange(store,"3",receipt,"6") and not Store.Service.exchange(store,"3",receipt,"6"),"One replacement")
+	check(store.data.items["3"].location=="quarantine" and store.data.cash==7940 and store._parse(JSON.stringify(store.data)).service.sales["6"].credit==960,"Replacement carries original tender")
+	store.data = snapshot.duplicate(true)
 	check(not Store.Service.refund(store,"3","other") and snapshot==store.data,"Wrong receipt")
 	check(Store.Service.refund(store,"3",receipt) and not Store.Service.refund(store,"3",receipt),"One return")
 	resume()
@@ -42,5 +46,19 @@ func _initialize():
 	check(store.open() and store.close() and store.finalize() and store.advance(),"Morning")
 	check(Store.Service.retest(store,"3") and not Store.Service.retest(store,"3") and store.pick("3"),"Clear quarantine after retest")
 	resume()
+	for day in [25,26]:
+		store = Store.new()
+		store.data.day = day
+		store.data.rep = 30
+		check(store.upgrade("mat") and store.receive() and store.open(),"Hardware desk")
+		Visitors.new(store).step(11)
+		check(store.inspect_trade(),"Bench check")
+		var row = store.data.seller
+		if day == 25:
+			var prior = store.data.cash
+			check(row.product=="arc" and row.parts==200 and store.offer(row.floor) and store.purchase_used(),"Replace Arc AV lead")
+			check(store.data.cash==prior-row.floor-200 and store._parse(JSON.stringify(store.data)).items[row.unit].cost==row.floor+200,"One cable cost")
+		else:
+			check(row.product=="apad" and row.unsafe and not store.offer(400) and store.refuse(),"Reject faulty pad")
 	print("Aftercare ",checks," failures ",failures)
 	quit(int(failures>0))

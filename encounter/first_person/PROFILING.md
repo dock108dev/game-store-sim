@@ -45,3 +45,28 @@ An offline Linux GL Compatibility trace isolated the two live race screens in a 
 A matched comparison at a second instant on the combined review used 720×420, seed 7 and two 512×360 feeds. The day-54 checkpoint had 17 owned units, four of them assigned. Hold the initial cup camera, disable automatic processing, step the league manually 90 times at 1/15 s and request three consecutive redraws of both subviewports. Using Godot 4.6.2 and Mesa llvmpipe, total draw calls dropped from 1,601 to 699. The feeds changed from 683 and 662 to 232 and 211. Total primitives stayed at 89,856. The eight feed snapshots at steps 1, 21, 51 and 90 matched byte for byte. Compare the screen images directly. The surrounding crowd has its own animation state.
 
 This checks submission cost and visual continuity. The larger ten-minute workload above and actual device measurements remain separate.
+
+## Cup entry and the cost of a booking
+
+Run the same paid fixture six times per process. Keep the window in focus and keep other rendering jobs idle. On a Mac with unavailable audio we used the same diagnostic driver for both runs.
+
+```sh
+godot --audio-driver Dummy --path encounter --resolution 720x420 --script res://scripts/profile_entry.gd
+```
+
+The first trial is process-cold. The next five rebuild the scene in that process. The probe measures adding the already booked shop through first draw, allows 60 frames of normal play, then times closing, three checkouts, checkpointing and the first rendered cup frame. It checks 12 guests, two screens, race progress, a single payout, exact equipment return, a fresh load and the next day's first receipt. The probe accelerates service through Store commands. It does not measure a physical touch, display presentation latency or thermal behavior.
+
+On an Apple M3 Pro with Godot 4.6.2 Standard GL Compatibility, we compared the instrumented `09fbe171` gameplay with `cc09cdbd`. Runs interrupted by a lost window focus were discarded. Times below are milliseconds.
+
+| Measurement | Before | Prepared booking |
+| --- | ---: | ---: |
+| First shop draw, cold | 624.7 | 692.3 |
+| First shop draw, warm median | 291.9 | 376.6 |
+| Close through scene refresh, warm median | 58.3 | 21.4 |
+| Cup entry, cold and worst | 230.6 | 60.5 |
+| Cup entry, warm median | 196.6 | 54.4 |
+| Cup entry, all six in order | 230.6, 195.5, 202.7, 196.6, 198.6, 196.3 | 60.5, 54.4, 57.3, 43.5, 55.2, 45.7 |
+
+Cold actor creation cost 36.6 ms and the two viewport setups cost 12.6 ms before the change. The remaining draw and checkpoint interval accounted for 158.7 ms of cold entry. Hiding only the screens in a diagnostic run reduced a 240.5 ms entry to 156.4 ms. Dimming the lights independently measured 183.4 ms. These are individual comparisons, and the residual includes rendering, scheduling and shader work that the timer cannot isolate.
+
+The booked shop now shows both starting grids, builds one hidden guest per frame and admits the complete field together. Dimmed overheads retain the established lighting path. The warm median engine static memory just before closing rose from 56.17 to 58.53 MB, and at entry from 57.25 to 57.42 MB. Earlier loading and memory are the trade-off. Entry still exceeds 33.3 ms. Repeat on the combined candidate and use the separate ten-minute device route for sustained performance.

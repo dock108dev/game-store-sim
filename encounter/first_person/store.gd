@@ -607,7 +607,16 @@ func open() -> bool:
 
 
 func _seller(who: String) -> Dictionary:
-	return _seller_for_day(who, data.day)
+	var row := _seller_for_day(who, data.day)
+	if "mat" in data.upgrades and who == "Sam" and data.day in [12,18,25,26]:
+		row.product = {12:"pad",18:"gx",25:"arc",26:"apad"}[data.day]
+		row.unsafe = data.day == 26
+		row.parts = catalog.aav.cost if data.day == 25 else 0
+		row.condition = "good"
+		row.resale = resale(row.product,row.condition)
+		row.asking = floori(row.resale * 70 / 100.0)
+		row.floor = 0 if row.unsafe else trade_value(row.product,row.condition,row.parts)
+	return row
 
 
 func _seller_for_day(who: String, day: int) -> Dictionary:
@@ -1295,14 +1304,19 @@ func _valid_visits(d: Dictionary) -> bool:
 	var row: Dictionary = d.seller
 	if d.customers.is_empty() or not _fields(row, SELLER) or row.t > 1:
 		return false
-	if not catalog.has(row.product) or catalog[row.product].type != "Game" or not catalog[row.product].active or not CONDITION.has(row.condition):
+	if not catalog.has(row.product) or not catalog[row.product].trade or not catalog[row.product].active or not CONDITION.has(row.condition):
 		return false
 	var expected := _seller_for_day(row.name, d.day)
 	if catalog[row.product].release > d.day:
 		return false
 	# A pre-January update could only quote Curb. Keep pending legacy offers.
 	var legacy: bool = row.product == "curb" and row.name != "Kit" and row.parts == 0 and not row.unsafe
-	if not legacy and (row.parts != expected.parts or row.unsafe != expected.unsafe):
+	if catalog[row.product].type != "Game":
+		if "mat" not in d.upgrades or row.name != "Sam" or {12:"pad",18:"gx",25:"arc",26:"apad"}.get(d.day) != row.product:
+			return false
+		if row.unsafe != (d.day == 26) or row.parts != (catalog.aav.cost if d.day == 25 else 0):
+			return false
+	elif not legacy and (row.parts != expected.parts or row.unsafe != expected.unsafe):
 		return false
 	if row.resale != resale(row.product, row.condition) or row.floor != (0 if row.unsafe else trade_value(row.product, row.condition, row.parts)) \
 			or row.asking != floori(row.resale * 70 / 100.0):
@@ -1311,7 +1325,7 @@ func _valid_visits(d: Dictionary) -> bool:
 		return false
 	if d.phase != "open" and row.status not in ["completed", "refused"]:
 		return false
-	if row.status in ["accepted", "completed"] and (row.unsafe or not row.floor or row.accepted < row.floor or row.accepted > row.asking):
+	if row.status in ["accepted", "completed"] and (not row.inspected or row.unsafe or not row.floor or row.accepted < row.floor or row.accepted > row.asking):
 		return false
 	if row.status == "completed":
 		var item: Dictionary = d.items.get(row.unit, {})

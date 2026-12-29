@@ -53,7 +53,7 @@ static func close_day(store, repeats: Array) -> void:
 	w.last = d.day
 	w.closing = d.cash
 	w.sales += d.revenue
-	w.cost += d.revenue - d.margin
+	w.cost += d.revenue - d.margin + d.service.exchange_basis
 	w.tickets += d.event_income
 	w.fees += fees
 	w.events += int(d.event_done)
@@ -78,7 +78,7 @@ static func close_day(store, repeats: Array) -> void:
 			w.used += int(line.condition != "new" and line.price > line.cost)
 	var service: Dictionary = d.get("service", {})
 	w.refunds += service.get("refunds", 0)
-	w.returned_cost += service.get("returned_cost", 0)
+	w.returned_cost += service.returned_cost + service.replaced_basis
 	w.issued += service.get("credit_issued", 0)
 	w.redeemed += service.get("credit_used", 0)
 	w.restored += service.get("credit_restored", 0)
