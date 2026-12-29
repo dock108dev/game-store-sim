@@ -26,5 +26,8 @@ func run():
 			assert(mix.enabled and mix.room.playing and mix.feet.playing and mix.cue.playing)
 		mix.update(i%2==0,i%2==1,false,.3)
 		assert(not mix.enabled and not mix.room.playing and not mix.feet.playing and not mix.cue.playing)
+	if DisplayServer.get_name()!="headless":
+		# Allow the output thread to retire stopped samples before quitting.
+		await create_timer(.3).timeout
 	print("Audio cache, room loop, mute and interruption passed")
 	quit()
