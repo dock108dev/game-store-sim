@@ -576,6 +576,9 @@ func _valid_handheld(d: Dictionary) -> bool:
 		return false
 	if d.day < catalog.turbo.release and h != NEW_DAY.handheld:
 		return false
+	# Beating six takes at least seven. Kit adds a ring on the return visit.
+	if h.rival == 7 or (h.rematch == d.day and h.rival < 8):
+		return false
 	if h.rival > 6 and (d.day <= catalog.turbo.release or h.rival > h.best + 1):
 		return false
 	if h.rematch:
@@ -1241,7 +1244,9 @@ func advance() -> bool:
 	data.day += 1
 	var h: Dictionary = data.handheld
 	h.round = 0
-	if h.rematch == data.day:
+	if h.rematch and h.best > h.rival:
+		# A second win today must not replace today's scheduled customer.
+		h.rematch = data.day
 		h.rival = mini(12,h.best + 1)
 	else:
 		h.rematch = 0

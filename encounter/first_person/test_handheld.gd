@@ -33,10 +33,16 @@ func _initialize():
 	resume()
 	d = shop.data
 	check(d.handheld.rematch == 21 and d.handheld.rival == 10, "Kit returns and raises the target")
+	for target in [6,7]:
+		reject_change({"rival":target})
+	check(shop.record_finch(11) and d.handheld.rematch == 21, "Keep today’s visit after winning again")
 	check(shop.pick("10") and shop.price(2500) and shop.stock() and shop.open(), "Stock yesterday’s demo")
 	check(d.customers.values().filter(func(c): return c.name == "Kit" and c.product == "turbo").size() == 1, "One returning rival")
 	check(shop.close() and shop.finalize() and shop.advance(),"Keep rent and books")
+	check(d.handheld.rematch == 22 and d.handheld.rival == 12,"Another win brings Kit back tomorrow")
+	resume()
 	next_day()
+	check(not shop.data.handheld.rematch,"No further return without a win")
 	next_day()
 	check(shop.order("toast",2) and shop.receive(),"Buy both launch cartridges")
 	var before = shop.data.cash
