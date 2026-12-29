@@ -152,18 +152,18 @@ func trade() -> void:
 		check(store.refuse(), "pass")
 		return
 	check(store.inspect_trade(), "inspect")
-	if d.cash < 800:
+	var bid: int = d.seller.floor
+	if not bid or d.cash < bid + d.seller.parts:
 		check(store.refuse(), "insufficient funds")
 	else:
-		check(store.offer(800) and store.purchase_used(), "cash trade")
+		check(store.offer(bid) and store.purchase_used(), "cash trade")
 
 
 func checkout(id: String) -> void:
 	if route not in ORIGINAL:
 		var buyer: Dictionary = store.data.customers[id]
-		check(store.scan(id), "scan " + id)
-		if buyer.name == "Casey":
-			check(store.scan(id), "scan second pad")
+		for key in buyer.basket:
+			check(store.scan(id), "scan " + key)
 	check(store.sale(id), "charge " + id)
 	check(not store.sale(id), "block repeated charge")
 	if route == "hardware" and store.data.day in [2,3] and not store.data.hold:
@@ -183,9 +183,9 @@ func verify_receipts() -> int:
 			check(line.id not in units and line.id not in d.items, "duplicate unit")
 			units[line.id] = true
 			if line.condition != "new":
-				check(line.price - line.cost == 800, "used cash spread")
+				check(line.price == store.resale(line.product, line.condition) and line.cost == store.trade_value(line.product, line.condition, 0), "used cash spread")
 				used += 1
-		if receipt.name == "Casey":
+		if receipt.name == "Casey" and d.day == 3:
 			check(receipt.total == 12800 and receipt.cost == 7600, "Casey bundle")
 		if receipt.name == "Blair" and d.day == 2:
 			check(receipt.total == 1600 and receipt.cost == 800 and receipt.lines[0].seller == "Sam"

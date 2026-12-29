@@ -564,11 +564,32 @@ func _seller_for_day(who: String, day: int) -> Dictionary:
 	row.name = who
 	row.product = "curb"
 	row.condition = "good" if day <= 7 else CONDITION.keys()[(day - 1) % 3]
+	# Sam returns with different discs, while the used-rack club supplies racers.
+	# The actual quoted item stays in the saved seller record until settlement.
+	if who == "Sam":
+		match day:
+			2: row.condition = "fair"
+			3: row.product = "tide"
+			5:
+				row.product = "orbit"
+				row.condition = "worn"
+			7: row.product = "signal"
+		if day > 7:
+			var games := catalog.keys().filter(func(key):
+				return catalog[key].type == "Game" and catalog[key].release < day)
+			row.product = games[day % games.size()]
+	elif who == "Morgan" and day % 2 == 0:
+		row.condition = "fair"
+	elif who == "Pat":
+		row.product = "fury"
 	row.resale = resale(row.product, row.condition)
-	row.asking = floori(row.resale * .7)
+	row.asking = floori(row.resale * 70 / 100.0)
 	if who == "Kit":
 		row.unsafe = day % 2 == 1
 		row.parts = 0 if row.unsafe else 200
+	elif row.product == "orbit" and row.condition == "worn":
+		# Replacing the split case makes the asking price a loss.
+		row.parts = 180
 	row.floor = 0 if row.unsafe else trade_value(row.product, row.condition, row.parts)
 	return row
 
@@ -621,25 +642,60 @@ func resale(product: String, condition: String) -> int:
 
 func _eligible(id: String, c: Dictionary, product: String) -> bool:
 	var unit: Dictionary = data.items[id]
-	if unit.product != product or unit.location != "shelf" or (c.used_only and unit.kind != "used"):
+	if unit.product != product or unit.location != "shelf" or unit.available_day > data.day or catalog[product].release > data.day:
+		return false
+	if c.used_only and unit.kind != "used":
 		return false
 	return data.hold.get("unit","") != id or (data.hold.name == c.name and data.hold.day == data.day)
 
 
+func shopping_list(c: Dictionary) -> Array:
+	if c.name == "Kit" and c.product == "worm" and c.addon == "link":
+		return ["worm", "worm", "link"]
+	return [c.product, c.addon] if c.addon else [c.product]
+
+
+func _valid_addon(c: Dictionary) -> bool:
+	if not c.addon:
+		return true
+	if not catalog.has(c.product) or c.addon not in catalog[c.product].accessories:
+		return false
+	match c.product:
+		"gx": return c.addon == "pad"
+		"fury": return c.name == "Jo" and c.addon == "pad"
+		"worm": return c.name == "Kit" and c.addon == "link"
+		"kite": return c.name == "Fran" and c.addon == "light"
+		"arc": return c.addon == "apad"
+	return false
+
+
+func _alternative(c: Dictionary) -> String:
+	if c.name == "Harper" and c.product == "rally" and not c.addon and data.hold.get("name") != c.name:
+		return "curb"
+	return ""
+
+
+func _best(product: String, c: Dictionary, taken: Array) -> String:
+	var best := ""
+	for id in data.items:
+		if id in taken or not _eligible(id, c, product):
+			continue
+		if id == data.hold.get("unit",""):
+			return id
+		if best == "" or data.items[id].price < data.items[best].price:
+			best = id
+	return best
+
+
 func selection(c: Dictionary) -> Array:
 	var ids := []
-	for product in [c.product, c.addon]:
-		if not product:
-			continue
-		var best := ""
-		for id in data.items:
-			if not _eligible(id, c, product):
-				continue
-			if id == data.hold.get("unit",""):
-				best = id
-				break
-			if best == "" or data.items[id].price < data.items[best].price:
-				best = id
+	for product in shopping_list(c):
+		var best := _best(product, c, ids)
+		var alternative := _alternative(c)
+		if alternative and (not best or data.items[best].price > c.budget):
+			var replacement := _best(alternative, c, ids)
+			if replacement and data.items[replacement].price <= c.budget:
+				best = replacement
 		if not best:
 			return []
 		ids.append(best)
@@ -647,12 +703,13 @@ func selection(c: Dictionary) -> Array:
 
 
 func _compatible(c: Dictionary, units: Array) -> bool:
-	if units.size() != (2 if c.addon else 1) or units[0].product != c.product:
+	var expected := shopping_list(c)
+	if units.size() != expected.size() or not _valid_addon(c):
 		return false
-	if c.used_only and units[0].kind != "used":
-		return false
-	return c.addon == "" or ((c.product == "gx" or (c.name == "Jo" and c.product == "fury")) and c.addon == "pad" and units[1].product == c.addon \
-		and c.addon in catalog[c.product].accessories)
+	for i in expected.size():
+		if units[i].product != expected[i] and units[i].product != _alternative(c):
+			return false
+	return not c.used_only or units[0].kind == "used"
 
 
 # Record the reason before a later sale, cancellation or refill changes the shelf.
@@ -660,10 +717,9 @@ func _record_miss(c: Dictionary, over_budget: bool) -> void:
 	if over_budget:
 		c.reason = "budget"
 		return
-	for product in [c.product, c.addon]:
-		if not product:
-			continue
-		if product == c.addon and product not in catalog[c.product].accessories:
+	var taken := []
+	for product in shopping_list(c):
+		if product == c.addon and not _valid_addon(c):
 			c.reason = "incompatible"
 			c.missing = product
 			return
@@ -673,7 +729,8 @@ func _record_miss(c: Dictionary, over_budget: bool) -> void:
 			var item = data.items[key]
 			if item.product != product or (c.used_only and item.kind != "used"):
 				continue
-			if _eligible(key, c, product):
+			if key not in taken and _eligible(key, c, product):
+				taken.append(key)
 				eligible = true
 				break
 			if data.hold.get("unit", "") == key and data.hold.name != c.name:
@@ -1066,7 +1123,7 @@ func _valid_stock(d: Dictionary) -> bool:
 		if item.kind == "new":
 			if item.condition != "new" or item.cost not in [catalog[item.product].cost, catalog[item.product].cost + 400]:
 				return false
-		elif item.kind != "used" or not CONDITION.has(item.condition) or item.cost < 100:
+		elif item.kind != "used" or not catalog[item.product].trade or not CONDITION.has(item.condition) or item.cost < 100:
 			return false
 		if item.available_day < catalog[item.product].release or item.available_day > d.day + 1:
 			return false
@@ -1118,7 +1175,9 @@ func _valid_visits(d: Dictionary) -> bool:
 			return false
 		if c.missing and (c.missing not in [c.product, c.addon] or not catalog.has(c.missing)):
 			return false
-		if c.addon not in ["","pad"] or (c.addon and c.product != "gx" and not (c.name == "Jo" and c.product == "fury")) or c.t > 1 or c.line > 2 or c.fixture * 8 >= _capacity(d.upgrades):
+		if catalog[c.product].release > d.day or not _valid_addon(c) or (c.addon and catalog[c.addon].release > d.day):
+			return false
+		if c.t > 1 or c.line > 2 or c.fixture * 8 >= _capacity(d.upgrades):
 			return false
 		if c.state not in ["waiting", "arriving", "browsing", "queued", "leaving", "gone", "cancelled"]:
 			return false
@@ -1162,7 +1221,11 @@ func _valid_visits(d: Dictionary) -> bool:
 	if not catalog.has(row.product) or catalog[row.product].type != "Game" or not catalog[row.product].active or not CONDITION.has(row.condition):
 		return false
 	var expected := _seller_for_day(row.name, d.day)
-	if row.parts != expected.parts or row.unsafe != expected.unsafe:
+	if catalog[row.product].release > d.day:
+		return false
+	# A pre-January update could only quote Curb. Keep pending legacy offers.
+	var legacy: bool = row.product == "curb" and row.name != "Kit" and row.parts == 0 and not row.unsafe
+	if not legacy and (row.parts != expected.parts or row.unsafe != expected.unsafe):
 		return false
 	if row.resale != resale(row.product, row.condition) or row.floor != (0 if row.unsafe else trade_value(row.product, row.condition, row.parts)) \
 			or row.asking != floori(row.resale * 70 / 100.0):
@@ -1289,14 +1352,14 @@ func _valid_receipts(d: Dictionary) -> bool:
 		if not c is Dictionary or orders.has(receipt.id) or c.get("decision") != "sold" or c.get("offer") != receipt.total:
 			return false
 		orders[receipt.id] = true
-		if receipt.lines.size() not in [1, 2]:
+		if receipt.lines.size() not in [1, 2, 3]:
 			return false
 		var cost := 0
 		var total := 0
 		for line in receipt.lines:
 			if not _fields(line, {"id":"", "product":"", "price":0, "cost":0, "condition":"", "seller":""}):
 				return false
-			if ids.has(line.id) or d.items.has(line.id) or not catalog.has(line.product) \
+			if ids.has(line.id) or d.items.has(line.id) or not catalog.has(line.product) or catalog[line.product].release > d.day \
 					or int(line.id) < 1 or int(line.id) >= d.next_id:
 				return false
 			ids[line.id] = true

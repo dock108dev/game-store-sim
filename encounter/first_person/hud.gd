@@ -359,7 +359,8 @@ func trading(col: BoxContainer, scanning: bool):
 				status = buyer.name + " • " + store.miss_text(buyer)
 				break
 	if first:
-		status = first.name+"  /  "+store.catalog[first.product].name
+		status = first.name+"  /  "+store.catalog[d.items[first.item].product].name
+		if first.basket.size()==3: status += " ×2"
 		if first.addon!="": status += " + "+store.catalog[first.addon].name
 	note(title,status,WHITE)
 	text(title,"%d sold"%d.sold,14,MINT,true)
@@ -624,7 +625,9 @@ func customer_page():
 	var id = d.queue.front()
 	var c = d.customers[id]
 	note(list,"%s  •  %s budget"%[c.name,money(c.budget)],GOLD,18)
-	var profile = store.profile(c.name)
+	var profile = store.Regulars.conversation(store,c)
+	if d.items[c.item].product != c.product:
+		note(list,"Taking "+store.catalog[d.items[c.item].product].name+" instead of "+store.catalog[c.product].name,GOLD)
 	if c.asked:
 		note(list,"“%s”"%profile.reply,WHITE,17)
 	else:
@@ -860,7 +863,9 @@ func pages(which: String):
 				button(list,"Return unreadable copy","refuse","",true)
 				return
 			if seller.parts:
-				note(list,"Disc and booklet clean. Cracked case. Boot passed. A replacement case costs "+money(seller.parts)+".",WHITE)
+				note(list,"Boot passed. "+condition[seller.condition]+" Replacement case costs "+money(seller.parts)+".",WHITE)
+				if seller.asking + seller.parts > seller.resale:
+					note(list,"At asking price you lose "+money(seller.asking + seller.parts - seller.resale)+" even at guide.",RED)
 			else:
 				note(list,"Boot passed. "+condition.get(seller.condition,"Check contents."),WHITE)
 			note(list,"Sam can counter once." if seller.name=="Sam" else "In a hurry. A low offer may end the deal.",GOLD)
@@ -961,6 +966,7 @@ func report():
 			if buyer.reason == "absent":
 				var estimate = store.catalog[buyer.product].reference
 				if buyer.addon: estimate += store.catalog[buyer.addon].reference
+				if store.shopping_list(buyer).size()==3: estimate += store.catalog[buyer.product].reference
 				note(list,"Potential sale at guide • "+money(mini(estimate,buyer.budget))+" (estimate)")
 	for receipt in d.receipts:
 		note(list,"%s  •  Paid %s  /  Cost %s"%[receipt.name,money(receipt.total),money(receipt.cost)],MINT)
