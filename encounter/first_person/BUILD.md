@@ -17,7 +17,7 @@ python3 encounter/scripts/export_ios.py "$out" --bundle com.yourname.replayjunct
 open "$out/ReplayJunction.xcodeproj"
 ```
 
-The script uses **Shop iOS** with **Export Project Only** and Debug. It points the shared scheme at the generated app target, clears the placeholder team and sets your bundle ID in the local project. Keep the adjacent PCK, frameworks and resources together. Godot requires the placeholder to export. Keep the checked-in preset unchanged and keep signing information local.
+The script uses **Shop iOS** with **Export Project Only** and Debug. It points the shared scheme at the generated app target, clears the placeholder team and sets your bundle ID in the local project. It checks the privacy resources and icons and launches the game pack in desktop Godot with a disposable save. Look for **Verified shop, starter save and app icons** followed by a PCK checksum. Keep the adjacent PCK, frameworks and resources together. Godot requires a placeholder to export. Leave the checked-in preset alone and keep signing information local. Do not use the generated `export_options.plist` to distribute an app.
 
 1. Connect and unlock your iPhone. Trust the Mac and finish pairing in Xcode’s **Devices and Simulators**. If prompted, enable **Settings → Privacy & Security → Developer Mode**, restart and confirm.
 2. In the **ReplayJunction** app target under **Signing & Capabilities**, leave automatic signing enabled and choose your **Personal Team**. Resolve a bundle conflict by choosing a unique ID. Confirm **Edit Scheme → Run → Debug**, Apple Development signing and your phone as the destination. Press **⌘R**. If iOS asks you to trust your developer account, use **Settings → General → VPN & Device Management**.
@@ -41,6 +41,12 @@ xcodebuild -project ReplayJunction.xcodeproj -scheme ReplayJunction \
 ```
 
 Expect the **ReplayJunction** scheme, **arm64** twice and **BUILD SUCCEEDED**. Record that result, the source revision, template and Xcode versions in [#20](https://github.com/dock108dev/game-store-sim/issues/20). An unsigned build cannot run on the phone. If export fails or the scheme is missing, close Xcode, check the engine and template versions and export to another new folder. Reuse the bundle ID and select your team again. Avoid overlaying an existing project or copying target IDs from another export.
+
+- **Wrong command line tools**. In Xcode’s **Settings → Locations** select the installed full Xcode and confirm `xcrun --sdk iphoneos --show-sdk-version` returns a version. If the phone appears as unavailable, check that Xcode supports its OS.
+- **No profile or team**. Confirm the Apple Account, Personal Team, automatic signing, connected device and unique bundle ID. If your account has reached a free provisioning limit, check the [membership comparison](https://developer.apple.com/support/compare-memberships/) before retrying. Changing the ID creates a separate app and save container.
+- **Unexpected privacy, icon or pack check**. Keep the error message and revision for [#47](https://github.com/dock108dev/game-store-sim/issues/47). Use the official Standard engine and matching templates. A changed permission, library or save path needs review before continuing.
+
+Release engineering has a [separate unsigned rehearsal and archive checklist](APPLE.md). Keep using Debug for personal installation.
 
 ## Desktop and browser
 

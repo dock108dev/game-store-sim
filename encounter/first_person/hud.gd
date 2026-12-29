@@ -392,7 +392,7 @@ func show_page(which: String, keep := false):
 	set_place(panel,size.x-w-16 if docked else (size.x-w)*.5,(size.y-h)*.5,w,h)
 	var layout = row(panel,true,10)
 	var title = row(layout)
-	text(title,which,21,GOLD,true).size_flags_horizontal = SIZE_EXPAND_FILL
+	note(title,which,GOLD,20)
 	button(title,"Back","back")
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -437,6 +437,7 @@ func settings_page():
 		if choice is bool:
 			title = "On" if choice else "Off"
 		button(list,options[key]+"  ·  "+title,"setting",key)
+	button(list,"Privacy & licenses","page","Privacy & licenses")
 
 
 func requests_page():
@@ -536,6 +537,9 @@ func demo_buttons():
 
 
 func pages(which: String):
+	if which in ["Privacy & licenses","Components","Godot license"] or which.begins_with("License · "):
+		preload("res://first_person/notices.gd").show(self,which)
+		return
 	var d = store.data
 	match which:
 		"Desk":

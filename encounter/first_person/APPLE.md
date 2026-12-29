@@ -1,0 +1,96 @@
+# Replay Junction on Apple platforms
+
+[Release readiness #47](https://github.com/dock108dev/game-store-sim/issues/47) · [Personal install](BUILD.md#personal-iphone-or-ipad-install) · [Store listing drafts](STORE_LISTING.md)
+
+## Decision and dated source check
+
+**Development only.** A free Personal Team is the first path to a real phone. Keep the owner’s Apple Account, unique development identifier and signing assets on the Mac. Enrollment, agreements, fees, distribution signing, validation with Apple, uploads, invitations, submissions and release each need owner authorization.
+
+The 2026-12-29 source and template audit used Godot 4.6.2 Standard. Requests to Apple’s review guidelines, submission, upcoming requirements, HIG, App Store Connect help and membership pages returned HTTP CONNECT 403 from this environment. This is **not a current Apple policy verification**. Before choosing a release toolchain, record the actual page dates, upload deadline, minimum Xcode, minimum SDKs, account requirements and territories in #47. Repeat against the intended submission date. Use Xcode 26 and the iOS 26 SDK or newer as provisional planning inputs until that check. The earlier Xcode 16.4 development build on [#43](https://github.com/dock108dev/game-store-sim/pull/43) only demonstrates a historical unsigned build.
+
+| Recheck on access and immediately before submission | Evidence to preserve |
+| --- | --- |
+| [Submitting apps](https://developer.apple.com/app-store/submitting/), [upcoming requirements](https://developer.apple.com/news/upcoming-requirements/), [Xcode compatibility](https://developer.apple.com/support/xcode/) | Applicable upload rules, SDK, macOS host, deployment range and device OS. Building with a newer SDK and supporting older phones are separate decisions. |
+| [Membership benefits and limitations](https://developer.apple.com/support/compare-memberships/), [enrollment](https://developer.apple.com/programs/enroll/) | Current provisioning limits, renewal terms and program fee in the owner’s region. Confirm individual or organization identity and seller name before committing. |
+| [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/), [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/), [App Store Connect Help](https://developer.apple.com/help/app-store-connect/) | Record actual applicable clauses and unresolved device, localization, screenshot, accessibility, age-rating and policy requirements. |
+| [Privacy disclosures](https://developer.apple.com/app-store/app-privacy-details/), [required reasons](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api), [SDK requirements](https://developer.apple.com/support/third-party-SDK-requirements/) | Inventory each final binary, SDK and extension, required signatures and reasons. Attach a sanitized archive privacy report. |
+
+## Rehearse unsigned Release on a Mac
+
+From a clean candidate at the repository root use a new directory, matching templates and a dummy ID. Keep the personal Debug project separate. The flag changes both the exported engine library and the scheme. Selecting Release on a previous Debug export can still link the Debug engine.
+
+```sh
+set -eu
+git rev-parse HEAD
+git status --short
+xcodebuild -version
+xcrun --sdk iphoneos --show-sdk-version
+out="$HOME/ReplayJunction-Rehearsal-$(date +%Y%m%d-%H%M%S)"
+python3 encounter/scripts/export_ios.py "$out" --bundle org.example.replayjunction --release-rehearsal
+cd "$out"
+xcodebuild -list -project ReplayJunction.xcodeproj
+xcrun lipo ReplayJunction.xcframework/ios-arm64/libgodot.a -verify_arch arm64
+xcrun lipo MoltenVK.xcframework/ios-arm64/libMoltenVK.a -verify_arch arm64
+archive="$out/Shop.xcarchive"
+xcodebuild -project ReplayJunction.xcodeproj -scheme ReplayJunction \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -derivedDataPath "$out/DerivedData" -archivePath "$archive" \
+  CODE_SIGNING_ALLOWED=NO DEBUG_INFORMATION_FORMAT=dwarf-with-dsym archive
+app="$archive/Products/Applications/ReplayJunction.app"
+xcrun lipo "$app/ReplayJunction" -verify_arch arm64
+cmp ReplayJunction.pck "$app/ReplayJunction.pck"
+plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy"
+xcrun dwarfdump --uuid "$app/ReplayJunction"
+xcrun dwarfdump --uuid "$archive/dSYMs/ReplayJunction.app.dSYM"
+```
+
+Expect an iPhoneOS archive, matching game data, readable manifests and identical executable and dSYM UUIDs per architecture. Keep symbols indexed by version and build in private storage. Test symbolication with Xcode Organizer or Devices and Simulators against a sanitized local crash report. Confirm useful native frames and document missing third-party symbols. An unsigned archive cannot establish on-device behavior, provisioning or App Store validation. Keep the project’s placeholder export options out of any distribution workflow.
+
+### Build facts to remeasure on every candidate
+
+- The [preset](../export_presets.cfg) selects both iPhone and iPad. The generated Xcode settings were arm64, deployment target 14.0, device families 1 and 2, full screen, all four orientations, version 0.1.0 and build 1. Retest actual iPad support including windowing and revisit the target if the selected SDK or device testing requires a change. Do not advertise an unqualified family.
+- The [exporter](../scripts/export_ios.py) expects project-only output, one app target and automatic signing. It fixes all scheme references and clears the team. The [pack check](../scripts/check_ios_pack.gd) opens the real entry scene with disposable state, requires $75 and six units, checks the save identity and rejects stray top-level prototype or test files. Desktop Godot reads the pack. This cannot exercise UIKit or the iOS executable.
+- Release rehearsal on Linux inspected 2,219 arm64 Godot objects and one arm64 MoltenVK object in the device archives. The Godot simulator archive contained 2,156 x86_64 objects only. Debug had 2,221 arm64 and 2,158 x86_64 respectively. Use a device for qualification. The simulator folder name alone is misleading.
+- The 1024-pixel controller artwork comes from [shop_icon.svg](shop_icon.svg). The checker refuses transparent icons and writes opaque RGB PNGs. All 16 tested icons retained identical RGB samples. Inspect the compiled asset catalog on every supported display and capture the actual launch storyboard and transition. The engine’s stock splash remains a presentation review item.
+
+## Review matrix
+
+These guideline groupings are a working checklist. Confirm section numbers and exact wording on Apple’s current pages.
+
+| Area | Current implementation or evidence | Before clearance |
+| --- | --- | --- |
+| 2.1 completeness, 2.3 metadata, 4.2 gameplay | The [opening week](../../README.md) connects owned cases to customers, trades, rent and improvements. | [#36](https://github.com/dock108dev/game-store-sim/issues/36) owner and uncoached testing. Exercise every menu and pause path. Remove diagnostics and broken placeholders. Match listing, support and reviewer route to the signed build. |
+| 2.4 hardware, 2.5 software | Godot GL Compatibility, iOS safe-area handling, focus and pause saves in [shop.gd](shop.gd). No native extensions in the inspected project. | [#21](https://github.com/dock108dev/game-store-sim/issues/21) offline launch, audio interruption, relaunch, reinstall and upgrade. [#35](https://github.com/dock108dev/game-store-sim/issues/35) every supported size, 44 pt reach, motion, thermal, battery and 10-minute 32-unit test with two stations and a 12-person cup. Require 95% of frames within 33.3 ms and stable warm memory. Audit final binary for public API use, signing and executable downloads. |
+| 5.1 privacy | Local game state, no sign-in, no observed gameplay HTTP client or ad, analytics or account SDK in shop source. Details below. | Verify archive and runtime traffic with fresh and returning shops, including crashes. Supply policy, in-app access, retention and support process. Reassess ATT if tracking is added. |
+| 5.2 rights | Current game sources and template attribution below. | Confirm rights for every image, name, font, recording, app icon, promotional capture and linked binary. Retain proof and license copies. |
+| 1 safety, 3 commerce, 5.3 gaming | Simulated US dollars pay for stock and race fees. Fictional guests, no player chat, cash-out, paid random rewards or real checkout in the inspected loop. | Complete current content questionnaire against every accessible game and cover. Recheck any real-money plan with owner approval and applicable Apple payment rules. |
+| Store operations | No production access used. | Decide seller identity, support URLs, territory, content rights, age ratings, export compliance and pricing. Review the template’s non-exempt encryption answer with the actual dependency list. |
+
+## Data and dependency audit
+
+| Surface | Observed scope | Verification still required |
+| --- | --- | --- |
+| [Shop checkpoint](SAVES.md) | Local sales, fictional requests, event records, stock, choices and badge/sign preferences. Native save plus recovery copies in the app container. Web uses origin-local storage. | Verify installation-specific paths and OS backup behavior. Test deletion on disposable state, including recovery siblings. Restarting a week is not erasure. |
+| Network, sensors, tracking | No account service, multiplayer transport, ads, remote script loader or sensor permission request found in shop scripts. The browser bridge accesses local storage. Simulated LAN guests use local data. | Audit the actual Release executable, system logs, backups, embedded SDKs and permission prompts. Document any off-device data, retention, purpose and linkability before answering privacy questions. Web host logs and optional owner support requests need separate scope. |
+| Generated app | Baseline entitlements empty, no background modes or file sharing. Three blank template camera, microphone and photo-library purpose strings are removed. The exporter flags new permissions and capabilities. | Verify the signed entitlements, authorization prompts and App Store validation. Check for linked camera or microphone API references even when no game action calls them. Resolve any genuine requirement at source. |
+| Privacy manifest | The generated Resources phase contains `PrivacyInfo.xcprivacy`, tracking false, no declared data collection, file timestamps DDA9.1 and C617.1, system boot time 35F9.1, disk space E174.1 and 85F4.1. | These are [template defaults](https://github.com/godotengine/godot/blob/4.6.2-stable/editor/export/editor_export_platform_apple_embedded.cpp), not established justifications. Trace actual use in the final executable. Confirm category, purpose and permitted reason, including disk space and timestamp scope. Reconcile Xcode’s privacy report with disclosures. |
+
+### Rights register
+
+The source commits identify where to start checking provenance. A Git history entry alone cannot establish rights.
+
+| Material | Source | Evidence to retain before release |
+| --- | --- | --- |
+| Cover sheets, murals, mall, surfaces and controller icon | `covers.png`, `releases.png`, `mural.png`, `concourse.png`, `surfaces.png`, `shop_icon.svg` in `42e1aaa2` | Original masters, author or generator terms, commercial permission, recognizable logo and trademark clearance. Include screenshots. |
+| Packaging, shelf art, shaders, 3D models and hands | `packs.svg`, `bay.svg`, [fixtures](fixtures.gd), [characters](shopper.gd), [hands](hand.gd), [materials](vinyl.gdshader), [interior](interior.gd) | Confirm contributor rights, design references and every later texture. Keep old prototype art and inspiration directories out of the product. |
+| Fictional names and dialogue | [catalog](catalog.gd), [regulars](regulars.gd), [week content](../week_content.gd) | Check game name, companies and brands by territory. Obtain approval for any real marks. |
+| Sound | Code-generated feedback in [shop.gd](shop.gd). No external soundtrack identified in this export. | Recheck added audio, keep author, source, tool terms and permissions for game and marketing. |
+| Engine, fonts and libraries | [Godot 4.6.2 license](https://github.com/godotengine/godot/blob/4.6.2-stable/LICENSE.txt), [component notices](https://github.com/godotengine/godot/blob/4.6.2-stable/COPYRIGHT.txt), [MoltenVK upstream](https://github.com/KhronosGroup/MoltenVK/blob/main/LICENSE). The Xcode project links the template Godot and MoltenVK archives. | Inspect in-game licenses, match exact shipped versions and constituent notices, including font and shader tooling, verify signatures where applicable. Pin the exact bundled MoltenVK revision before final attribution. |
+
+## Beyond the rehearsal
+
+1. **Personal proof.** Use [Debug instructions](BUILD.md). Record the clean and upgrade outcomes in #21 with no identifiers. Archive local evidence for #35 separately.
+2. **Internal candidate.** Use a clean commit. Rehearse Release, choose the permanent bundle ID and supported devices with the owner, update the preset’s short version and increment build for every uploaded revision. Repeat testing on that precise identity.
+3. **Owner-only enrollment and distribution.** Confirm current Apple Developer Program eligibility and terms. Paid membership is normally needed for TestFlight and App Store distribution. Only after authorization, use the approved team, App ID, capabilities, profiles and matching Connect record. Generate a fresh Release project, archive for generic iOS with distribution signing, verify the signed contents and dSYMs, then use Organizer validation. Resolve each warning on the same build or increment and repeat. The free-profile container cannot be assumed to migrate to another team.
+4. **Authorized TestFlight.** After upload and processing, complete compliance and test information. Start internal testing, then seek approval for external beta review and invitations. Collect anonymous task outcomes, version, OS, device class, steps, expected/actual and opt-in diagnostics. Reproduce crashes with matching symbols. File defects against the exact build and retest before promotion.
+5. **Submission readiness.** Recheck policy, all advertised hardware and [listing drafts](STORE_LISTING.md), then present the build and evidence to the owner. Only the owner authorizes submission. Log Apple’s actual review response, exact guideline, reproduction, repair, new evidence and proposed response. Track review approval, release schedule and actual availability separately.
