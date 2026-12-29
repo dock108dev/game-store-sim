@@ -1,0 +1,158 @@
+extends "res://first_person/test_adaptive.gd"
+## Real viewport input with disposable saves. Run with --fixed-fps 30.
+
+func pointer(p: Vector2, down: bool):
+	var e = InputEventMouseButton.new()
+	e.position = p
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	root.push_input(e,true)
+
+
+func center(cmd: String) -> Vector2:
+	var b = button(s.hud,cmd)
+	check(b!=null,cmd+" present")
+	return b.get_global_transform_with_canvas()*(b.size/2) if b else Vector2.ZERO
+
+
+func walk_in():
+	for i in 120:
+		if s.shop.path.is_empty(): break
+		await process_frame
+	await frames()
+
+
+func run():
+	Engine.time_scale = 2
+	for size in [Vector2i(390,844), Vector2i(1024,700)]:
+		root.size = size
+		s = Shop.instantiate()
+		s.save_path = "user://intent-%d.json"%Time.get_ticks_usec()
+		root.add_child(s)
+		var st = s.store
+		st.data.settings.mute = true
+		st.data.seed = 7
+		check(st.receive() and st.pick("1") and st.price(2000) and st.stock(0) and st.open(),"Starter fixture")
+		s.visitors.step(11)
+		s.save_progress()
+		await restart()
+		await walk_in()
+		var scan := center("scan_day1-00")
+		await click("scan_day1-00")
+		pointer(scan,true)
+		pointer(scan,false)
+		await frames()
+		check(s.scan_ready() and s.store.data.cash==7500,"Second tap cannot charge")
+		await restart()
+		await walk_in()
+		s.touch = true
+		s.refresh_hud()
+		await frames()
+		var d = s.store.data
+		var cam = s.shop.camera
+		var face = cam.unproject_position(s.crowd.TILL_LINE+Vector3.UP*1.53)
+		print(size," face ",face," charge ",center("sale_day1-00"))
+		for p in [face, cam.unproject_position(s.scan_case.global_position), Vector2(100,124)]:
+			finger(1,p,true)
+			finger(1,p,false)
+			pointer(p,true)
+			pointer(p,false)
+		await frames()
+		await view("unpaid-"+str(size.x))
+		var charge := center("sale_day1-00")
+		pointer(charge,true)
+		var motion = InputEventMouseMotion.new()
+		motion.position = charge + Vector2(45,0)
+		root.push_input(motion,true)
+		pointer(charge,false)
+		pointer(charge,true)
+		root.size = Vector2i(850,760)
+		await frames()
+		pointer(charge,false)
+		root.size = size
+		await frames()
+		check(d.cash==7500 and s.scan_ready(),"Face, case, drag and fold cannot charge")
+		var e = InputEventKey.new()
+		e.keycode = KEY_E
+		e.pressed = true
+		e.echo = true
+		root.push_input(e,true)
+		check(d.cash==7500,"Held key cannot pay")
+		if size.x==390:
+			e.echo = false
+			root.push_input(e,true)
+			e.pressed = false
+			root.push_input(e,true)
+		else:
+			await click("sale_day1-00")
+		await frames()
+		check(d.cash==9500 and d.items.size()==5 and d.receipts.size()==1,"Charge once")
+		await click("trade_")
+		await click("offer_672")
+		var accept := center("offer_800")
+		await click("offer_800")
+		print(size," Accept ",accept," Pay ",center("purchase_")," Pass ",center("refuse_"))
+		pointer(accept,true)
+		pointer(accept,false)
+		finger(1,accept,true)
+		finger(1,accept,false)
+		await frames()
+		check(d.seller.status=="accepted" and d.cash==9500,"Second tap preserves quote")
+		await view("agreed-"+str(size.x))
+		await rotate("Trade-in","accepted")
+		await click("back_")
+		s._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+		s._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+		await restart()
+		await walk_in()
+		d = s.store.data
+		check(d.seller.name=="Sam" and d.seller.accepted==800,"Park and reload")
+		await click("trade_")
+		if size.x==390:
+			await click("purchase_")
+			check(d.cash==8700 and d.items["7"].available_day==2,"One next-day copy")
+		else:
+			await click("refuse_")
+			check(d.cash==9500 and d.seller.status=="refused","Deliberate refusal")
+			await casey()
+		s.queue_free()
+		await frames()
+	print("INTENT ",checks," failures ",failures)
+	quit(int(failures>0))
+
+
+func casey():
+	var st = s.store
+	var d = st.data
+	check(st.close(),"Close Wednesday")
+	s.visitors.step(10)
+	check(st.finalize() and st.advance(),"Thursday")
+	check(st.order("gx",1) and st.order("pad",1) and st.receive(),"Friday allocation")
+	check(st.open() and st.close() and st.finalize() and st.advance() and st.receive(),"Friday")
+	for unit in [["7",11000,0],["8",1800,2],["2",2600,3]]:
+		check(st.pick(unit[0]) and st.price(unit[1]) and st.stock(unit[2]),"Set up Friday shelf")
+	check(st.open(),"Open for Casey")
+	s.visitors.step(17.5)
+	s.refresh()
+	s.save_progress()
+	await restart()
+	await walk_in()
+	d = s.store.data
+	var id = d.queue.front()
+	await click("scan_"+id)
+	check(not s.scan_ready() and d.cash==1900,"One of two")
+	await click("scan_"+id)
+	var face = s.shop.camera.unproject_position(s.crowd.TILL_LINE+Vector3.UP*1.53)
+	pointer(face,true)
+	pointer(face,false)
+	check(s.scan_ready() and d.cash==1900,"Two of two, still unpaid")
+	await view("casey-unpaid")
+	await click("sale_"+id)
+	check(d.cash==14700 and d.receipts.size()==1 and d.receipts[0].lines.size()==2,"Two lines once")
+	for i in 80:
+		if d.queue and d.customers[d.queue.front()].settled: break
+		await process_frame
+	id = d.queue.front()
+	await click("scan_"+id)
+	await click("sale_"+id)
+	check(d.receipts.size()==2,"Serve next customer")
