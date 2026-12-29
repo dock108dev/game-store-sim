@@ -99,6 +99,8 @@ static func conversation(store, c: Dictionary) -> Dictionary:
 		reason = "I’ve got $90 for an Arc. A used GX in good shape works too. I only need one pad."
 	elif c.name == "Charlie":
 		reason = "We play Orbit together at a friend’s. We need a GX with two pads at home."
+	elif c.name == "Kit" and c.product == "turbo":
+		reason = "I hit %d rings this morning! Got a copy for my Zip? I want to practice on the bus." % store.data.handheld.rival
 	elif c.name == "Kit" and c.product == "worm":
 		reason = "Two Zips at home. Two copies and a lead for $65?" if c.addon else "Only one Zip. One solo copy is plenty."
 	elif c.product in JOBS and not c.addon:
@@ -151,6 +153,8 @@ static func _appointments(store, rows: Array) -> void:
 			if "mat" in d.upgrades:
 				rows.append(_buyer("Quinn", "arc", 9000, 5))
 		27: rows.append(_regular("Leon", "vector"))
+	if d.handheld.rematch == d.day:
+		rows.append(_buyer("Kit", "turbo", store.catalog.turbo.reference, 4))
 	if d.day >= 8:
 		# Keep hardware demand alive between launches. The interest roll uses
 		# its own seed so it cannot displace a promised pickup or redraw budgets.

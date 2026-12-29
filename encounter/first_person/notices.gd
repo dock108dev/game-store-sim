@@ -6,10 +6,11 @@ static func show(hud, which: String):
 	var list = hud.list
 	if which == "Privacy & licenses":
 		hud.note(list,"Your shop stays on this device.",hud.WHITE,18)
-		hud.note(list,"Replay Junction saves the till, stock, visitor history, store layout and settings locally. The shop has no account, advertising or cloud sync. Its racers are simulated in the store.")
+		hud.note(list,"Replay Junction saves the till, stock, visitor history, store layout and settings locally. The shop has no account, advertising or cloud sync. The shop simulates its racing crowds.")
 		if OS.has_feature("web"):
 			hud.note(list,"Use the same site and browser profile to resume. Clearing this site’s data removes your progress and may also clear other data on this site.")
 		else:
+			hud.note(list,"Optional Toast Patrol and GX Team Rally connect two players on trusted Wi-Fi. The devices share network addresses, a temporary code, game inputs and scores without encryption. Only the host records the result. No voice or chat transmission.")
 			hud.note(list,"The shop keeps recovery copies alongside its save. Deleting app data can erase all of them. Your operating system may keep separate backups.")
 		hud.button(list,"Godot license","page","Godot license")
 		hud.button(list,"Components and credits","page","Components")

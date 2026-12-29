@@ -25,6 +25,14 @@ All amounts use integer cents. Closing cash equals opening cash plus sales and t
 - The ordinary Tuesday rent is $150. A new adjoining lease raises it to $185 from the end of the next full week. The first higher payment is stored in `lease_day`. Earlier expansions without that field keep the original rent. Unpaid rent leaves the till unchanged.
 - [Campaign](campaign.gd) retains up to four weekly summaries of paid closes. The books distinguish purchases and investments from operating profit. Profit deducts sold and replacement costs, refunds, wages, event fees and rent, and adds ticket income and the cost recovered from salvageable returns. Replaying rolls back the whole business including books, commitments, service records and balances.
 
+## Handhelds and linked games
+
+Earlier v2 shops acquire an empty handheld record. The reader rejects partial records. The Finch board retains a personal best, Kit’s challenge and a return date independently of the racing record. Flight attempts have no price or settlement.
+
+Toast Patrol reserves five distinct available units in order (Zip, Toast, Zip, Toast, lead). Each Zip includes batteries. The host fits them on reservation. A reservation survives restart and blocks admission until played or released. A completed round stores the number of correct pairs plus one, leaving zero for an unpaid day. This determines ticket income in cents and the same operation releases the five units into the backroom. Check the board before hosting again. A linked GX rally uses the existing paid league and returns its gear at the daily report.
+
+The guest cannot issue business commands. Only the host settles. Addresses, pairing codes and unfinished turns stay out of the save. Disconnecting leaves completed turns on the live host. Restarting the host restarts play on the original reservation. If saving fails after a result, keep the shop open and retry saving. Use the original backup group for rollback.
+
 ## Upgrade and recovery
 
 Native saves use `user://shop-floor.json`. Personal shop exports use the Godot directory `replay-junction-floor-v1`. Browser saves use `replay-junction.shop-floor.v1` in the same origin and profile. The illustrated game's checkpoint is separate.

@@ -65,7 +65,7 @@ def configure(project, scheme, bundle, release=False):
 
 
 def check_privacy(output, project):
-    """Check the local-only baseline. Revisit declarations when capabilities change."""
+    """Check the template baseline before adding the one reviewed LAN purpose."""
     manifest = plistlib.loads((output / 'PrivacyInfo.xcprivacy').read_bytes())
     if (project.count('PrivacyInfo.xcprivacy in Resources') != 2 or
             manifest.get('NSPrivacyTracking') is not False or
@@ -82,7 +82,8 @@ def check_privacy(output, project):
     info = app / 'ReplayJunction-Info.plist'
     settings = plistlib.loads(info.read_bytes())
     if (plistlib.loads((app / 'ReplayJunction.entitlements').read_bytes()) or
-            settings.get('UIBackgroundModes') or settings.get('UIFileSharingEnabled')):
+            settings.get('UIBackgroundModes') or settings.get('UIFileSharingEnabled') or
+            'NSBonjourServices' in settings):
         raise ValueError('Review new capabilities before exporting')
     # The template adds three empty purpose strings. The shop uses none of these APIs.
     for key in ('NSCameraUsageDescription', 'NSMicrophoneUsageDescription',
@@ -91,6 +92,9 @@ def check_privacy(output, project):
             del settings[key]
     if any(key.endswith('UsageDescription') for key in settings):
         raise ValueError('Review permissions and purpose strings before exporting')
+    settings['NSLocalNetworkUsageDescription'] = (
+        'Connect to a nearby player on your Wi-Fi network for the optional Toast Patrol and GX Team Rally games.'
+    )
     info.write_bytes(plistlib.dumps(settings, sort_keys=False))
 
 
