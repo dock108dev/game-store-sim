@@ -12,6 +12,7 @@ const ICON = preload("res://first_person/shop_icon.svg")
 const Art = preload("res://first_person/fixtures.gd")
 const Workbench = preload("res://first_person/workbench.gd")
 var case_side := ""
+var allocation := ""
 var cash_note := 0
 var fold_gap := 14.0
 const DOCK_WIDTH = 534
@@ -270,10 +271,11 @@ func prep(col: BoxContainer):
 	if d.event:
 		note(col,"Tonight  •  "+store.EVENTS[d.event].name,GOLD)
 	var remaining = d.items.values().filter(func(i): return i.location=="backroom" and i.available_day<=d.day).size()
-	var occupied := 0
-	for i in d.items.values():
-		if i.location=="shelf":
-			occupied += store.catalog[i.product].width
+	var occupied = store.occupied_spaces()
+	if d.hold and d.hold.unit and d.carried!=d.hold.unit:
+		var unit = d.items[d.hold.unit]
+		var cue = "Ready" if unit.location=="shelf" else "Unpack" if unit.location=="box" else "Due day %d"%unit.available_day if unit.available_day>d.day else "Display"
+		note(col,"%s • %s #%s for day %d"%[d.hold.name,cue,d.hold.unit,d.hold.day],GOLD)
 	if d.carried!="":
 		var item = d.items[d.carried]
 		var info = store.catalog[item.product]
@@ -282,6 +284,8 @@ func prep(col: BoxContainer):
 			label = "Tap a free slot"
 		if d.stack:
 			label = "Tray · %d left"%(d.stack.size()+1)
+		if d.hold.get("unit")==d.carried:
+			label = "%s #%s"%[d.hold.name,d.carried]
 		var title = row(col)
 		note(title,info.name,WHITE,16)
 		text(title,label,13,SKY)
@@ -304,7 +308,7 @@ func prep(col: BoxContainer):
 		return
 	if copies:
 		text(col,"Two starter packs" if d.day==1 and d.next_id==7 and copies==6 else "Delivery ready",19,WHITE,true)
-		text(col,"%d copies"%copies + ("  •  Walk to delivery" if d.settings.hints else ""),14,SKY)
+		text(col,("%d copy"%copies if copies==1 else "%d copies"%copies) + ("  •  Walk to delivery" if d.settings.hints else ""),14,SKY)
 		primary = button(col,"Unpack delivery","receive","",true)
 		if d.day==1 and d.settings.hints:
 			button(col,"Preview $8 posters  ·  Desk / Upgrades","preview","posters")
@@ -352,7 +356,7 @@ func trading(col: BoxContainer, scanning: bool):
 				status = buyer.name+"  /  "+store.catalog[buyer.product].name
 				break
 	if not first and trade:
-		status = d.seller.name+" wants to sell a disc"
+		status = d.seller.name+" offers "+store.catalog[d.seller.product].name
 	elif not first and not complete:
 		for buyer in d.customers.values():
 			if buyer.state=="leaving" and buyer.decision in ["unavailable","decline"]:
@@ -360,6 +364,8 @@ func trading(col: BoxContainer, scanning: bool):
 				break
 	if first:
 		status = first.name+"  /  "+store.catalog[d.items[first.item].product].name
+		if d.hold.get("unit") in first.basket:
+			status = "%s • Pickup #%s"%[first.name,d.hold.unit]
 		if first.basket.size()==3: status += " ×2"
 		if first.addon!="": status += " + "+store.catalog[first.addon].name
 	note(title,status,WHITE)
@@ -694,10 +700,11 @@ func supplier_page():
 		var box = item_card(id,"%s • %s • Guide %s\n%d on hand  /  %d inbound"%[title.platform,title.type,money(title.reference),available,arriving])
 		var unlock = (2 if d.day<=2 else 4) if id=="gx" else title.release - int(id in ["zip","arc"])
 		var eta = "Today" if title.release==d.day else "Tomorrow"
-		if title.type=="Console" and d.day==title.release-1: eta = "Prepay tomorrow"
+		if title.type=="Console" and d.day==title.release-1: eta = "Due tomorrow"
 		var caption = eta+"  •  "+money(title.cost)
 		if d.day<unlock: caption = "Orders day %d"%unlock
-		var buy = button(box,caption,"order",id)
+		var advance = title.type=="Console" and d.day==title.release-1
+		var buy = button(box,caption,"review_delivery" if advance else "order",id)
 		buy.disabled = d.phase!="prep" or d.day<unlock or title.cost>d.cash or (title.type=="Console" and d.day<=title.release and available+arriving>0)
 		if title.type=="Game" and title.release<d.day and d.rush_day!=d.day:
 			button(box,"Rush today  •  "+money(title.cost+400),"rush",id).disabled = d.phase!="prep" or d.cash<title.cost+400
@@ -787,6 +794,14 @@ func pages(which: String):
 		"Customer": customer_page()
 		"Requests": requests_page()
 		"Supplier": supplier_page()
+		"Review delivery":
+			var title = store.catalog[allocation]
+			note(list,"One "+title.name+"  /  Day %d"%title.release,GOLD,18)
+			note(list,"Batteries included" if allocation=="zip" else "One pad, power and AV included")
+			note(list,"Pay now. The order is final and arrives tomorrow. A pickup earns money only when you charge the buyer.")
+			note(list,"Till after order   "+money(d.cash-title.cost),MINT)
+			button(list,"Prepay "+money(title.cost),"order",allocation,true).disabled = d.cash<title.cost
+			button(list,"Cancel • no charge","page","Calendar")
 		"Walk":
 			note(list,"Walk to this fixture? Move manually to stop at any time.",WHITE,17)
 			button(list,"Walk over","walk","",true)
@@ -818,12 +833,12 @@ func pages(which: String):
 				var items = d.items.keys().filter(func(id): return d.items[id].product==product)
 				if items.is_empty():
 					continue
-				var box = item_card(product,"%d copies  /  %d on shelf"%[items.size(),count_at("shelf",product)])
+				var box = item_card(product,"%d %s  /  %d on shelf"%[items.size(),"copy" if items.size()==1 else "copies",count_at("shelf",product)])
 				for id in items:
 					var i = d.items[id]
 					var location = "In hand" if d.carried==id else ("Day %d"%i.available_day if i.available_day>d.day else i.location.capitalize())
 					if id in d.stack: location = "In tray"
-					if d.hold.get("unit","")==id: location = "Held"
+					if d.hold.get("unit","")==id: location = "%s #%s"%[d.hold.name,id]
 					var tag = money(i.price) if i.price else "Unpriced"
 					var b = button(box,"%s  ·  %s  ·  %s"%[location,i.condition.capitalize(),tag],"pick",id)
 					b.disabled = d.phase not in ["prep","open"] or (d.phase=="open" and i.location!="backroom") or i.location not in ["shelf","backroom"] or d.carried!="" or i.available_day>d.day
@@ -921,8 +936,10 @@ func pages(which: String):
 			note(list,"Sam can counter once." if seller.name=="Sam" else "In a hurry. A low offer may end the deal.",GOLD)
 			note(list,"Cash guide %s  •  On hand %s\nResell tomorrow. Back parks this quote."%[money(store.trade_value(seller.product,seller.condition,seller.parts)),money(d.cash)])
 			if d.day == 1 and seller.product == "curb":
-				note(list,"Blair • Tomorrow I can pay $16 for a tested Curb. Can you save me this one?",GOLD)
-				if not d.hold:
+				if d.hold.get("name")=="Blair":
+					note(list,"Promised to Blair • Buy a working Curb, then display it tomorrow for $16 or less.",MINT)
+				elif not d.hold:
+					note(list,"Blair • Tomorrow I can pay $16 for a tested Curb. Can you save me this one?",GOLD)
 					button(list,"Promise Blair a copy","pin","Blair")
 			match seller.status:
 				"ready":
@@ -975,9 +992,10 @@ func calendar_page():
 				if count_at("transit",id):
 					note(box,"Prepaid • arrives day %d"%date,MINT)
 				elif day==date-1 and d.phase=="prep":
-					button(box,"Prepay for tomorrow • "+money(p.cost),"order",id).disabled = p.cost>d.cash
+					button(box,"Review tomorrow’s order • "+money(p.cost),"review_delivery",id).disabled = p.cost>d.cash
 				elif date==day and (id=="gx" or d.items.values().any(func(i): return i.product == id) or d.phase!="prep"):
-					note(box,"Allocation closed • reorder day %d"%(date+1),GOLD)
+					var sold = d.receipts.any(func(r): return r.lines.any(func(line): return line.product==id))
+					note(box,("Sold out" if sold else "Allocation closed")+" • reorder day %d"%(date+1),GOLD)
 				else:
 					note(box,"One box • prepay day %d for launch"%[date-1] if day<date else "Launch stock available before opening")
 
@@ -1074,7 +1092,7 @@ func report():
 		note(list,"Credit issued %s • Used %s • Restored %s"%[money(d.service.credit_issued),money(d.service.credit_used),money(d.service.credit_restored)])
 	note(list,"Credit outstanding • "+money(store.Service.outstanding(d.service)))
 	if d.clerk:
-		note(list,"Clerk restocked %d copies."%d.restocked)
+		note(list,"Clerk restocked %d %s."%[d.restocked,"copy" if d.restocked==1 else "copies"])
 	if d.event_done:
 		note(list,"Jo • Keep serving the regulars. We lose two racers per idle day after one slow shift.")
 	note(list,"Promises  •  %d kept  /  %d broken"%[d.kept,d.broken])

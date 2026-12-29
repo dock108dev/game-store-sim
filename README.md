@@ -9,7 +9,7 @@ It’s January 2003. You have $75, two starter packs and an empty display in a m
 3. During service use **Desk → Stock** to fetch backroom copies. Visit the trade counter to inspect Sam’s racer. Offer $8 for a good copy and confirm. **Requests** lets you promise Blair a tested $16 copy for tomorrow. The shop pauses while you read.
 4. Serve all three shoppers and count the till. With Sam paid you should have $127. On Thursday use **Supplier** before opening. The $90 cart includes Fury, a second pad and Friday’s GX. The $69 cart buys Fury and a used rack. You can also buy just Fury. A GX needs two neighboring spaces in one row. **Talk** before scanning to offer Jo a spare pad. Keep one for Casey if you promised a set.
 5. Display tested copies on the second rack to advertise used games. Save a GX and a spare pad for Casey if you chose hardware. Visit Requests after each pickup to plan the next one. Earn 16 reputation to buy the $95 booth. It ties up an actual GX and Curb until close. If a racing fan leaves empty-handed, check **Requests** for a pickup. After the last seller leaves, **Desk** lets you call Kit starting Thursday. Watch for replacement costs and failed boot tests.
-6. Watch the rent countdown. Tuesday’s report deducts $150 once. If you fall short, confirm **Replay this week** to restore the protected start of the week. Keep playing on day eight. The later January releases and services are still in development.
+6. Watch the rent countdown. Tuesday’s report deducts $150 once. If you fall short, confirm **Replay this week** to restore the protected start of the week. Keep playing on day eight. Check **Desk → Calendar** for launch dates and your next weekly goal.
 
 | Input | Move | Look | Interact |
 | --- | --- | --- | --- |
@@ -18,13 +18,21 @@ It’s January 2003. You have $75, two starter packs and an empty display in a m
 
 Walking manually cancels an automatic walk. Opening the desk pauses the shop. The game saves locally after actions and resumes on launch. See [inventory and save recovery](encounter/first_person/SAVES.md) before moving a prior shop. Native development runs use `user://shop-floor.json`. Exports and the older first-week game use separate saves. Web saves belong to the browser profile and site.
 
+## Running January
+
+- **Tray** at receiving lets you carry up to six spaces of stock in one walk. Use **To bay**, then tap each empty slot. Change the sticker on each copy before placing it. A yellow pickup tag names the buyer and the exact unit.
+- **Calendar** shows upcoming orders. Prepaying for a launch box spends real till cash. Review the delivery before committing. A promise reserves a copy for a customer and earns nothing until checkout. Watch for Zip Pocket on January 10, Arc Disc on January 15 and Vector Station on January 27.
+- **Service desk** handles returns for seven shifts starting the next morning. An $8 offer can instead issue $9.60 credit to that seller. When they come back, checkout draws their balance first. Keep cash available for refunds and parts.
+- **Upgrades** lets you reposition a loaded display before opening. Preview the layout, turn the bay, then apply it. A $12 clerk can restock for a shift at 30 reputation. Expanding costs $210 and raises rent to $185 starting with the next full week. You can keep the original unit.
+- **Weekly books** keeps the last four weekly summaries. Compare operating profit with cash left after restocking, rent and upgrades. Keep taking orders after the fourth Tuesday.
+
 ## From an empty unit to a LAN night
 
 Begin with bare walls, one eight-slot rack, a register and two sealed starter packs. Visit **Desk → Upgrades** before opening. Posters ($8), palms ($15) and signs ($28) use real till money. Decor is optional and has no effect on sales. A used rack opens eight more slots. The next unit adds two more displays and enough room for a second booth. The remodel refits the walls, floor and lights.
 
 At 16 reputation, buy the $95 demo booth. Unpack a spare GX and Curb and open **Desk → Race nights**. Set up the demo, then book Jo’s four-person time trial for $10. The fee is paid immediately. Close admission and serve the remaining shoppers. During the event, watch from the aisle, race a lap yourself or finish the night to collect ticket money. Counting the till returns the same equipment to your backroom.
 
-For linked play, buy the next unit and the $145 LAN booth with its crossover cable. You need two unreserved GX sets and two copies of Curb. The shop simulates local races between guests. At 52 reputation, host eight racers for $25 and collect $40 in tickets. At 85, spend $60 to run a twelve-person community cup, collect $84 and keep a trophy on the counter. You can stay small and skip every event.
+For linked play, buy the next unit and the $145 LAN booth with its crossover cable. You need two unreserved GX sets and two copies of Curb. The shop simulates local races between guests. At 52 reputation, host up to eight racers for $25 and collect up to $40 in tickets. At 85, spend $60 to run a twelve-person community cup, collect up to $84 and keep a trophy on the counter. You can stay small and skip every event.
 
 ## Play from source
 
@@ -45,6 +53,14 @@ Requires Python 3 and the installed Godot engine:
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s encounter/scripts -p 'test_*.py' -v
 python3 encounter/scripts/validate.py --ci
+```
+
+For the input-driven opening week, import once, then keep the game window focused. This replay sets only the visitor seed and accelerates game time. It saves frames and the disposable business under `encounter/.godot/input-week-*`. The separate month check reloads both businesses through day 29 using Store commands.
+
+```sh
+godot --headless --path encounter --editor --import --quit
+godot --path encounter --fixed-fps 30 --script res://first_person/test_week_input.gd -- --seed 174288
+godot --headless --path encounter --fixed-fps 30 --script res://first_person/test_month.gd
 ```
 
 The validator uses isolated synthetic saves. See [local development](docs/02-technical/local-development.md#validation) for the larger check set, engine overrides and output locations.
