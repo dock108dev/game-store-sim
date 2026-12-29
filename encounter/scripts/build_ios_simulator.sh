@@ -37,4 +37,5 @@ app="$PWD/DD/Build/Products/Release-iphonesimulator/Duo.app"
 xcrun vtool -show-build "$app/Duo" | grep 'platform IOSSIMULATOR'
 cmp web/index.pck "$app/web/index.pck"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$3"
+test "$(plutil -extract UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes raw "$app/Info.plist")" = "false"
 echo "Built $app"

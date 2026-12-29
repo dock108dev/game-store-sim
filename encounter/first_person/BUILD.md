@@ -76,6 +76,16 @@ Select iPhone Duo in Device Hub. Use **Closed**, **Partially Open** and **Open**
 
 The simulator target packages the Shop Web export inside a local WKWebView. It loads bundled files at `replay://shop/index.html` without a server. WebKit storage belongs to this app and origin. Deleting the app can erase that save. The script runs the existing Shop iOS export for its checks and app icons. Its signing message applies only to the separate device project. Simulator play does not establish native iOS storage, device performance or signing.
 
+### Recover a stalled simulator
+
+Keep the app installed. The simulator withholds taps until the Web export has started, WebGL has a context and the view shows a nonuniform frame. A startup timeout (30 seconds), later display stall, context loss or WebKit process failure opens the native retry screen. Tap the main message to reopen the same local save. If audio startup repeatedly times out, **Reopen without sound** bypasses Web Audio for this session only. The next ordinary launch tries sound again. Recovery depends on the last successful save. A timeout alone cannot identify an audio fault.
+
+Compare the same simulator binary using the regular launch above and this diagnostic control. Capture the first visible frame, rotate and interrupt the game before and after payment. Confirm an unpaid $75 scan can resume or be rescanned, then reopen at $95 with one receipt for a $20 sale. Record normal and silent results separately. For a Duo screenshot select the active display listed by `xcrun simctl io "$device" enumerate`.
+
+```sh
+xcrun simctl launch --terminate-running-process "$device" "$bundle" --silent-diagnostic
+```
+
 ### Native arm64 simulator diagnosis
 
 The official 4.6.2 Debug simulator archive advertised arm64 in its manifest but contained only x86_64. Inspect the actual slice with `xcrun lipo -archs "$out/ReplayJunction.xcframework/ios-arm64_x86_64-simulator/libgodot.a"`. For native debugging, build the missing slice from the [matching Standard source](https://godotengine.org/download/archive/4.6.2-stable/) with SCons in its own directory. Use the following commands only on a fresh export with the Intel-only simulator archive.
