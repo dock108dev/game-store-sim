@@ -896,7 +896,7 @@ func _migrate(d: Dictionary) -> bool:
 	d.legacy_margin = d.margin
 	d.appraised = d.day > 1
 	for i in d.items.values():
-		if not i is Dictionary or i.has("seller"):
+		if not i is Dictionary or i.has("seller") or i.get("location") in ["transit","demo"]:
 			return false
 		i.seller = ""
 		if not _fields(i, COPY) or not catalog.has(i.product):
@@ -960,6 +960,8 @@ func _migrate(d: Dictionary) -> bool:
 		if c.item:
 			c.basket = [c.item]
 	if d.seller:
+		if d.seller.has("name") or d.seller.has("unit") or d.seller.has("inspected"):
+			return false
 		d.seller.name = "Sam"
 		d.seller.inspected = d.seller.get("status") in ["accepted","completed","counter"]
 		d.seller.unit = str(d.next_id - 1) if d.seller.get("status") == "completed" else ""
@@ -1065,8 +1067,12 @@ func save_to(path: String) -> bool:
 		var old := _read(path)
 		if _parse(old).is_empty():
 			return _fail("Previous save protected. Check storage or recover via Desk.")
-		if JSON.parse_string(old).version == 1 and not has_save(path, ".v1") and not _write(path, ".v1", old):
-			return _fail("Cannot back up the old shop. Free space and retry.")
+		if JSON.parse_string(old).version == 1:
+			if has_save(path, ".v1"):
+				if _read(path, ".v1") != old:
+					return _fail("An earlier backup belongs to another shop. Preserve both before migrating.")
+			elif not _write(path, ".v1", old):
+				return _fail("Cannot back up the old shop. Free space and retry.")
 		if not _write(path, ".bak", old):
 			return _fail("Cannot back up the last save. Check storage and retry.")
 	var encoded := JSON.stringify(data, "", false, true)
