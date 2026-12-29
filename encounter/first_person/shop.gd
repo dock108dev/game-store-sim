@@ -435,6 +435,9 @@ func act(cmd: String, arg: String):
 	if cmd=="flip":
 		shop.flip()
 		return
+	if cmd=="back" and (hud.page in ["Components","Godot license"] or hud.page.begins_with("License · ")):
+		hud.show_page("Privacy & licenses")
+		return
 	if cmd=="stop":
 		cancel_walk()
 		return
