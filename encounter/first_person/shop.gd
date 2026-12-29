@@ -34,7 +34,7 @@ var aimed := -1
 var aimed_width := 1
 const REACH := 1.85
 var placed = []
-var beep = AudioStreamPlayer.new()
+var sounds = preload("res://first_person/shop_audio.gd").new()
 
 
 func _ready():
@@ -45,7 +45,7 @@ func _ready():
 	add_child(crowd)
 	add_child(layer)
 	layer.add_child(hud)
-	add_child(beep)
+	add_child(sounds)
 	hud.action.connect(act)
 	if store.has_save(save_path) and not store.load_from(save_path):
 		failed_save = true
@@ -192,6 +192,7 @@ func _notification(what):
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT:
 			paused = true
+			sounds.update(true,true,false,0.0)
 			if preview.id:
 				preview.cancel(self)
 				hud.show_page("Upgrades")
@@ -209,13 +210,16 @@ func _process(delta):
 	if shop.league:
 		shop.league.set_process(not paused and not demo and hud.page=="")
 	if paused or demo or hud.page!="":
+		sounds.update(store.data.settings.mute,paused or demo!=null,false,delta)
 		return
 	var move = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	move += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),
 		float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))+hud.stick
 	if move and pending:
 		cancel_walk()
+	var previous: Vector3 = shop.camera.position
 	shop.walk(move,delta)
+	sounds.update(store.data.settings.mute,false,shop.camera.position!=previous,delta)
 	if not pending and (store.data.phase == "prep" or store.data.carried) and shop.path.is_empty():
 		var aim := target_slot(get_viewport().get_visible_rect().get_center())
 		if aim >= 0 and store.data.carried and not store.fits(aim, aimed_width):
@@ -237,7 +241,7 @@ func _process(delta):
 		if cache!=status():
 			save_progress()
 			if cache.size() == status().size() and cache.count("waiting") > status().count("waiting"):
-				tone(false, 740)
+				feedback("door")
 			if store.data.missed>missed and store.data.stockouts and store.request_name()=="Sid":
 				hud.toast("Sid wants a copy. Offer a pickup in Requests.")
 			elif store.data.missed>missed:
@@ -582,7 +586,7 @@ func dispatch(cmd: String, arg: String):
 		"stock":
 			ok = store.stock(int(arg) if arg else -1)
 			if ok:
-				tone(false)
+				feedback("stock")
 				msg = "On display  ·  %d of %d spaces filled"%[hud.count_at("shelf"),store.capacity()]
 		"put": ok = store.pick("")
 		"adjust","suggest":
@@ -599,7 +603,7 @@ func dispatch(cmd: String, arg: String):
 			ok = store.scan(arg)
 			if ok:
 				restore_scan()
-				tone(true)
+				feedback("scan")
 		"sale":
 			if not scan_ready() or arg!=crowd.scanning_id: return
 			ok = store.sale(arg)
@@ -607,12 +611,13 @@ func dispatch(cmd: String, arg: String):
 				receipt = "PAID\n"+HUD.money(d.customers[arg].offer)
 				msg = "+"+HUD.money(d.customers[arg].offer)+"   /   "+str(d.sold)+" sold"
 				clear_scan()
-				tone(false, 980)
+				feedback("receipt")
 		"trade":
 			if not store.inspect_trade():
 				hud.toast(store.error,true)
 				return
 			save_progress()
+			sounds.play("trade")
 			hud.show_page("Trade-in")
 			refresh_hud()
 			return
@@ -728,6 +733,10 @@ func dispatch(cmd: String, arg: String):
 		hud.toast(store.error,true)
 		refresh_hud()
 		return
+	if cmd in ["receive","pick","offer","purchase","refuse"]:
+		sounds.play(cmd)
+	if cmd=="setting" and arg=="mute":
+		sounds.update(d.settings.mute,paused,false,0.0)
 	if not keep: hud.hide_page()
 	if cmd != "visit":
 		save_progress()
@@ -754,22 +763,7 @@ func clear_scan():
 		scan_case = null
 
 
-# Short non-musical scanner chirp and case click.
-func tone(scanner: bool, hz := 0):
+func feedback(id: String):
 	if store.data.settings.haptic and OS.has_feature("mobile"):
 		Input.vibrate_handheld(22)
-	if store.data.settings.mute or DisplayServer.get_name()=="headless": return
-	var samples := PackedByteArray()
-	var rate = 22050
-	var n = 2400 if scanner else 1100
-	samples.resize(n*2)
-	for i in n:
-		var x = i/float(n)
-		var pulse = sin(TAU*(hz if hz else 1210 if scanner else 330-210*x)*i/rate)
-		samples.encode_s16(i*2,int(pulse*5400*minf(1,x*40)*pow(1-x,2)))
-	var clip = AudioStreamWAV.new()
-	clip.mix_rate = rate
-	clip.format = AudioStreamWAV.FORMAT_16_BITS
-	clip.data = samples
-	beep.stream = clip
-	beep.play()
+	sounds.play(id)

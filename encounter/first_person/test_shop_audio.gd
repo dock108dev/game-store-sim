@@ -1,0 +1,25 @@
+extends SceneTree
+const Effects = preload("res://first_person/shop_audio.gd")
+
+func _initialize():
+	call_deferred("run")
+
+func run():
+	var mix = Effects.new()
+	root.add_child(mix)
+	for id in mix.LENGTH:
+		var clip = mix.clip(id)
+		assert(clip == mix.clip(id))
+		assert(clip.get_length() > 0)
+		assert((clip.loop_mode == AudioStreamWAV.LOOP_FORWARD) == (id == "room"))
+	assert(mix.clip("scan").data!=mix.clip("receipt").data)
+	for i in 4:
+		mix.update(false,false,true,.5)
+		mix.play("scan")
+		mix.play("receipt")
+		if DisplayServer.get_name()!="headless":
+			assert(mix.enabled and mix.room.playing and mix.feet.playing and mix.cue.playing)
+		mix.update(i%2==0,i%2==1,false,.3)
+		assert(not mix.enabled and not mix.room.playing and not mix.feet.playing and not mix.cue.playing)
+	print("Audio cache, room loop, mute and interruption passed")
+	quit()
