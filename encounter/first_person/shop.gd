@@ -27,6 +27,7 @@ var touch_origin = {}
 var cache = []
 var paused = false
 var receipt = ""
+var preview = preload("res://first_person/preview.gd").new()
 var walk_offer := ""
 var aimed := -1
 var aimed_width := 1
@@ -121,6 +122,7 @@ func resize():
 		scale_factor = minf(area.size.x/720,area.size.y/420)
 	shop.camera.fov = clampf(76-ratio*6,64,80) if ratio>=.8 else 86
 	shop.frame_hand()
+	preview.resize(self)
 	layer.scale = Vector2.ONE*scale_factor
 	layer.offset = area.position
 	hud.size = (area.size/scale_factor).floor()
@@ -177,6 +179,10 @@ func _notification(what):
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT:
 			paused = true
+			if preview.id:
+				preview.cancel(self)
+				hud.show_page("Upgrades")
+				refresh_hud()
 			if demo: demo.set_process(false)
 			cancel_drag()
 			save_progress()
@@ -439,6 +445,19 @@ func tap(p: Vector2):
 
 
 func act(cmd: String, arg: String):
+	if preview.id:
+		if cmd=="upgrade" and arg!=preview.id: return
+		if cmd not in ["back","upgrade"]: return
+		preview.cancel(self)
+		hud.show_page("Upgrades")
+		refresh_hud()
+		if cmd=="back": return
+	if cmd=="preview":
+		if not demo and not paused and not pending and preview.start(self,arg):
+			cancel_drag()
+			hud.preview_id = arg
+			hud.show_page("Preview")
+		return
 	var d = store.data
 	if demo: return
 	if cmd=="walk":
@@ -639,7 +658,6 @@ func dispatch(cmd: String, arg: String):
 			if ok:
 				shop.rebuild(d.upgrades)
 				apply_owner()
-				shop.travel("home")
 				msg = store.upgrades[arg].name+" installed"
 		"demo":
 			if not d.demo:

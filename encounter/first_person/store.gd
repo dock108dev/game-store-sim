@@ -255,19 +255,29 @@ func invest(route: String) -> bool:
 	return ok
 
 
-func upgrade(id: String) -> bool:
-	error = ""
+func upgrade_blocker(id: String) -> String:
 	if data.phase != "prep" or not upgrades.has(id) or id in data.upgrades:
-		return _fail("This improvement is unavailable.")
+		return "This improvement is unavailable."
 	var option: Dictionary = upgrades[id]
 	if id == "expand" and "rack" not in data.upgrades:
-		return _fail("Buy the second rack first.")
+		return "Buy the second rack first."
 	if id == "link" and ("expand" not in data.upgrades or "demo" not in data.upgrades):
-		return _fail("Install a demo booth and open the next unit first.")
+		return "Install a demo booth and open the next unit first."
 	if data.rep < option.rep:
-		return _fail("Requires %d reputation." % option.rep)
+		return "Requires %d reputation." % option.rep
 	if data.cash < option.cost:
-		return _fail("Not enough cash.")
+		return "Not enough cash."
+	return ""
+
+
+func can_upgrade(id: String) -> bool:
+	return upgrade_blocker(id).is_empty()
+
+
+func upgrade(id: String) -> bool:
+	error = upgrade_blocker(id)
+	if error: return false
+	var option: Dictionary = upgrades[id]
 	_pay(option.cost)
 	data.upgrades.append(id)
 	if id == "remodel":

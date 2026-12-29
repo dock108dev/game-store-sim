@@ -55,7 +55,7 @@ class ValidationRunnerTests(unittest.TestCase):
         names = [call.args[2] for call in run.call_args_list]
         self.assertEqual(names, ['import', 'week-state', 'week-regressions', 'ssot',
                                  'security', 'storage', 'first-person-league',
-                                 'first-person-growth', 'price-request',
+                                 'first-person-growth', 'first-person-preview', 'price-request',
                                  'presentation-headless', 'restart-flow',
                                  'first-person-visitors', 'first-person-shop'])
         self.assertTrue(all('--headless' in call.args[3] for call in run.call_args_list))

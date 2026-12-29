@@ -30,6 +30,7 @@ var alert_timer := 0.0
 var large := false
 var contrast := false
 var clock: Label
+var preview_id := ""
 
 
 func _ink(tint: Color) -> Color:
@@ -253,6 +254,8 @@ func prep(col: BoxContainer):
 		text(col,"Two starter packs" if d.day==1 and d.next_id==7 and copies==6 else "Delivery ready",19,WHITE,true)
 		text(col,"%d copies"%copies + ("  •  Walk to delivery" if d.settings.hints else ""),14,SKY)
 		primary = button(col,"Unpack delivery","receive","",true)
+		if d.day==1 and d.settings.hints:
+			button(col,"Preview $8 posters  ·  Desk → Upgrades","preview","posters")
 		return
 	var line = row(col)
 	text(line,"Shelf  %d / %d"%[occupied,store.capacity()],16,WHITE,true).size_flags_horizontal = SIZE_EXPAND_FILL
@@ -392,6 +395,9 @@ func show_page(which: String, keep := false):
 	cleanup(overlay)
 	reset_stick()
 	page = which
+	if which=="Preview":
+		show_preview()
+		return
 	overlay = ColorRect.new()
 	overlay.color = Color("08122fab")
 	add_child(overlay)
@@ -415,6 +421,26 @@ func show_page(which: String, keep := false):
 	scroll.set_deferred("scroll_vertical",prior)
 	if is_instance_valid(alert):
 		alert.move_to_front()
+
+
+func show_preview():
+	main.hide()
+	overlay = Control.new()
+	add_child(overlay)
+	overlay.size = size
+	var u = store.upgrades[preview_id]
+	var panel = card(overlay,10)
+	var col = row(panel,true)
+	var title = "Preview  /  "+u.name
+	if preview_id in ["expand","link"]: title += " + prerequisites"
+	note(col,title,GOLD)
+	var actions = row(col)
+	button(actions,"Back","back")
+	var buy = button(actions,"Buy "+money(u.cost)+"  ·  Rep %d"%u.rep,"upgrade",preview_id,true)
+	buy.size_flags_horizontal = SIZE_EXPAND_FILL
+	buy.disabled = not store.can_upgrade(preview_id)
+	var w = minf(size.x-20,490)
+	set_place(panel,(size.x-w)*.5,size.y-126,w,114)
 
 
 func item_card(product: String, detail: String) -> VBoxContainer:
@@ -652,9 +678,9 @@ func pages(which: String):
 				text(box,u.name,17,WHITE,true)
 				note(box,u.description)
 				var b = button(box,"Installed" if id in d.upgrades else "Buy %s  ·  Rep %d"%[money(u.cost),u.rep],"upgrade",id)
-				b.disabled = d.phase!="prep" or id in d.upgrades or u.cost>d.cash or u.rep>d.rep \
-					or (id=="expand" and "rack" not in d.upgrades) \
-					or (id=="link" and ("expand" not in d.upgrades or "demo" not in d.upgrades))
+				b.disabled = not store.can_upgrade(id)
+				if id not in d.upgrades and d.phase=="prep":
+					button(box,"Preview in shop","preview",id)
 			demo_buttons()
 		"Close","Open":
 			if which=="Close":
