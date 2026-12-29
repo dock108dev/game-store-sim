@@ -134,7 +134,7 @@ func _input(event):
 func activate(b: Button, cmd: String, arg: String):
 	if not b.is_visible_in_tree() or b.disabled:
 		return
-	if cmd in ["sale", "purchase", "refuse"]:
+	if cmd in ["sale", "purchase", "refuse", "credit", "refund", "exchange", "repair", "retest"]:
 		if not valid_press:
 			return
 		if pointer_origin.is_finite() and Time.get_ticks_msec() < repeat_until and pointer_origin.distance_to(previous_point) < 28:
@@ -375,7 +375,7 @@ func trading(col: BoxContainer, scanning: bool):
 			button(actions,"Till","table")
 		button(actions,"Talk","page","Customer")
 		if scanning:
-			primary = button(actions,"Charge "+money(first.offer),"sale",d.queue.front(),true)
+			primary = button(actions,"Charge "+money(first.offer-store.credit_tender(first)),"sale",d.queue.front(),true)
 	elif store.can_finalize():
 		primary = button(actions,"Count the till","finalize","",true)
 	elif d.phase=="open" and complete and not trade:
@@ -774,6 +774,7 @@ func pages(which: String):
 				button(list,"Call Kit about a used racer","invite")
 			for target in ["Requests","Stock","Supplier","Upgrades","Settings","Calendar","Weekly books","How to play"]:
 				button(list,target,"page",target)
+			button(list,"Service desk","page","Service desk")
 			button(list,"Race nights","page","Race nights")
 			demo_buttons()
 			var places = row(list)
@@ -842,7 +843,7 @@ func pages(which: String):
 				note(box,u.description)
 				var b = button(box,"Installed" if id in d.upgrades else "Buy %s  ·  Rep %d"%[money(u.cost),u.rep],"upgrade",id)
 				b.disabled = not store.can_upgrade(id)
-				if id not in d.upgrades and d.phase=="prep":
+				if id not in d.upgrades and d.phase=="prep" and not store.Service.TOOLS.has(id):
 					button(box,"Preview in shop","preview",id)
 			demo_buttons()
 		"Close","Open":
@@ -852,6 +853,33 @@ func pages(which: String):
 			else:
 				note(list,"No copies on display. Shoppers can only buy from the rack. Open anyway?",WHITE)
 				button(list,"Open empty shop","open","empty")
+		"Service desk":
+			note(list,"Trade credit • "+money(store.Service.outstanding(d.service)),GOLD,17)
+			for who in d.service.balances:
+				note(list,who+" • "+money(d.service.balances[who]))
+			note(list,"Refund the original tender within seven days. Returned stock stays off sale until repaired and tested.")
+			if d.phase != "prep":
+				note(list,"Come back before opening for returns and repairs.",GOLD)
+				return
+			for id in d.items:
+				var item = d.items[id]
+				if item.location != "quarantine": continue
+				note(list,"#"+id+"  "+store.catalog[item.product].name+" • Quarantined",RED)
+				if id in d.service.jobs:
+					var job = d.service.jobs[id]
+					button(list,"Test and wipe • day %d"%job.ready,"retest",id).disabled = job.ready>d.day or "mat" not in d.upgrades
+				elif store.catalog[item.product].trade:
+					var part = store.Service.part_for(item.product)
+					button(list,"Repair tonight • "+money(store.catalog[part].cost),"repair",id).disabled = "bench" not in d.upgrades
+				else:
+					note(list,"Opened supplies cannot be resold.")
+			for id in d.service.sales:
+				var line = d.service.sales[id]
+				note(list,"Day %d • %s • #%s %s"%[line.day,line.buyer,id,store.catalog[line.product].name])
+				var substitute = store.Service.replacement(d,id)
+				if substitute:
+					button(list,"Exchange for #"+substitute,"exchange",id+"|"+line.receipt+"|"+substitute)
+				button(list,"Refund %s + %s credit"%[money(line.price-line.credit),money(line.credit)],"refund",id+"|"+line.receipt)
 		"Trade-in":
 			var seller = d.seller
 			var item = store.catalog[seller.product]
@@ -862,10 +890,16 @@ func pages(which: String):
 				"worn":"Visible wear, cracked case, no booklet."
 			}
 			if seller.unsafe:
-				note(list,"Deep ring scratch. Boot failed twice. Pass on this disc.",RED,17)
+				note(list,"Stick drift and failed buttons. Return the pad." if item.type=="Accessory" else "Deep ring scratch. Boot failed twice. Pass on this disc.",RED,17)
 				button(list,"Return unreadable copy","refuse","",true)
 				return
-			if seller.parts:
+			if item.type != "Game":
+				note(list,item.platform+" test mat • Both sticks centered. Buttons respond.",MINT)
+				if item.type == "Console":
+					note(list,"Power, disc read and video pass. Settings and saves wiped.",WHITE)
+					if seller.parts:
+						note(list,"Missing Arc AV lead. Bench lead tested. Replacement "+money(seller.parts)+" charged once at purchase.",GOLD)
+			elif seller.parts:
 				note(list,"Boot passed. "+condition[seller.condition]+" Replacement case costs "+money(seller.parts)+".",WHITE)
 				if seller.asking + seller.parts > seller.resale:
 					note(list,"At asking price you lose "+money(seller.asking + seller.parts - seller.resale)+" even at guide.",RED)
@@ -888,7 +922,9 @@ func pages(which: String):
 					note(list,"Agreed with "+seller.name,GOLD,18)
 					button(list,"Accepted "+money(seller.accepted),"agreed").disabled = true
 					var total = seller.accepted + seller.parts
-					button(list,("Pay with parts " if seller.parts else "Pay ")+money(total),"purchase","",true)
+					var tender = row(list)
+					button(tender,"Pay "+money(total),"purchase","",true).size_flags_horizontal = SIZE_EXPAND_FILL
+					button(tender,money(store.credit_bid())+" credit","credit").size_flags_horizontal = SIZE_EXPAND_FILL
 			button(list,"Pass on trade","refuse")
 		"Calendar": calendar_page()
 		"Weekly books": week_books()
@@ -1018,6 +1054,12 @@ func report():
 		button(list,"Weekly books","page","Weekly books")
 	if d.reorder and not failed:
 		note(list,"Check tomorrow’s supplier for "+store.catalog[d.reorder].name+".",GOLD)
+	if d.service.exchanges:
+		note(list,"%d exchanges • Replacement cost %s, recovered %s"%[d.service.exchanges,money(d.service.exchange_basis),money(d.service.replaced_basis)])
+	if d.service.refunds or d.service.credit_used or d.service.credit_issued:
+		note(list,"Returns %s • Cost recovered %s"%[money(d.service.refunds),money(d.service.returned_cost)])
+		note(list,"Credit issued %s • Used %s • Restored %s"%[money(d.service.credit_issued),money(d.service.credit_used),money(d.service.credit_restored)])
+	note(list,"Credit outstanding • "+money(store.Service.outstanding(d.service)))
 	if d.clerk:
 		note(list,"Clerk restocked %d copies."%d.restocked)
 	if d.event_done:

@@ -669,10 +669,11 @@ func dispatch(cmd: String, arg: String):
 				feedback("scan")
 		"sale":
 			if not scan_ready() or arg!=crowd.scanning_id: return
+			var received = d.customers[arg].offer - store.credit_tender(d.customers[arg])
 			ok = store.sale(arg)
 			if ok:
 				receipt = "PAID\n"+HUD.money(d.customers[arg].offer)
-				msg = "+"+HUD.money(d.customers[arg].offer)+"   /   "+str(d.sold)+" sold"
+				msg = "+"+HUD.money(received)+"   /   "+str(d.sold)+" sold"
 				clear_scan()
 				feedback("receipt")
 		"trade":
@@ -688,8 +689,22 @@ func dispatch(cmd: String, arg: String):
 			ok = store.offer(int(arg))
 			keep = d.seller.status!="refused"
 			if not keep: msg = "Offer declined"
-		"purchase":
-			ok = store.purchase_used()
+		"exchange":
+			var fields = arg.split("|")
+			ok = fields.size() == 3 and Store.Service.exchange(store,fields[0],fields[1],fields[2])
+			msg = "Exchanged • Original held for service"
+		"refund":
+			var fields = arg.split("|")
+			ok = fields.size() == 2 and Store.Service.refund(store,fields[0],fields[1])
+			msg = "Refunded • Copy held for service"
+		"repair":
+			ok = Store.Service.repair(store,arg)
+			msg = "Parts bought • Retest tomorrow"
+		"retest":
+			ok = Store.Service.retest(store,arg)
+			msg = "Passed • Saves wiped • Ready to label"
+		"purchase","credit":
+			ok = store.purchase_used(cmd == "credit")
 			msg = "Purchased. Ready to sell tomorrow."
 		"refuse": ok = store.refuse()
 		"close": ok = store.close()
@@ -804,6 +819,7 @@ func dispatch(cmd: String, arg: String):
 		hud.toast(store.error,true)
 		refresh_hud()
 		return
+	if cmd == "credit": sounds.play("purchase")
 	if cmd in ["receive","pick","offer","purchase","refuse"]:
 		sounds.play(cmd)
 	if cmd=="setting" and arg=="mute":
