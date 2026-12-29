@@ -3,7 +3,7 @@ extends RefCounted
 ## split tender even if the account changes before the item comes back.
 const EMPTY = {"balances":{}, "sales":{}, "jobs":{}, "credit_units":{},
 	"credit_issued":0, "credit_used":0, "credit_restored":0,
-	"refunds":0, "returned_cost":0, "opening_credit":0, "parts":0}
+	"refunds":0, "returned_cost":0, "opening_credit":0, "parts":0, "exchanges":0, "exchange_basis":0, "replaced_basis":0}
 const LINE = {"day":0,"buyer":"","receipt":"","product":"","cost":0,"price":0,"credit":0}
 const JOB = {"ready":0,"part":"","paid":0}
 const TOOLS = {"mat":{"name":"Test mat","cost":2500,"rep":8,"description":"Check consoles, pads, leads and storage before resale."},
@@ -19,7 +19,7 @@ static func outstanding(s: Dictionary) -> int:
 
 static func advance(d: Dictionary):
 	var s: Dictionary = d.service
-	for key in ["refunds","returned_cost","credit_issued","credit_used","credit_restored","parts"]:
+	for key in ["refunds","returned_cost","credit_issued","credit_used","credit_restored","parts","exchanges","exchange_basis","replaced_basis"]:
 		s[key] = 0
 	s.opening_credit = outstanding(s)
 	s.credit_units = {}
@@ -63,6 +63,40 @@ static func refund(store, id: String, receipt: String) -> bool:
 	s.refunds += line.price
 	s.returned_cost += line.cost
 	s.sales.erase(id)
+	return true
+
+
+static func replacement(d: Dictionary, id: String) -> String:
+	var line = d.service.sales.get(id)
+	if not line: return ""
+	for key in d.items:
+		var item = d.items[key]
+		if item.product == line.product and item.location == "backroom" and item.available_day <= d.day \
+				and item.kind == "new" and key != d.carried and key not in d.stack and key != d.hold.get("unit"):
+			return key
+	return ""
+
+
+# An even exchange passes the same tender to the substitute. Returning
+# the original ID twice cannot produce a second refund or another item.
+static func exchange(store, id: String, receipt: String, substitute: String) -> bool:
+	var d = store.data
+	var s = d.service
+	var line = s.sales.get(id)
+	if d.phase != "prep" or not line or line.receipt != receipt or line.day >= d.day or not substitute or replacement(d,id) != substitute:
+		return store._fail("Choose a matching, unreserved replacement from the backroom.")
+	var basis: int = d.items[substitute].cost
+	d.items.erase(substitute)
+	var item: Dictionary = store.COPY.duplicate()
+	item.merge({"product":line.product,"cost":line.cost,"kind":"used","condition":"worn",
+		"location":"quarantine","seller":line.buyer,"available_day":d.day},true)
+	d.items[id] = item
+	s.exchanges += 1
+	s.exchange_basis += basis
+	s.replaced_basis += line.cost
+	s.sales.erase(id)
+	line.cost = basis
+	s.sales[substitute] = line
 	return true
 
 
@@ -121,7 +155,7 @@ static func valid(store, d: Dictionary) -> bool:
 	for id in s.credit_units:
 		var amount = s.credit_units[id]
 		var item = d.items.get(id)
-		if not item is Dictionary or not (amount is int or amount is float) or amount != int(amount) or amount <= 0 or amount > item.get("cost",0):
+		if not item is Dictionary or not (item.get("cost") is float or item.get("cost") is int) or not (amount is int or amount is float) or amount != int(amount) or amount <= 0 or amount > item.get("cost",0):
 			return false
 		s.credit_units[id] = int(amount)
 		issued += int(amount)
@@ -129,7 +163,7 @@ static func valid(store, d: Dictionary) -> bool:
 		return false
 	for id in s.sales:
 		var line = s.sales[id]
-		if not store._fields(line,LINE) or d.items.has(id) or id != str(int(id)) or int(id)<=0 or int(id)>=d.next_id:
+		if not id is String or not store._fields(line,LINE) or d.items.has(id) or id != str(int(id)) or int(id)<=0 or int(id)>=d.next_id:
 			return false
 		if not store.catalog.has(line.product) or not line.receipt or not line.buyer or line.day < maxi(1,d.day-7) or line.day>d.day or line.credit>line.price or line.price<100 or line.price>99999 or not line.cost:
 			return false
@@ -139,7 +173,7 @@ static func valid(store, d: Dictionary) -> bool:
 		var item = d.items.get(id)
 		if not store._fields(job,JOB) or not item is Dictionary or item.get("location")!="quarantine" or "bench" not in d.upgrades:
 			return false
-		if not store.catalog.has(job.part) or job.paid != store.catalog[job.part].cost or job.ready>d.day+1 or job.ready<1:
+		if not store.catalog.has(job.part) or job.part != part_for(item.get("product","")) or job.paid != store.catalog[job.part].cost or job.ready>d.day+1 or job.ready<1:
 			return false
 		waiting += int(job.ready>d.day)
 	return waiting <= 2

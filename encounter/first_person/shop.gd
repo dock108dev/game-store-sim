@@ -689,6 +689,10 @@ func dispatch(cmd: String, arg: String):
 			ok = store.offer(int(arg))
 			keep = d.seller.status!="refused"
 			if not keep: msg = "Offer declined"
+		"exchange":
+			var fields = arg.split("|")
+			ok = fields.size() == 3 and Store.Service.exchange(store,fields[0],fields[1],fields[2])
+			msg = "Exchanged • Original held for service"
 		"refund":
 			var fields = arg.split("|")
 			ok = fields.size() == 2 and Store.Service.refund(store,fields[0],fields[1])
@@ -815,6 +819,7 @@ func dispatch(cmd: String, arg: String):
 		hud.toast(store.error,true)
 		refresh_hud()
 		return
+	if cmd == "credit": sounds.play("purchase")
 	if cmd in ["receive","pick","offer","purchase","refuse"]:
 		sounds.play(cmd)
 	if cmd=="setting" and arg=="mute":

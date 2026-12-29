@@ -134,7 +134,7 @@ func _input(event):
 func activate(b: Button, cmd: String, arg: String):
 	if not b.is_visible_in_tree() or b.disabled:
 		return
-	if cmd in ["sale", "purchase", "refuse", "credit", "refund", "repair", "retest"]:
+	if cmd in ["sale", "purchase", "refuse", "credit", "refund", "exchange", "repair", "retest"]:
 		if not valid_press:
 			return
 		if pointer_origin.is_finite() and Time.get_ticks_msec() < repeat_until and pointer_origin.distance_to(previous_point) < 28:
@@ -876,6 +876,9 @@ func pages(which: String):
 			for id in d.service.sales:
 				var line = d.service.sales[id]
 				note(list,"Day %d • %s • #%s %s"%[line.day,line.buyer,id,store.catalog[line.product].name])
+				var substitute = store.Service.replacement(d,id)
+				if substitute:
+					button(list,"Exchange for #"+substitute,"exchange",id+"|"+line.receipt+"|"+substitute)
 				button(list,"Refund %s + %s credit"%[money(line.price-line.credit),money(line.credit)],"refund",id+"|"+line.receipt)
 		"Trade-in":
 			var seller = d.seller
@@ -887,10 +890,16 @@ func pages(which: String):
 				"worn":"Visible wear, cracked case, no booklet."
 			}
 			if seller.unsafe:
-				note(list,"Deep ring scratch. Boot failed twice. Pass on this disc.",RED,17)
+				note(list,"Stick drift and failed buttons. Return the pad." if item.type=="Accessory" else "Deep ring scratch. Boot failed twice. Pass on this disc.",RED,17)
 				button(list,"Return unreadable copy","refuse","",true)
 				return
-			if seller.parts:
+			if item.type != "Game":
+				note(list,item.platform+" test mat • Both sticks centered. Buttons respond.",MINT)
+				if item.type == "Console":
+					note(list,"Power, disc read and video pass. Settings and saves wiped.",WHITE)
+					if seller.parts:
+						note(list,"Missing Arc AV lead. Bench lead tested. Replacement "+money(seller.parts)+" charged once at purchase.",GOLD)
+			elif seller.parts:
 				note(list,"Boot passed. "+condition[seller.condition]+" Replacement case costs "+money(seller.parts)+".",WHITE)
 				if seller.asking + seller.parts > seller.resale:
 					note(list,"At asking price you lose "+money(seller.asking + seller.parts - seller.resale)+" even at guide.",RED)
@@ -1045,6 +1054,8 @@ func report():
 		button(list,"Weekly books","page","Weekly books")
 	if d.reorder and not failed:
 		note(list,"Check tomorrow’s supplier for "+store.catalog[d.reorder].name+".",GOLD)
+	if d.service.exchanges:
+		note(list,"%d exchanges • Replacement cost %s, recovered %s"%[d.service.exchanges,money(d.service.exchange_basis),money(d.service.replaced_basis)])
 	if d.service.refunds or d.service.credit_used or d.service.credit_issued:
 		note(list,"Returns %s • Cost recovered %s"%[money(d.service.refunds),money(d.service.returned_cost)])
 		note(list,"Credit issued %s • Used %s • Restored %s"%[money(d.service.credit_issued),money(d.service.credit_used),money(d.service.credit_restored)])
