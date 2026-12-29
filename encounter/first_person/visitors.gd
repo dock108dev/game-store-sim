@@ -4,6 +4,7 @@ extends RefCounted
 const LINE_LIMIT = 3
 const LINE_STEP = 0.45
 # Seconds per leg on each of Crowd's four rack routes.
+const DEMO_BROWSE := [4.5, 3.6, 6.8, 5.8]
 const ENTRY = [2.65, 3.65, 5.2, 4.55]
 const TO_COUNTER = [1.05, 1.9, 2.05, 2.75]
 const FROM_RACK = [2.8, 4.0, 4.6, 5.3]
@@ -24,6 +25,7 @@ func step(delta: float) -> void:
 		for id in state.data.customers:
 			_buyer(id, state.data.customers[id], dt)
 		_seller(state.data.seller, dt)
+		state.next_seller()
 
 
 func _buyer(id: String, c: Dictionary, dt: float) -> void:
@@ -39,17 +41,19 @@ func _buyer(id: String, c: Dictionary, dt: float) -> void:
 					active += 1
 			if active < LINE_LIMIT:
 				c.state = "arriving"
-				c.fixture = _rack_for(c.product)
+				c.fixture = _rack_for(c)
 		"arriving":
-			c.t = minf(1.0, c.t + dt / ENTRY[c.fixture])
+			c.t = minf(1.0, c.t + dt / (4.0 if c.demo else ENTRY[c.fixture]))
 			if c.t == 1.0:
 				c.t = 0.0
 				c.state = "browsing"
 		"browsing":
-			c.t = minf(1.0, c.t + dt / 1.35)
+			c.t = minf(1.0, c.t + dt / (DEMO_BROWSE[c.fixture] if c.demo else 1.35))
 			if c.t == 1.0:
 				_choose(id, c)
 		"queued":
+			if c.demo:
+				state.data.demo_wait += dt
 			if c.t < 1.0:
 				c.t = minf(1.0, c.t + dt / TO_COUNTER[c.fixture])
 			elif not c.settled:
@@ -57,51 +61,20 @@ func _buyer(id: String, c: Dictionary, dt: float) -> void:
 				c.line = move_toward(c.line, target, dt / LINE_STEP)
 				c.settled = c.line == target
 		"leaving":
-			var duration: float = 2.5 if c.decision == "sold" else FROM_RACK[c.fixture]
+			var duration: float = 2.5 if c.decision in ["sold","declined"] else FROM_RACK[c.fixture]
 			c.t = minf(1.0, c.t + dt / duration)
 			if c.t == 1.0:
 				c.state = "gone"
 
 
-func _available(c: Dictionary, product: String) -> bool:
-	return c.location == "shelf" and c.product == product
-
-
-func _rack_for(product: String) -> int:
-	# Choose a rack by condition-adjusted value. With no matches the visitor
-	# still checks New Arrivals before leaving.
-	var rack := 0
-	var best := INF
-	for item in state.data.items.values():
-		if _available(item, product):
-			var relative: float = item.price / float(state.resale(product, item.condition))
-			if relative < best:
-				rack = floori(item.slot / 8.0)
-				best = relative
-	return rack
+func _rack_for(c: Dictionary) -> int:
+	var ids: Array = state.selection(c)
+	return floori(state.data.items[ids[0]].slot / 8.0) if ids else 0
 
 
 func _choose(id: String, c: Dictionary) -> void:
 	c.t = 0.0
-	c.decision = "unavailable"
-	for key in state.data.items:
-		var item: Dictionary = state.data.items[key]
-		if not _available(item, c.product) or floori(item.slot / 8.0) != c.fixture:
-			continue
-		c.decision = "decline"
-		if item.price * 100 > c.budget_percent * state.resale(c.product, item.condition):
-			continue
-		if c.item == "" or item.price < c.offer:
-			c.item = key
-			c.offer = item.price
-	if c.item == "":
-		state.data.missed += 1
-		c.state = "leaving"
-		return
-	state.data.items[c.item].location = "customer"
-	c.decision = "buy"
-	c.state = "queued"
-	state.data.queue.append(id)
+	state.reserve(id)
 
 
 func _seller(row: Dictionary, dt: float) -> void:
@@ -129,16 +102,31 @@ func people() -> Array:
 			"browsing": route = "browse"
 			"queued": route = "queue" if c.t == 1.0 else "to_counter"
 			"leaving": route = "out"
+		var unit = state.data.items.get(c.item, {})
+		var extra = state.data.items[c.basket[1]] if c.basket.size() > 1 else {}
+		if c.decision == "sold":
+			for receipt in state.data.receipts:
+				if receipt.id == id:
+					unit = _sold_copy(receipt.lines[0])
+					if receipt.lines.size() == 2:
+						extra = _sold_copy(receipt.lines[1])
 		result.append({
 			"id": id, "appearance": c.appearance, "product": c.product,
 			"fixture": c.fixture, "slot": state.data.queue.find(id), "line": c.line,
-			"carrying": c.decision in ["buy", "sold"], "route": route, "t": c.t,
+			"demo":c.demo, "unit":unit, "extra":extra, "from_till":c.decision in ["sold","declined"],
+			"carrying": c.decision in ["buy","sold"], "route": route, "t": c.t,
 		})
 	var row: Dictionary = state.data.seller
 	if not row.is_empty() and row.t > 0.0:
 		result.append({
-			"id": "seller-%d" % state.data.day, "appearance": 6, "product": row.product,
+			"id": "seller-%d" % state.data.day, "appearance": 6 if row.name == "Sam" else 5, "product": row.product,
+			"unit":{"product":row.product,"kind":"used","condition":row.condition,"price":0},
 			"fixture": 0, "slot": -1, "line": -1.0, "carrying": row.status != "completed",
 			"route": "seller", "t": row.t,
 		})
 	return result
+
+func _sold_copy(line: Dictionary) -> Dictionary:
+	var copy := line.duplicate()
+	copy.kind = "new" if line.condition == "new" else "used"
+	return copy

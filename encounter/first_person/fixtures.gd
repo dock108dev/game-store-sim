@@ -1,14 +1,27 @@
 extends RefCounted
 ## One surface per texture for static shop fittings, including the slatwall
 ## hardware and rows of stock. +Z is the local customer-facing side.
-const LATER = preload("res://first_person/store.gd").LATER_RELEASES
+static var products := preload("res://first_person/catalog.gd").products()
+const LATER = ["street","glass","skate","bug","nova","reef"]
+const PACKS = preload("res://first_person/packs.svg")
+const PACK_REGIONS = {
+	"pad":Rect2(.502,.004,.246,.492), "card":Rect2(.752,.004,.246,.492),
+	"av":Rect2(.002,.504,.246,.492), "power":Rect2(.252,.504,.246,.492),
+	"tap":Rect2(.502,.504,.246,.492), "cloth":Rect2(.752,.504,.246,.492),
+}
+const TAGLINES = {
+	"curb":"RUN THE CITY", "tide":"CHART A NEW SEA", "orbit":"TEAM UP FOR TWO",
+	"fury":"VERSUS MODE", "gx":"ONE PAD + POWER + AV", "card":"8 MB MEMORY",
+	"pad":"PLAYER TWO", "signal":"LIGHT THE WAY", "rally":"RACE TOGETHER",
+}
 const RELEASES = preload("res://first_person/releases.png")
 const COVERS = preload("res://first_person/covers.png")
 
 const WALL = preload("res://first_person/mural.png")
 const SURFACES = preload("res://first_person/surfaces.png")
 const COUNTER = Rect2(.506,.006,.485,.483)
-const CARTON = Rect2(.004,.505,.49,.49)
+# Blank kraft paper above the old shipping label. Leave a margin for filtering.
+const KRAFT = Rect2(.054,.521,.13,.061)
 const AD = Rect2(.507,.506,.487,.487)
 const Week = preload("res://week_content.gd")
 const WHITE = Color("fff9e6")
@@ -90,13 +103,35 @@ func countertop(p: Vector3, size: Vector2):
 
 
 func carton():
-	box(Vector3.ZERO,Vector3(.408,.314,.366),Color("ae7946"))
-	print_face(Vector3(0,0,.184),Vector2(.409,.315),SURFACES,CARTON)
-	face(surface(SURFACES),local*Vector3(0,.158,0),local.basis.x*.406,-local.basis.z*.365,Color.WHITE,Rect2(.016,.557,.11,.085))
-	box(Vector3(0,.16,0),Vector3(.07,.003,.365),Color("a36535"))
-	box(Vector3(0,.162,0),Vector3(.003,.001,.365),Color("75472e"))
-	for x in [-1,1]:
-		face(surface(SURFACES),local*Vector3(.205*x,0,0),-local.basis.z*x*.365,local.basis.y*.315,Color.WHITE,Rect2(.318,.508,.17,.25))
+	var paper := surface(SURFACES)
+	var ink := surface(null)
+	var tape := Color("a36535")
+	for side in [-1,1]:
+		face(paper,local*Vector3(0,.157*side,0),local.basis.x*.408,-local.basis.z*.366*side,Color.WHITE,KRAFT)
+		face(paper,local*Vector3(0,0,.183*side),local.basis.x*.408*side,local.basis.y*.314,Color.WHITE,KRAFT)
+		face(paper,local*Vector3(.204*side,0,0),-local.basis.z*.366*side,local.basis.y*.314,Color.WHITE,KRAFT)
+		box(Vector3(0,.105,.184*side),Vector3(.07,.105,.002),tape)
+		# A pair of upright arrows printed on each short end.
+		var across: Vector3 = -local.basis.z*side
+		var up := local.basis.y
+		var center := local*Vector3(.205*side,0,0)
+		face(ink,center-up*.084,across*.185,up*.014,INK)
+		for offset in [-.045,.045]:
+			var base: Vector3 = center+across*offset
+			face(ink,base,across*.019,up*.128,INK)
+			for tip in [-1,1]:
+				face(ink,base+across*tip*.017+up*.052,
+					(across+up*tip)*.009,(up-across*tip)*.04,INK)
+	box(Vector3(0,.158,0),Vector3(.07,.003,.366),tape)
+	box(Vector3(0,.16,0),Vector3(.003,.001,.366),Color("75472e"))
+	# A fictional store waybill and decorative bars with no tracking data.
+	box(Vector3(-.103,0,.185),Vector3(.167,.183,.003),WHITE)
+	box(Vector3(-.103,.079,.187),Vector3(.167,.025,.002),Color("057573"))
+	sign_text(Vector3(-.103,.025,.189),"REPLAY\nJUNCTION",.026,INK,true)
+	for i in 20:
+		face(ink,local*Vector3(-.169+i*.007,-.05,.188),
+			local.basis.x*(.005 if i%3 else .002),local.basis.y*.042,INK)
+	box(Vector3(.119,-.055,.185),Vector3(.129,.056,.003),RED,Basis(Vector3.BACK,.17))
 
 
 func print_face(p: Vector3, size: Vector2, image: Texture2D, region := FULL, tint := Color.WHITE):
@@ -128,42 +163,90 @@ static func sleeve(product: String) -> Texture2D:
 
 static func region(product: String) -> Rect2:
 	if LATER.has(product):
-		return cover(LATER.keys().find(product))
+		return cover(LATER.find(product))
 	return cover(5 if product=="fury" else Week.PRODUCTS.find(product))
 
 
-static func make_case(product: String, tag := "", used := false) -> Node3D:
+static func footprint(product: String) -> int:
+	return products[product].width
+
+
+static func unit(item: Dictionary) -> Node3D:
+	var price: int = item.get("price",0)
+	var tag := "$%.2f"%(price*.01) if price else ""
+	return make_case(item.product,tag,item.get("kind","new")=="used",item.get("condition","good"))
+
+
+static func make_case(product: String, tag := "", used := false, condition := "good") -> Node3D:
 	var node = Node3D.new()
 	var art = new(node)
-	if product == "gx":
+	var info: Dictionary = products[product]
+	var wide := footprint(product)==2
+	var half := .145 if wide else .0725
+	var depth := .06 if wide else (.03 if product=="pad" else .0095)
+	node.set_meta("half_depth",depth)
+	if wide:
 		node.set_meta("console",true)
-		art.box(Vector3.ZERO,Vector3(.29,.198,.12),Color("171932"))
-		art.sign_text(Vector3(-.057,.03,.061),"GX",.08,WHITE,true)
-		art.sign_text(Vector3(0,-.067,.061),"GAME SYSTEM   /   128 BIT",.015)
-		art.print_face(Vector3(.084,.01,.061),Vector2(.09,.12),COVERS,cover(0))
-		if tag != "":
-			art.box(Vector3(.083,-.067,.062),Vector3(.102,.038,.003),YELLOW)
-			art.sign_text(Vector3(.083,-.067,.065),tag,.02,INK)
-		art.finish()
-		return node
-	var idx = 5 if product == "fury" else Week.PRODUCTS.find(product)
-	art.box(Vector3.ZERO,Vector3(.145,.198,.019),Color("151b2d"))
-	art.print_face(Vector3(0,-.006,.0097),Vector2(.139,.179),sleeve(product),region(product))
-	art.sign_text(Vector3(0,.09,.01),"GX    /    GAME SYSTEM",.009)
-	art.at(Vector3.ZERO, PI)
-	art.print_face(Vector3(0,.031,.0097),Vector2(.135,.10),sleeve(product),region(product))
-	for i in 6:
-		art.box(Vector3(-.01,-.032-i*.006,.01),Vector3(.108,.002,.001),METAL)
-	art.box(Vector3(.042,-.08,.01),Vector3(.044,.018,.001),WHITE)
-	for i in 12:
-		art.box(Vector3(.024+i*.003,-.08,.011),Vector3(.001 if i%3 else .002,.015,.001),INK)
-	if tag != "":
-		art.at()
-		art.box(Vector3(.041,-.069,.0102),Vector3(.053,.027,.001),YELLOW)
-		art.sign_text(Vector3(.041,-.069,.011),tag,.012,INK)
-		if used:
-			art.box(Vector3(-.045,.074,.0102),Vector3(.042,.016,.001),RED)
-			art.sign_text(Vector3(-.045,.074,.011),"USED",.011)
+	var title: String = info.name
+	art.box(Vector3.ZERO,Vector3(half*2,.198,depth*2),Color("171932"))
+	if wide:
+		art.sign_text(Vector3(-.082,.035,.061),"GX",.073,WHITE,true)
+		art.print_face(Vector3(.058,.008,.061),Vector2(.156,.089),PACKS,Rect2(.002,.004,.496,.492))
+		art.sign_text(Vector3(-.043,-.066,.061),"GAME SYSTEM   /   128 BIT",.012)
+	elif info.type == "Game" or info.type == "Print":
+		var cover_id: String = {"guide":"tide","guide2":"signal"}.get(product,product)
+		art.print_face(Vector3(0,-.006,.0097),Vector2(.139,.179),sleeve(cover_id),region(cover_id))
+		if info.type == "Print":
+			art.box(Vector3(0,.049,.0102),Vector3(.141,.032,.001),YELLOW)
+			art.sign_text(Vector3(0,.049,.011),"OFFICIAL GUIDE",.014,INK)
+	else:
+		var pack: Rect2 = PACK_REGIONS[product]
+		art.print_face(Vector3(0,.008,depth+.0002),Vector2(.139,.139),PACKS,pack)
+		art.box(Vector3(0,-.048,depth+.0005),Vector3(.14,.028,.0005),INK)
+		art.sign_text(Vector3(0,-.048,depth+.001),title,.013 if title.length()<13 else .010,WHITE,true)
+	if not wide:
+		art.sign_text(Vector3(0,.09,depth+.0005),"GX    /    GAME SYSTEM",.009)
+	# Spine type reads top to bottom. The reverse includes a manufacturer's label,
+	# product-specific feature line, compatibility strip and scannable side.
+	if depth > .02:
+		# A sealed hardware box has folded ends and printed side panels.
+		art.box(Vector3(0,.099,0),Vector3(half*2,.001,.002),INK)
+		for side in [-1,1]:
+			art.at(Vector3(side*half,0,0),side*PI/2)
+			art.box(Vector3(0,.073,0),Vector3(depth*2,.034,.001),Color("107375"))
+			art.sign_text(Vector3(0,.073,.001),"GX",.019,WHITE,true)
+	art.at(Vector3(-half-.0003,0,0),-PI/2)
+	var spine = art.sign_text(Vector3(0,-.016,0) if depth>.02 else Vector3.ZERO,title,.016 if depth>.02 else .011,WHITE)
+	spine.rotate_object_local(Vector3.BACK,-PI/2)
+	art.at(Vector3(0,0,-depth-.0004),PI)
+	art.box(Vector3.ZERO,Vector3(2*half-.005,.19,.0005),Color("273c57"))
+	art.sign_text(Vector3(0,.075,.001),title,.013 if title.length()<15 else .009,WHITE,true)
+	var feature: String = TAGLINES.get(product,info.type.to_upper())
+	art.box(Vector3(0,.046,.001),Vector3(2*half-.005,.028,.001),Color("107375"))
+	art.sign_text(Vector3(0,.046,.002),feature,.009)
+	for i in 2:
+		var bar := Vector3((i-.5)*.064,.006,.001)
+		art.box(bar,Vector3(.058,.029,.001),INK)
+		art.sign_text(bar+Vector3(0,0,.001),"GX" if not i else "NTSC",.013,YELLOW)
+	for i in 4:
+		art.box(Vector3(-.009,-.024-i*.006,.001),Vector3(.081 if i==3 else .108,.002,.001),METAL)
+	art.sign_text(Vector3(-.038,-.071,.001),"© 2003",.008)
+	var label_x := .094 if wide else .028
+	art.box(Vector3(label_x,-.071,.001),Vector3(.064,.036,.001),WHITE)
+	for i in 18:
+		var stripe := .001 if ((i+product.length())%3) else .002
+		art.box(Vector3(label_x-.025+i*.003,-.07,.002),Vector3(stripe,.026,.001),INK)
+	art.at(Vector3(0,0,depth+.001))
+	if tag:
+		var pos := Vector3(half-.034,-.073,0)
+		art.box(pos,Vector3(.062,.03,.001),YELLOW)
+		art.sign_text(pos+Vector3.BACK*.001,tag,.013,INK)
+	if used:
+		art.box(Vector3(-half+.034,.068,0),Vector3(.065,.028,.001),RED)
+		art.sign_text(Vector3(-half+.034,.068,.001),"USED\n"+condition.to_upper(),.009)
+		for i in {"good":2,"fair":4,"worn":8}.get(condition,2):
+			var scuff := Vector3(-half+.013+(i%2)*.005,-.086+i*.005,0)
+			art.box(scuff,Vector3(.018,.001,.001),METAL,Basis(Vector3.BACK,.45))
 	art.finish()
 	return node
 

@@ -4,13 +4,92 @@ Use [Godot 4.6.2 Standard](https://godotengine.org/download/archive/4.6.2-stable
 
 The Shop presets use the `shop_floor` feature. The shop reuses the original catalog and names from `week_content.gd`. Its continuing campaign, transactions and checkpoints live in `first_person/store.gd`. Native exports keep `shop-floor.json` in the `replay-junction-floor-v1` user directory. Web exports use the current site's local storage key `replay-junction.shop-floor.v1`. Clearing site data erases that progress. Saves do not sync across devices.
 
-## iPhone and iPad
+## Personal iPhone or iPad install
 
-1. Select **Shop iOS**. Leave **Export Project Only** selected. Godot requires a non-empty Team ID even to generate a project. The preset uses `YOURTEAMID` as a placeholder. Use a unique bundle identifier for your team if the development identifier is unavailable.
-2. Export to an empty directory with a simple project name such as `ReplayJunction`. Keep the generated resources and frameworks beside the Xcode project.
-3. On a Mac, open the generated `.xcodeproj`. In the app target’s **Signing & Capabilities**, choose your own development team. Select your connected device in Xcode and run the app.
+On a Mac, check [Xcode’s supported macOS and iOS versions](https://developer.apple.com/support/xcode/) and [Personal Team limits](https://developer.apple.com/support/compare-memberships/). Install Xcode, open it once, install the iOS platform if prompted and add your regular Apple Account in **Xcode → Settings → Accounts**. This development workflow needs no paid enrollment.
 
-This preset targets arm64 with Godot’s Compatibility renderer. A project export does not install or sign an app. Device checks should include touch input, safe areas and a size change while carrying a case.
+From the repository root, with Godot Standard at `/Applications/Godot.app`, choose a unique reverse-domain ID and keep it for future installs. Use a new output folder each time.
+
+```sh
+git rev-parse HEAD
+out="$HOME/ReplayJunction-$(date +%Y%m%d-%H%M%S)"
+python3 encounter/scripts/export_ios.py "$out" --bundle com.yourname.replayjunction &&
+open "$out/ReplayJunction.xcodeproj"
+```
+
+The script uses **Shop iOS** with **Export Project Only** and Debug. It points the shared scheme at the generated app target, clears the placeholder team and sets your bundle ID in the local project. It checks the privacy resources and icons and launches the game pack in desktop Godot with a disposable save. Look for **Verified shop, starter save and app icons** followed by a PCK checksum. Keep the adjacent PCK, frameworks and resources together. Godot requires a placeholder to export. Leave the checked-in preset alone and keep signing information local. Do not use the generated `export_options.plist` to distribute an app.
+
+1. Connect and unlock your iPhone. Trust the Mac and finish pairing in Xcode’s **Devices and Simulators**. If prompted, enable **Settings → Privacy & Security → Developer Mode**, restart and confirm.
+2. In the **ReplayJunction** app target under **Signing & Capabilities**, leave automatic signing enabled and choose your **Personal Team**. Resolve a bundle conflict by choosing a unique ID. Confirm **Edit Scheme → Run → Debug**, Apple Development signing and your phone as the destination. Press **⌘R**. If iOS asks you to trust your developer account, use **Settings → General → VPN & Device Management**.
+3. After the first launch, stop the debugger, disconnect the cable and launch from the Home Screen. Renew an expired profile by running again with the same team and bundle ID. Avoid deleting the app, which can erase local progress. Personal Team profiles are short-lived. Check Apple’s current limits before relying on a renewal date.
+
+**Check a disposable save.** Start at $75. Walk to delivery, unpack, pick up Curb, label it $20 and put it on display. Open, scan at the till, background and reopen before payment. Expect $75 and an unpaid sale or a safe rescan. Charge once, cold launch and confirm $95, one fewer copy and no second charge. Close and reopen day two. Repeat the installation with a newer source revision and the same identity over that save. Verify inventory, cash and day after launch. Record both revisions, device class, iOS, Xcode version and observed steps in [#21](https://github.com/dock108dev/game-store-sim/issues/21). Omit account, team, device and bundle identifiers. Keep longer-term renewal separate.
+
+### Diagnose a build before signing
+
+Run in the same shell after export. These checks use the iOS device SDK. The 4.6.2 template’s Godot simulator archive was x86_64 only despite its manifest. Do not assume support for an Apple silicon simulator.
+
+```sh
+cd "$out"
+xcodebuild -version
+xcodebuild -list -project ReplayJunction.xcodeproj
+xcrun lipo -archs ReplayJunction.xcframework/ios-arm64/libgodot.a
+xcrun lipo -archs MoltenVK.xcframework/ios-arm64/libMoltenVK.a
+xcodebuild -project ReplayJunction.xcodeproj -scheme ReplayJunction \
+  -configuration Debug -destination 'generic/platform=iOS' \
+  -derivedDataPath "$out/DerivedData" CODE_SIGNING_ALLOWED=NO build
+```
+
+Expect the **ReplayJunction** scheme, **arm64** twice and **BUILD SUCCEEDED**. Record that result, the source revision, template and Xcode versions in [#20](https://github.com/dock108dev/game-store-sim/issues/20). An unsigned build cannot run on the phone. If export fails or the scheme is missing, close Xcode, check the engine and template versions and export to another new folder. Reuse the bundle ID and select your team again. Avoid overlaying an existing project or copying target IDs from another export.
+
+- **Wrong command line tools**. In Xcode’s **Settings → Locations** select the installed full Xcode and confirm `xcrun --sdk iphoneos --show-sdk-version` returns a version. If the phone appears as unavailable, check that Xcode supports its OS.
+- **No profile or team**. Confirm the Apple Account, Personal Team, automatic signing, connected device and unique bundle ID. If your account has reached a free provisioning limit, check the [membership comparison](https://developer.apple.com/support/compare-memberships/) before retrying. Changing the ID creates a separate app and save container.
+- **Unexpected privacy, icon or pack check**. Keep the error message and revision for [#47](https://github.com/dock108dev/game-store-sim/issues/47). Use the official Standard engine and matching templates. A changed permission, library or save path needs review before continuing.
+
+Release engineering has a [separate unsigned rehearsal and archive checklist](APPLE.md). Keep using Debug for personal installation.
+
+## Play on the iPhone Duo simulator
+
+Use an Apple silicon Mac, Xcode with the Duo runtime, XcodeGen, and Godot 4.6.2 Standard with its iOS and single-threaded Web release templates. Check the actual destinations first. On Xcode 27.2 the Duo used a separate iOS 27.2 runtime. If the device is missing, use the [display lab](DISPLAYS.md).
+
+```sh
+xcrun simctl list runtimes
+xcrun simctl list devices available
+```
+
+From the repository root, set `device` to the **simulator** UDID. Use a dedicated bundle ID for this playtest. Keep the same ID and install over the app to retain progress.
+
+```sh
+device='YOUR_SIMULATOR_UDID'
+bundle=local.replayjunction.duo
+out="$HOME/ReplayJunction-Duo-$(date +%Y%m%d-%H%M%S)"
+bash encounter/scripts/build_ios_simulator.sh "$out" "$device" "$bundle" &&
+xcrun simctl bootstatus "$device" -b &&
+open "$(xcode-select -p)/../Applications/DeviceHub.app" &&
+xcrun simctl install "$device" "$out/Simulator/DD/Build/Products/Release-iphonesimulator/Duo.app" &&
+xcrun simctl launch "$device" "$bundle"
+```
+
+Select iPhone Duo in Device Hub. Use **Closed**, **Partially Open** and **Open** below the phone. Drag the stick to walk and drag the room to look. Try unpacking, picking up Curb, lowering its sticker to $19, placing it and opening. Scan Alex's case, close and reopen the Duo. Expect an unpaid $75 balance and **Charge $19**. Charge once and relaunch. Expect $94, one sale and five copies left.
+
+The simulator target packages the Shop Web export inside a local WKWebView. It loads bundled files at `replay://shop/index.html` without a server. WebKit storage belongs to this app and origin. Deleting the app can erase that save. The script runs the existing Shop iOS export for its checks and app icons. Its signing message applies only to the separate device project. Simulator play does not establish native iOS storage, device performance or signing.
+
+### Native arm64 simulator diagnosis
+
+The official 4.6.2 Debug simulator archive advertised arm64 in its manifest but contained only x86_64. Inspect the actual slice with `xcrun lipo -archs "$out/ReplayJunction.xcframework/ios-arm64_x86_64-simulator/libgodot.a"`. For native debugging, build the missing slice from the [matching Standard source](https://godotengine.org/download/archive/4.6.2-stable/) with SCons in its own directory. Use the following commands only on a fresh export with the Intel-only simulator archive.
+
+```sh
+# From the extracted godot-4.6.2-stable directory
+scons platform=ios target=template_debug arch=arm64 simulator=yes metal=no vulkan=no opengl3=yes scu_build=yes optimize=none debug_symbols=no -j8
+sim="$out/ReplayJunction.xcframework/ios-arm64_x86_64-simulator/libgodot.a"
+xcrun lipo -create "$sim" bin/libgodot.ios.template_debug.arm64.simulator.a -output "$sim.new" &&
+mv "$sim.new" "$sim" &&
+xcodebuild -project "$out/ReplayJunction.xcodeproj" -scheme ReplayJunction -configuration Debug \
+  -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$out/NativeDerivedData" \
+  IPHONEOS_DEPLOYMENT_TARGET=17.0 CODE_SIGN_IDENTITY=- build
+```
+
+This fixes the link step. On the tested Duo runtime, OpenGL ES used Apple's software renderer and the simulated Apple2 GPU fell below Godot's Apple4 Metal requirement. Use the WebKit build for play. Leave the installed templates and the device library intact.
 
 ## Desktop and browser
 

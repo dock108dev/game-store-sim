@@ -83,14 +83,19 @@ def run_basic_checks(work, output, render=False):
     run_check(work, output, 'import', ['--headless', '--editor', '--import', '--quit'])
     for name, script in [('week-state', 'test_week.gd'), ('week-regressions', 'test_week_regressions.gd')]:
         run_check(work, output, name, ['--headless', '--script', 'res://scripts/' + script])
+    run_check(work, output, 'first-person-adaptive',
+              ['--headless', '--fixed-fps', '30', '--script', 'res://first_person/test_adaptive.gd'])
     run_check(work, output, 'ssot', ['--headless', '--script', 'res://scripts/test_ssot.gd'])
     run_check(work, output, 'security', ['--headless', '--script', 'res://scripts/test_security.gd'])
     run_check(work, output, 'storage', ['--headless', '--script', 'res://scripts/test_storage.gd'])
+    for name in ['league', 'growth', 'preview']:
+        run_check(work, output, 'first-person-' + name,
+                  ['--headless', '--fixed-fps', '30', '--script', 'res://first_person/test_' + name + '.gd'])
     run_check(work, output, 'price-request', ['--headless', '--fixed-fps', '30', '--script', 'res://scripts/test_price_request.gd'])
     for mode in ['headless'] + (['normal', 'retina'] if render else []):
         run_check(work, output, 'presentation-' + mode, (['--headless'] if mode == 'headless' else []) + ['--fixed-fps', '30', '--script', 'res://scripts/test_presentation.gd'] + (['--', '--retina'] if mode == 'retina' else []))
     run_check(work, output, 'restart-flow', ['--headless', '--fixed-fps', '30', '--script', 'res://scripts/test_restart_flow.gd'])
-    for name in ['visitors', 'shop']:
+    for name in ['visitors', 'shop', 'bay', 'commerce']:
         run_check(work, output, 'first-person-' + name,
                   ['--headless', '--fixed-fps', '30', '--script', 'res://first_person/test_' + name + '.gd'])
 
@@ -123,6 +128,9 @@ def main():
             shutil.copytree(work / 'evidence', output / 'results',
                             ignore=shutil.ignore_patterns('frames'), dirs_exist_ok=True)
     if args.ci:
+        for name in ['service', 'lap']:
+            run_check(work, output, 'first-person-' + name,
+                      ['--headless', '--fixed-fps', '30', '--script', 'res://first_person/test_' + name + '.gd'])
         print(output)
         return
     for resume in [False, True]:

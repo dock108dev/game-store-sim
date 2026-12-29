@@ -1,0 +1,25 @@
+name: Duo
+options:
+  deploymentTarget:
+    iOS: '17.0'
+settings:
+  base:
+    GENERATE_INFOPLIST_FILE: YES
+    TARGETED_DEVICE_FAMILY: 1,2
+    CODE_SIGN_IDENTITY: "-"
+    SUPPORTED_PLATFORMS: iphonesimulator
+targets:
+  Duo:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - path: web
+        type: folder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(DUO_BUNDLE_ID)
+        INFOPLIST_KEY_CFBundleDisplayName: Replay Junction
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

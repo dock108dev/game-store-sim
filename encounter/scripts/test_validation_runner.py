@@ -53,10 +53,13 @@ class ValidationRunnerTests(unittest.TestCase):
         with patch.object(validate, 'run_check') as run:
             validate.run_basic_checks(Path('/synthetic/project'), Path('/synthetic/output'))
         names = [call.args[2] for call in run.call_args_list]
+        self.assertEqual(names.pop(3), 'first-person-adaptive')
         self.assertEqual(names, ['import', 'week-state', 'week-regressions', 'ssot',
-                                 'security', 'storage', 'price-request',
+                                 'security', 'storage', 'first-person-league',
+                                 'first-person-growth', 'first-person-preview', 'price-request',
                                  'presentation-headless', 'restart-flow',
-                                 'first-person-visitors', 'first-person-shop'])
+                                 'first-person-visitors', 'first-person-shop',
+                                 'first-person-bay', 'first-person-commerce'])
         self.assertTrue(all('--headless' in call.args[3] for call in run.call_args_list))
 
     def test_warning_alone_is_not_an_error(self):
