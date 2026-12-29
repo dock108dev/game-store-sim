@@ -166,8 +166,10 @@ func _road(x: float, scale_at_z: float) -> Vector2:
 	return Vector2(size.x*.5 + bend + lane_width*x*scale_at_z, lerpf(horizon, baseline, scale_at_z))
 
 
+# Four-point canvas primitives let the renderer batch the road and rails.
+# The car body below still needs polygon triangulation.
 func _strip(x: float, width: float, near_z: float, far_z: float, color: Color):
-	draw_colored_polygon([_road(x, near_z), _road(x+width, near_z), _road(x+width, far_z), _road(x, far_z)], color)
+	draw_primitive([_road(x, near_z), _road(x+width, near_z), _road(x+width, far_z), _road(x, far_z)], [color], [])
 
 
 func _draw():
@@ -189,7 +191,7 @@ func _draw():
 			var edge := _road(side*1.87, b)
 			var end := _road(side*1.87, a)
 			var bar := Vector2.UP*lane_width*.31
-			draw_colored_polygon([edge, end, end + bar*a, edge + bar*b], Color("46234a"))
+			draw_primitive([edge, end, end + bar*a, edge + bar*b], [Color("46234a")], [])
 			draw_line(edge+bar*b, end+bar*a, Color("fc6767"), maxf(1, lane_width*.027*a))
 	# Continuous road markings move toward the player.
 	for j in range(32, -2, -1):

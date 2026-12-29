@@ -37,3 +37,11 @@ The profiler prints a fresh `user://shop-profile-…` directory. Keep its files 
 Use the [device instructions](BUILD.md) to establish install and recovery. For performance record build configuration and exact hardware class, iOS, display modes, charge state, thermal starting state and whether a debugger is attached. Reproduce a busy expanded shop with at least 32 owned copies, visitors, seller, allocated demo gear and an earned twelve-person cup. Keep the same camera route and scenario across candidates. Record deviations from the scripted workload.
 
 Capture actual frame presentation and hitches with Instruments, time CPU work with Time Profiler, check resident memory and allocations after warmup and inspect available GPU and energy diagnostics. Record shader stalls, save pauses, thermal changes and battery behavior only where measured. Compare with a run outside the debugger. Open the supplier, change orientation, interrupt an unpaid scan, resume, charge once and reopen to verify the next action. Attach the device result separately from this source measurement.
+
+## Race feed comparison
+
+An offline Linux GL Compatibility trace isolated the two live race screens in a day-54 cup. With the camera and simulation fixed, a frame that refreshed both screens used 1,584 draw calls. Reusing both previous textures took 254. Disabling the crowd instead left 1,446. Keep both feeds and all guests. The road, lane markers and rails are quadrilaterals, so the race can submit four-point canvas primitives and let the engine batch them.
+
+A matched comparison at a second instant on the combined review used 720×420, seed 7 and two 512×360 feeds. The day-54 checkpoint had 17 owned units, four of them assigned. Hold the initial cup camera, disable automatic processing, step the league manually 90 times at 1/15 s and request three consecutive redraws of both subviewports. Using Godot 4.6.2 and Mesa llvmpipe, total draw calls dropped from 1,601 to 699. The feeds changed from 683 and 662 to 232 and 211. Total primitives stayed at 89,856. The eight feed snapshots at steps 1, 21, 51 and 90 matched byte for byte. Compare the screen images directly. The surrounding crowd has its own animation state.
+
+This checks submission cost and visual continuity. The larger ten-minute workload above and actual device measurements remain separate.
