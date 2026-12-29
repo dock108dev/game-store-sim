@@ -3,6 +3,10 @@ extends RefCounted
 ## hardware and rows of stock. +Z is the local customer-facing side.
 static var products := preload("res://first_person/catalog.gd").products()
 const LATER = ["street","glass","skate","bug","nova","reef"]
+const JANUARY = preload("res://first_person/january.svg")
+const GRAPHICS = ["kite","worm","pearl","camp","turbo","toast","ring","grid","pet","ash",
+	"lake","vector","zip","arc","apad","link","aav","wheel","stick","case",
+	"cells","remote","acard","light","zine"]
 const PACKS = preload("res://first_person/packs.svg")
 const PACK_REGIONS = {
 	"pad":Rect2(.502,.004,.246,.492), "card":Rect2(.752,.004,.246,.492),
@@ -158,10 +162,14 @@ func sign_text(p: Vector3, words: String, height: float, col := WHITE, italic :=
 
 
 static func sleeve(product: String) -> Texture2D:
+	if product in GRAPHICS: return JANUARY
 	return RELEASES if LATER.has(product) else COVERS
 
 
 static func region(product: String) -> Rect2:
+	if product in GRAPHICS:
+		var cell := GRAPHICS.find(product)
+		return Rect2((cell%5)*.2+.001, floori(cell/5.0)*.2+.001, .198,.198)
 	if LATER.has(product):
 		return cover(LATER.find(product))
 	return cover(5 if product=="fury" else Week.PRODUCTS.find(product))
@@ -183,29 +191,44 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 	var info: Dictionary = products[product]
 	var wide := footprint(product)==2
 	var half := .145 if wide else .0725
-	var depth := .06 if wide else (.03 if product=="pad" else .0095)
+	var depth := .06 if wide else (.03 if product in ["zip","pad","apad","wheel","stick","wallet","case"] else .0095)
+	var platform: String = info.platform
+	var shell := Color("171932")
+	if platform=="Arc": shell = Color("6d6ea1")
+	if platform=="Zip": shell = Color("117b84")
+	if info.type=="Print":
+		shell = WHITE
+		depth = .005
 	node.set_meta("half_depth",depth)
 	if wide:
 		node.set_meta("console",true)
 	var title: String = info.name
-	art.box(Vector3.ZERO,Vector3(half*2,.198,depth*2),Color("171932"))
+	art.box(Vector3.ZERO,Vector3(half*2,.198,depth*2),shell)
 	if wide:
-		art.sign_text(Vector3(-.082,.035,.061),"GX",.073,WHITE,true)
-		art.print_face(Vector3(.058,.008,.061),Vector2(.156,.089),PACKS,Rect2(.002,.004,.496,.492))
-		art.sign_text(Vector3(-.043,-.066,.061),"GAME SYSTEM   /   128 BIT",.012)
+		art.sign_text(Vector3(-.082,.035,.061),platform,.059,WHITE,true)
+		if product == "arc":
+			art.print_face(Vector3(.061,.008,.061),Vector2(.113,.116),JANUARY,region(product))
+		else:
+			art.print_face(Vector3(.058,.008,.061),Vector2(.156,.089),PACKS,Rect2(.002,.004,.496,.492))
+		art.sign_text(Vector3(-.043,-.066,.061),"PAD  /  POWER  /  AV",.012)
 	elif info.type == "Game" or info.type == "Print":
-		var cover_id: String = {"guide":"tide","guide2":"signal"}.get(product,product)
-		art.print_face(Vector3(0,-.006,.0097),Vector2(.139,.179),sleeve(cover_id),region(cover_id))
-		if info.type == "Print":
+		var cover_id: String = {"guide":"tide","guide2":"signal","guide3":"reef"}.get(product,product)
+		art.print_face(Vector3(0,-.006,depth+.0002),Vector2(.139,.179),sleeve(cover_id),region(cover_id))
+		if cover_id in GRAPHICS:
+			art.box(Vector3(0,.052,depth+.001),Vector3(.14,.032,.001),INK)
+			art.sign_text(Vector3(0,.052,depth+.002),title.to_upper(),.011 if title.length()>12 else .014,WHITE,true)
+		elif info.type == "Print":
 			art.box(Vector3(0,.049,.0102),Vector3(.141,.032,.001),YELLOW)
 			art.sign_text(Vector3(0,.049,.011),"OFFICIAL GUIDE",.014,INK)
 	else:
-		var pack: Rect2 = PACK_REGIONS[product]
-		art.print_face(Vector3(0,.008,depth+.0002),Vector2(.139,.139),PACKS,pack)
+		var graphic := "case" if product=="wallet" else product
+		var pack: Rect2 = region(graphic) if graphic in GRAPHICS else PACK_REGIONS[graphic]
+		var texture := JANUARY if graphic in GRAPHICS else PACKS
+		art.print_face(Vector3(0,.008,depth+.0002),Vector2(.139,.139),texture,pack)
 		art.box(Vector3(0,-.048,depth+.0005),Vector3(.14,.028,.0005),INK)
 		art.sign_text(Vector3(0,-.048,depth+.001),title,.013 if title.length()<13 else .010,WHITE,true)
 	if not wide:
-		art.sign_text(Vector3(0,.09,depth+.0005),"GX    /    GAME SYSTEM",.009)
+		art.sign_text(Vector3(0,.09,depth+.0005),platform+"   /   "+info.type.to_upper(),.009)
 	# Spine type reads top to bottom. The reverse includes a manufacturer's label,
 	# product-specific feature line, compatibility strip and scannable side.
 	if depth > .02:
@@ -214,20 +237,20 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 		for side in [-1,1]:
 			art.at(Vector3(side*half,0,0),side*PI/2)
 			art.box(Vector3(0,.073,0),Vector3(depth*2,.034,.001),Color("107375"))
-			art.sign_text(Vector3(0,.073,.001),"GX",.019,WHITE,true)
+			art.sign_text(Vector3(0,.073,.001),platform,.019,WHITE,true)
 	art.at(Vector3(-half-.0003,0,0),-PI/2)
 	var spine = art.sign_text(Vector3(0,-.016,0) if depth>.02 else Vector3.ZERO,title,.016 if depth>.02 else .011,WHITE)
 	spine.rotate_object_local(Vector3.BACK,-PI/2)
 	art.at(Vector3(0,0,-depth-.0004),PI)
 	art.box(Vector3.ZERO,Vector3(2*half-.005,.19,.0005),Color("273c57"))
 	art.sign_text(Vector3(0,.075,.001),title,.013 if title.length()<15 else .009,WHITE,true)
-	var feature: String = TAGLINES.get(product,info.type.to_upper())
+	var feature: String = TAGLINES.get(product, "AA PAIR INCLUDED" if product=="zip" else info.type.to_upper())
 	art.box(Vector3(0,.046,.001),Vector3(2*half-.005,.028,.001),Color("107375"))
 	art.sign_text(Vector3(0,.046,.002),feature,.009)
 	for i in 2:
 		var bar := Vector3((i-.5)*.064,.006,.001)
 		art.box(bar,Vector3(.058,.029,.001),INK)
-		art.sign_text(bar+Vector3(0,0,.001),"GX" if not i else "NTSC",.013,YELLOW)
+		art.sign_text(bar+Vector3(0,0,.001),platform if not i else "NTSC",.013,YELLOW)
 	for i in 4:
 		art.box(Vector3(-.009,-.024-i*.006,.001),Vector3(.081 if i==3 else .108,.002,.001),METAL)
 	art.sign_text(Vector3(-.038,-.071,.001),"© 2003",.008)
