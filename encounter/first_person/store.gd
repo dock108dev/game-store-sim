@@ -970,7 +970,7 @@ func _migrate(d: Dictionary) -> bool:
 
 func _parse(encoded: String) -> Dictionary:
 	var json := JSON.new()
-	if json.parse(encoded) != OK or not json.data is Dictionary:
+	if json.parse(encoded) != OK or not json.data is Dictionary or not json.data.get("version") is float:
 		return {}
 	if json.data.get("version") == 1 and not _migrate(json.data):
 		return {}
