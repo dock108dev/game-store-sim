@@ -527,6 +527,10 @@ func _build_page(which: String, keep: bool):
 	var layout = row(panel,true,10)
 	var title = row(layout)
 	note(title,which,GOLD,20)
+	# Keep irreversible trade controls outside the scrolling offer area.
+	# The same positions are reserved before and after any counteroffer.
+	var quoting = which=="Trade-in" and not store.data.seller.unsafe
+	if quoting: button(title,"Pass","refuse")
 	if which != "Load shop": button(title,"Back","back")
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -535,6 +539,15 @@ func _build_page(which: String, keep: bool):
 	layout.add_child(scroll)
 	list = row(scroll,true,10)
 	pages(which)
+	if quoting:
+		var seller = store.data.seller
+		var agreed = seller.status=="accepted"
+		var tender = row(layout)
+		var cash = button(tender,"Pay "+money(seller.accepted+seller.parts) if agreed else "Cash","purchase","",agreed)
+		var credit = button(tender,money(store.credit_bid())+" credit" if agreed else "Credit","credit")
+		for control in [cash,credit]:
+			control.size_flags_horizontal = SIZE_EXPAND_FILL
+			control.disabled = not agreed
 	position_alert()
 
 
@@ -949,13 +962,7 @@ func pages(which: String):
 					note(list,"“Could you do %s?”"%money(seller.floor),GOLD,18)
 					button(list,"Accept "+money(seller.floor),"offer",str(seller.floor),true)
 				"accepted":
-					note(list,"Agreed with "+seller.name,GOLD,18)
-					button(list,"Accepted "+money(seller.accepted),"agreed").disabled = true
-					var total = seller.accepted + seller.parts
-					var tender = row(list)
-					button(tender,"Pay "+money(total),"purchase","",true).size_flags_horizontal = SIZE_EXPAND_FILL
-					button(tender,money(store.credit_bid())+" credit","credit").size_flags_horizontal = SIZE_EXPAND_FILL
-			button(list,"Pass on trade","refuse")
+					note(list,"Agreed with %s • %s. Choose cash or credit below."%[seller.name,money(seller.accepted)],MINT,17)
 		"Calendar": calendar_page()
 		"Weekly books": week_books()
 		"Report":
