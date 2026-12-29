@@ -10,6 +10,12 @@ const MINT = Color("72f4ba")
 const RED = Color("ff9569")
 const ICON = preload("res://first_person/shop_icon.svg")
 const Art = preload("res://first_person/fixtures.gd")
+const Workbench = preload("res://first_person/workbench.gd")
+var case_side := ""
+var cash_note := 0
+var fold_gap := 14.0
+const DOCK_WIDTH = 534
+const DOCK_MARGIN = 16
 var store
 var bold = FontVariation.new()
 var primary: Button
@@ -207,8 +213,7 @@ func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 		text(hints,"WASD  Walk     Drag  Look",13,WHITE,true)
 		text(hints,"E  Interact     Esc  Desk",13,SKY)
 		hints.get_parent().position = Vector2(edge,size.y-edge-58)
-	if is_instance_valid(alert):
-		alert.move_to_front()
+	position_alert()
 	if page!="":
 		show_page(page,true)
 
@@ -246,6 +251,8 @@ func prep(col: BoxContainer):
 		var place = row(col)
 		button(place,"Return","put")
 		button(place,"Flip","flip")
+		if info.type=="Game":
+			button(place,"Case","page","Case")
 		primary = button(place,"Place" if store.free_slot()>=0 else "Racks full","stock","",true)
 		primary.disabled = store.free_slot()<0
 		primary.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -317,6 +324,8 @@ func trading(col: BoxContainer, scanning: bool):
 		if first.basket.size()>1:
 			scan = "Scan %d / %d"%[first.scanned+1,first.basket.size()]
 		primary = button(actions,"Charge "+money(first.offer) if scanning else scan,"sale" if scanning else "scan",d.queue.front(),true)
+		if not narrow or (not large and first.offer<10000):
+			button(actions,"Till","table")
 		button(actions,"Talk","page","Customer")
 	elif store.can_finalize():
 		primary = button(actions,"Count the till","finalize","",true)
@@ -371,9 +380,22 @@ func toast(value: String, bad := false):
 	alert.add_theme_stylebox_override("normal",style(RED if bad else MINT,9,Color.WHITE,8))
 	alert.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	alert.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var w = minf(size.x-22,406)
-	set_place(alert,(size.x-w)*.5,83,w,38)
 	alert_timer = 3.0
+	position_alert()
+
+
+func side_panel() -> bool:
+	return size.x>=930 and page in ["Supplier","Requests","Stock"]
+
+
+func position_alert():
+	if not is_instance_valid(alert) or alert.is_queued_for_deletion():
+		return
+	# Keep live confirmations clear of the order form, including after rotation.
+	var space = size.x-DOCK_WIDTH-DOCK_MARGIN if side_panel() else size.x
+	var w = minf(space-22,406)
+	set_place(alert,(space-w)*.5,83,w,38)
+	alert.move_to_front()
 
 
 func _process(delta):
@@ -388,11 +410,18 @@ func _process(delta):
 
 func hide_page():
 	page = ""
+	position_alert()
+	main.show()
 	cleanup(overlay)
 
 
 func show_page(which: String, keep := false):
 	var prior = scroll.scroll_vertical if keep and is_instance_valid(scroll) else 0
+	if not keep and page!=which:
+		# A message from the previous view must not obscure the next action.
+		cleanup(alert)
+		alert = null
+		alert_timer = 0.0
 	cleanup(overlay)
 	reset_stick()
 	page = which
@@ -403,11 +432,26 @@ func show_page(which: String, keep := false):
 	overlay.color = Color("08122fab")
 	add_child(overlay)
 	overlay.size = size
+	main.visible = which not in ["Pocket","Case","Tabletop"]
+	if which=="Case" and store.data.carried:
+		if not keep: case_side = ""
+		overlay.color = Color("08122fee")
+		Workbench.inspect(self)
+		return
+	if which=="Tabletop":
+		if not keep: cash_note = 0
+		overlay.color = Color.TRANSPARENT
+		Workbench.register(self)
+		if keep: scroll.set_deferred("scroll_vertical",prior)
+		return
+	if which=="Pocket":
+		overlay.color = Color("08122f44")
+		Workbench.pocket(self)
+		return
 	var panel = card(overlay,16,Color("132039"))
-	var w = minf(size.x-20,534)
+	var w = minf(size.x-20,DOCK_WIDTH)
 	var h = minf(size.y-26,644)
-	var docked = size.x>=930 and which in ["Supplier","Requests","Stock"]
-	set_place(panel,size.x-w-16 if docked else (size.x-w)*.5,(size.y-h)*.5,w,h)
+	set_place(panel,size.x-w-DOCK_MARGIN if side_panel() else (size.x-w)*.5,(size.y-h)*.5,w,h)
 	var layout = row(panel,true,10)
 	var title = row(layout)
 	note(title,which,GOLD,20)
@@ -420,8 +464,7 @@ func show_page(which: String, keep := false):
 	list = row(scroll,true,10)
 	pages(which)
 	scroll.set_deferred("scroll_vertical",prior)
-	if is_instance_valid(alert):
-		alert.move_to_front()
+	position_alert()
 
 
 func show_preview():
@@ -633,6 +676,7 @@ func pages(which: String):
 			var date = Time.get_date_dict_from_unix_time(1041379200+86400*(d.day-1))
 			note(list,"%s  •  %d/%d/%d  •  %d sold"%[d.settings.sign,date.month,date.day,date.year,d.total_sold],WHITE)
 			note(list,"$150 rent due at close on day %d. Order before opening."%(d.day+(7-d.day%7)%7))
+			button(list,"Pocket summary","page","Pocket")
 			if no_checkpoint:
 				note(list,"Save failed. Progress is only in memory.",RED)
 				button(list,"Retry save","save","",true)

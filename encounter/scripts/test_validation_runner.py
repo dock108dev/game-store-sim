@@ -53,6 +53,7 @@ class ValidationRunnerTests(unittest.TestCase):
         with patch.object(validate, 'run_check') as run:
             validate.run_basic_checks(Path('/synthetic/project'), Path('/synthetic/output'))
         names = [call.args[2] for call in run.call_args_list]
+        self.assertEqual(names.pop(3), 'first-person-adaptive')
         self.assertEqual(names, ['import', 'week-state', 'week-regressions', 'ssot',
                                  'security', 'storage', 'first-person-league',
                                  'first-person-growth', 'first-person-preview', 'price-request',

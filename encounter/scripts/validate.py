@@ -83,6 +83,8 @@ def run_basic_checks(work, output, render=False):
     run_check(work, output, 'import', ['--headless', '--editor', '--import', '--quit'])
     for name, script in [('week-state', 'test_week.gd'), ('week-regressions', 'test_week_regressions.gd')]:
         run_check(work, output, name, ['--headless', '--script', 'res://scripts/' + script])
+    run_check(work, output, 'first-person-adaptive',
+              ['--headless', '--fixed-fps', '30', '--script', 'res://first_person/test_adaptive.gd'])
     run_check(work, output, 'ssot', ['--headless', '--script', 'res://scripts/test_ssot.gd'])
     run_check(work, output, 'security', ['--headless', '--script', 'res://scripts/test_security.gd'])
     run_check(work, output, 'storage', ['--headless', '--script', 'res://scripts/test_storage.gd'])
