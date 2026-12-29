@@ -21,7 +21,14 @@ var sign: Label3D
 var badge: Label3D
 
 
-func build(upgrades: Array):
+const Plan = preload("res://first_person/floor_plan.gd")
+var plan := {}
+var walnut := false
+
+
+func build(upgrades: Array, layout := {}, wood := false, plaque := false):
+	plan = layout
+	walnut = wood
 	posters = "posters" in upgrades
 	signs = "signs" in upgrades
 	remodeled = "remodel" in upgrades
@@ -43,6 +50,14 @@ func build(upgrades: Array):
 	if deep:
 		rack(2,"BACK CATALOG",BLUE)
 		rack(3,"STAFF PICKS",RED)
+	if "hooks" in upgrades: rack(4,"ADD-ONS",TEAL)
+	if "cabinet" in upgrades: rack(5,"CONSOLES",BLUE)
+	if "bin" in upgrades: rack(6,"$12 OR LESS",RED)
+	if plaque:
+		at(Vector3(-2.1,2.08,back+.18))
+		box(Vector3.ZERO,Vector3(1.48,.32,.05),WOOD)
+		box(Vector3(0,0,.032),Vector3(1.38,.25,.024),YELLOW)
+		sign_text(Vector3(0,0,.05),"100   •   MALL ALL-STAR",.091,INK,true)
 	if "demo" in upgrades:
 		kiosk(DEMO)
 	if "link" in upgrades:
@@ -58,13 +73,13 @@ func build(upgrades: Array):
 # Centres are shared by inventory rendering, occlusion, touch targets and routes.
 # Both rows face +Z. The bottom ledge projects past the upper one for visibility.
 const PITCH := .17
-const BAYS := [RACK, Vector3(2.7,0,-1.65), Vector3(-1.55,0,-4.9), Vector3(1.55,0,-4.9)]
+const BAYS := Plan.BAYS
 const BAY_SIZE := Vector3(.76,1.59,.52)
 const RAIL := .081
 
 
 static func rack_bounds(index: int) -> AABB:
-	return AABB(BAYS[index] - Vector3(BAY_SIZE.x*.5,0,.213), BAY_SIZE)
+	return Plan.body(index,{})
 
 
 static func slot_position(slot: int, width := 1) -> Vector3:
@@ -109,7 +124,7 @@ func shell(back: float):
 		flecks = ImageTexture.create_from_image(image)
 	polish.set_shader_parameter("flecks", flecks)
 	var vinyl := batch(polish)
-	var tint := Color("eee6df") if remodeled else Color("f7f7ff")
+	var tint := Color("c79364") if walnut else Color("eee6df") if remodeled else Color("f7f7ff")
 	for x in [-3,0,3]:
 		for z in [-5.7,-2.7,.3,3.3]:
 			face(vinyl,Vector3(x,0,z),Vector3(3,0,0),Vector3(0,0,-3),tint,Rect2(.003,.003,.494,.494))
@@ -326,10 +341,25 @@ func hanging(x: float, z: float, title: String, col: Color):
 
 func rack(index: int, title: String, col: Color):
 	var origin: Vector3 = BAYS[index]
-	at(origin)
+	var frame := Plan.transform(index,plan)
+	at(frame*origin, frame.basis.get_euler().y)
+	if walnut: col = Color("984836")
 	var width := BAY_SIZE.x
-	shadow(parent,origin,Vector2(2.08,1.46),.57)
-	shadow(parent,origin,Vector2(1.34,1.03),.93)
+	shadow(parent,frame*origin,Vector2(2.08,1.46),.57)
+	shadow(parent,frame*origin,Vector2(1.34,1.03),.93)
+	if index == 4:
+		for row in 2:
+			for col_index in 3:
+				var peg := slot_position(32+row*4+col_index)-origin
+				box(peg+Vector3(0,.095,-.032),Vector3(.012,.012,peg.z+.056),METAL)
+				box(peg+Vector3(0,.104,.041),Vector3(.014,.03,.014),YELLOW)
+	if index == 5:
+		for side in [-1,1]:
+			box(Vector3(side*.37,1.06,.24),Vector3(.018,.65,.15),METAL)
+		box(Vector3(0,1.052,.279),Vector3(.014,.63,.014),METAL)
+	if index == 6:
+		for height in [.9,1.2]:
+			box(Vector3(0,height,.274),Vector3(.74,.032,.019),RED)
 	# Recessed plinth with a brushed, scuffed steel kick plate.
 	box(Vector3(0,.055,.014),Vector3(width-.054,.11,.44),INK)
 	box(Vector3(0,.411,.015),Vector3(width,.652,.456),SHELF)
@@ -393,6 +423,7 @@ func rack(index: int, title: String, col: Color):
 			box(Vector3(x,y-.05,.102),Vector3(.028,.088,.022),METAL)
 		# Continuous shelf, no centre dividers to intersect a double-width box.
 		for n in 4:
+			if index == 4 and n==3: continue
 			var x := (slot_position(first+n)-origin).x
 			for dx in [-.056,.056]:
 				box(Vector3(x+dx,y+.013,z-.083),Vector3(.005,.005,.143),METAL)

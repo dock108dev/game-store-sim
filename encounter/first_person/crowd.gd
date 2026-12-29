@@ -19,7 +19,16 @@ var _exit: Curve3D
 var _trial: Curve3D
 
 
+var plan := {}
+
+
 func _init():
+	configure(null)
+
+
+func configure(floor_node):
+	plan = floor_node.plan if floor_node else {}
+	_racks.clear()
 	var entry := [Vector3(.59, 0, FRONT + 1.2), Vector3(.56, 0, FRONT),
 		Vector3(.2, 0, 2.08), Vector3(.2, 0, .26)]
 	var departure := [Vector3(-.57, 0, 2.2), Vector3(-.17, 0, FRONT),
@@ -29,7 +38,18 @@ func _init():
 		Vector3(-1.55, 0, 3.64), INTAKE])
 
 	_trial = _curve(entry.slice(0,2) + [Vector3(2.87,0,2.38), BOOTH])
-	for index in 4:
+	for index in 7:
+		if floor_node and index in floor_node.bays and (plan or floor_node.bays.back()>=4):
+			var spot := Interior.Plan.transform(index,plan)*Interior.browsing_point(index)
+			var to_desk := TILL_LINE - Vector3.BACK * 2 * QUEUE_GAP
+			_racks.append({
+				"trial":_curve(_route(floor_node,BOOTH,spot)),
+				"browse":spot,
+				"in":_curve(entry + _route(floor_node,entry.back(),spot)),
+				"to_counter":_curve(_route(floor_node,spot,to_desk)),
+				"out":_curve(_route(floor_node,spot,Vector3(-.66,0,-.59)) + departure),
+			})
+			continue
 		var browse := Interior.browsing_point(index)
 		var inbound := []
 		var outbound := []
@@ -50,6 +70,15 @@ func _init():
 			"to_counter": _curve([browse] + outbound + [TILL_LINE - Vector3.BACK * 2 * QUEUE_GAP]),
 			"out": _curve([browse] + outbound + [Vector3(-.66, 0, -.59)] + departure),
 		})
+
+
+func _route(floor_node, start: Vector3, end: Vector3) -> Array:
+	var points = [start]
+	var path = floor_node.nav.get_point_path(Vector2i(roundi(start.x*10),roundi(start.z*10)),Vector2i(roundi(end.x*10),roundi(end.z*10)))
+	for p in path:
+		points.append(Vector3(p.x,0,p.y))
+	points.append(end)
+	return points
 
 
 func _curve(points: Array) -> Curve3D:
@@ -98,6 +127,8 @@ func people(visitors: Array, delta: float):
 			angle = atan2(shift.x, shift.z)
 		elif playing:
 			angle = PI/2
+		elif v.route=="browse":
+			angle += Interior.Plan.transform(v.fixture,plan).basis.get_euler().y
 		elif v.route == "queue" or (v.route == "seller" and v.t == 1.0):
 			angle = 0.0 if v.line > 0.0 else -PI / 2
 		elif v.route == "out":

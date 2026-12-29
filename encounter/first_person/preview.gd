@@ -28,7 +28,7 @@ func start(game, option: String) -> bool:
 	layout.append(id)
 	model = Floor.new()
 	game.add_child(model)
-	model.rebuild(layout)
+	model.rebuild(layout,d.plan,d.walnut,d.plaque)
 	model.owner(game.shop.badge.text,game.shop.sleeve,game.shop.sign_board.text)
 	model.terminal.text = game.shop.terminal.text
 	model.sync(d)
@@ -50,9 +50,10 @@ func resize(game):
 	var eye := Floor.HOME
 	var target := Vector3(0,1.48,back)
 	match id:
-		"rack":
-			target = Interior.BAYS[1] + Vector3.UP*1.03
-			eye = Vector3(1.5,Floor.EYE,.23)
+		"rack","hooks","cabinet","bin":
+			var focus = model.targets["rack"+str(Interior.Plan.EXTRAS.get(id,1))]
+			target = focus[1]
+			eye = focus[0]
 		"plants":
 			target = Vector3(-3.84,1.15,back+.24)
 			eye = Vector3(-3.22,Floor.EYE,back+3.5) if back < -4 else Vector3(-1.32,Floor.EYE,back+1.93)

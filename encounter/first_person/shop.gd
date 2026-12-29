@@ -60,7 +60,7 @@ func restore_shop():
 	receipt = ""
 	placed.clear()
 	hud.hide_page()
-	shop.rebuild(store.data.upgrades)
+	rebuild_floor()
 	apply_owner()
 	restore_scan()
 	resize()
@@ -78,6 +78,15 @@ func restore_shop():
 		hud.show_page("Report")
 	elif store.data.phase in ["open","closing"] and not store.event_active():
 		shop.travel("register")
+
+
+func rebuild_floor():
+	var d = store.data
+	shop.rebuild(d.upgrades,d.plan,d.walnut,d.plaque)
+	crowd.configure(shop)
+	placed.clear()
+	aimed = -1
+	shop.highlight(-1)
 
 
 func apply_owner():
@@ -361,12 +370,13 @@ func target_slot(p: Vector2) -> int:
 	var distance := REACH
 	var result := -1
 	var width: int = store.catalog[d.items[d.carried].product].width if d.carried else 1
-	for rack in range(store.capacity() / 8):
+	for rack in shop.bays:
+		var frame := Store.Plan.transform(rack,d.plan)
 		var body := Interior.rack_bounds(rack)
-		if origin.z <= body.end.z or origin.distance_to(body.get_center()) > REACH + .7:
+		if (frame.inverse()*origin).z <= body.end.z or origin.distance_to(frame*body.get_center()) > REACH + .7:
 			continue
 		for slot in range(rack*8,rack*8+8):
-			var bounds := Interior.slot_bounds(slot)
+			var bounds := frame*Interior.slot_bounds(slot)
 			if d.settings.assist:
 				bounds.position.y -= .028
 				bounds.size.y += .056
@@ -374,9 +384,9 @@ func target_slot(p: Vector2) -> int:
 			if hit == null or origin.distance_to(hit) >= distance:
 				continue
 			var blocked := false
-			for other in range(store.capacity() / 8):
+			for other in shop.bays:
 				if other == rack: continue
-				var obstruction = Interior.rack_bounds(other).intersects_segment(origin,hit)
+				var obstruction = Store.Plan.body(other,d.plan).intersects_segment(origin,hit)
 				if obstruction != null: blocked = true
 			for actor in crowd.actors.values():
 				var person = AABB(actor.global_position - Vector3(.23,0,.16),Vector3(.46,1.75,.32))
@@ -433,7 +443,7 @@ func tap(p: Vector2):
 				center = (Interior.LINK if key=="link" else Interior.DEMO)+Vector3.UP
 				extent = Vector3(.55,1,.48)
 			_:
-				var body := Interior.rack_bounds(int(key.trim_prefix("rack")))
+				var body := Store.Plan.body(int(key.trim_prefix("rack")),store.data.plan)
 				center = body.get_center()
 				extent = body.size * .5
 		var hit = AABB(center-extent,extent*2).intersects_ray(origin,ray)
@@ -535,13 +545,23 @@ func act(cmd: String, arg: String):
 	if cmd=="stop":
 		cancel_walk()
 		return
+	if cmd=="plan" and hud.page=="Floor plan":
+		hud.edit_plan(arg)
+		return
 	if cmd=="page":
+		if arg=="Floor plan":
+			if d.phase!="prep": return
+			hud.arrangement = d.plan.duplicate(true)
+			hud.previous.clear()
+			hud.rack_id = 0
 		if pending: cancel_walk()
 		cancel_drag()
 		hud.show_page(arg)
 		return
 	if cmd=="back":
-		if hud.page in ["Desk","Report","Close","Trade-in","Open","Walk","Case","Pocket","Tabletop"]:
+		if hud.page=="Floor plan":
+			hud.show_page("Upgrades")
+		elif hud.page in ["Desk","Report","Close","Trade-in","Open","Walk","Case","Pocket","Tabletop"]:
 			hud.hide_page()
 		else:
 			hud.show_page("Desk")
@@ -742,7 +762,7 @@ func dispatch(cmd: String, arg: String):
 			ok = arg == "confirm" and store.retry_week(save_path)
 			if ok:
 				d = store.data
-				shop.rebuild(d.upgrades)
+				rebuild_floor()
 				apply_owner()
 				restore_scan()
 				placed.clear()
@@ -750,7 +770,7 @@ func dispatch(cmd: String, arg: String):
 			ok = store.invest(arg)
 			keep = true
 			if ok:
-				shop.rebuild(d.upgrades)
+				rebuild_floor()
 				apply_owner()
 				msg = "Order confirmed · "+HUD.money(d.cash)+" left"
 		"rush":
@@ -761,10 +781,24 @@ func dispatch(cmd: String, arg: String):
 			ok = store.order(arg,1)
 			keep = true
 			msg = "Ordered "+store.catalog[arg].name+"  ·  "+HUD.money(d.cash)+" left"
+		"arrange":
+			ok = hud.page=="Floor plan" and store.arrange(hud.arrangement)
+			if ok:
+				rebuild_floor()
+				apply_owner()
+				msg = "Floor plan saved · Prices and holds kept"
+		"labels":
+			ok = store.print_labels()
+			msg = "New games labelled at guide"
+		"finish":
+			if d.phase!="prep" or "remodel" not in d.upgrades: return
+			d.walnut = not d.walnut
+			rebuild_floor()
+			apply_owner()
 		"upgrade":
 			ok = store.upgrade(arg)
 			if ok:
-				shop.rebuild(d.upgrades)
+				rebuild_floor()
 				apply_owner()
 				msg = store.upgrades[arg].name+" installed"
 		"demo":
@@ -790,7 +824,7 @@ func dispatch(cmd: String, arg: String):
 			receipt = ""
 			store = fresh
 			visitors = Visitors.new(store)
-			shop.rebuild([])
+			rebuild_floor()
 			apply_owner()
 			shop.travel("home")
 	if not ok:

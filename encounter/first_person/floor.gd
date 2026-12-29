@@ -60,13 +60,20 @@ func _ready():
 	lights.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 
 
-func rebuild(upgrades: Array):
+const Plan = preload("res://first_person/floor_plan.gd")
+var plan := {}
+var bays := []
+
+
+func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false):
+	plan = layout.duplicate(true)
+	bays = Plan.fixtures(upgrades)
 	if room:
 		room.queue_free()
 	room = Node3D.new()
 	add_child(room)
 	var interior = Interior.new(room)
-	interior.build(upgrades)
+	interior.build(upgrades,plan,wood,plaque)
 	var props = preload("res://first_person/props.gd").new()
 	room.add_child(props)
 	props.build(upgrades)
@@ -77,6 +84,7 @@ func rebuild(upgrades: Array):
 		var lamp = OmniLight3D.new()
 		lamp.position = p
 		lamp.light_color = Color("fff2dd") if p.z>1 else Color("e1efff")
+		if wood: lamp.light_color = Color("ffcb89")
 		lamp.omni_range = 5
 		lamp.light_energy = .75 if p.z>=0 else (.52 if "posters" in upgrades else .24)
 		lamp.shadow_enabled = is_equal_approx(p.z,.01)
@@ -98,13 +106,12 @@ func rebuild(upgrades: Array):
 		"trade": [Vector3(-3.65,EYE,2.48),Vector3(-1.5,1.37,2.52)],
 		"home": [HOME,HOME + Basis.from_euler(initial_angle)*Vector3.FORWARD]
 	}
-	var count = 4 if "expand" in upgrades else (2 if "rack" in upgrades else 1)
-	for i in count:
-		var body := Interior.rack_bounds(i)
+	for i in bays:
+		var frame := Plan.transform(i,plan)
+		var body := Plan.body(i,plan)
 		obstacles.append(Rect2(body.position.x,body.position.z,body.size.x,body.size.z).grow(.265))
-		var center := body.get_center()
-		var eye := Vector3(center.x,EYE,body.end.z+.84)
-		targets["rack"+str(i)] = [eye,Vector3(center.x,1.125,body.end.z)]
+		var local: Vector3 = Interior.BAYS[i]
+		targets["rack"+str(i)] = [frame*(local+Vector3(0,EYE,1.147)),frame*(local+Vector3(0,1.125,.307))]
 	if "demo" in upgrades:
 		obstacles.append(Rect2(3.21,-.72,1.3,1.44))
 		targets.demo = [Vector3(2.44,EYE,0),Interior.DEMO+Vector3.UP*1.42]
@@ -249,9 +256,11 @@ func sync(data: Dictionary):
 			var game := Art.unit(item)
 			stock.add_child(game)
 			var width := Art.footprint(item.product)
-			game.position = Interior.slot_position(item.slot,width)
+			var frame := Plan.transform(item.slot/8,plan)
+			game.transform = frame*Transform3D(Basis.IDENTITY,Interior.slot_position(item.slot,width))
 			slots[id] = game.position
 			var price_pos := Interior.slot_position(item.slot)+Vector3(.012,-.114,Interior.RAIL+.018)
+			art.local = frame
 			art.sign_text(price_pos,"$%.2f"%(item.price*.01),.024,Art.INK)
 		if item.location=="backroom" and id!=data.carried and id not in data.get("stack",[]) and back<(3 if boxes else 9):
 			var copy = Art.unit(item)
@@ -357,5 +366,5 @@ func highlight(slot: int, width := 1):
 	highlight_mesh.visible = slot >= 0
 	if slot >= 0:
 		var bounds := Interior.slot_bounds(slot,width)
-		highlight_mesh.position = bounds.get_center()+Vector3(0,-.137,Interior.RAIL+.019)
+		highlight_mesh.transform = Plan.transform(slot/8,plan)*Transform3D(Basis.IDENTITY,bounds.get_center()+Vector3(0,-.137,Interior.RAIL+.019))
 		highlight_mesh.scale = Vector3(bounds.size.x,.012,.009)
