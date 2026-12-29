@@ -156,7 +156,7 @@ func save_progress():
 
 func status() -> Array:
 	var d = store.data
-	var result = [d.phase,d.seller.get("status","")]
+	var result = [d.phase,d.seller.get("status",""),store.can_invite()]
 	for c in d.customers.values():
 		result.append(c.state)
 		result.append(c.settled)
@@ -209,7 +209,9 @@ func _process(delta):
 			save_progress()
 			if cache.size() == status().size() and cache.count("waiting") > status().count("waiting"):
 				tone(false, 740)
-			if store.data.missed>missed:
+			if store.data.missed>missed and store.data.stockouts and store.request_name()=="Sid":
+				hud.toast("Sid wants a copy. Offer a pickup in Requests.")
+			elif store.data.missed>missed:
 				var buyer = store.data.customers.values().filter(func(c): return c.state=="leaving" and c.decision in ["decline","unavailable"])
 				if buyer:
 					hud.toast(store.catalog[buyer.back().product].name+(" · Over budget" if buyer.back().decision=="decline" else " · Sold out"),true)
@@ -580,6 +582,12 @@ func dispatch(cmd: String, arg: String):
 			keep = true
 		"ask":
 			if d.customers.has(arg): d.customers[arg].asked = true
+			keep = true
+		"invite":
+			ok = store.invite_seller()
+			msg = "Kit is bringing a disc to the trade counter."
+		"offer_extra","drop_extra":
+			ok = store.offer_extra(arg) if cmd=="offer_extra" else store.drop_extra(arg)
 			keep = true
 		"cancel_sale":
 			ok = store.cancel_sale(arg)

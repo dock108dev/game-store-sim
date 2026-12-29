@@ -35,7 +35,7 @@ var _forearms: Array[Node3D] = []
 var _thighs: Array[Node3D] = []
 var _shins: Array[Node3D] = []
 var _feet: Array[Node3D] = []
-var _grip := Node3D.new()
+var _grips: Array[Node3D] = []
 
 
 # Batch details in a single opaque mesh per articulated part.
@@ -118,7 +118,7 @@ func _init(appearance: int):
 	_shirt(appearance, skin, top, trim, denim, mat)
 	for side in [-1, 1]:
 		_limbs(side, appearance, skin, top, trim, denim, mat)
-	_grip.add_child(hand)
+	_grips[1].add_child(hand)
 	hand.position = Vector3(-.083, .048, .022)
 	hand.scale = Vector3.ONE/_height
 	pose(0, false, false)
@@ -294,9 +294,7 @@ func _limbs(side: int, look: int, skin: Color, top: Color, trim: Color, denim: C
 	if long_sleeve or side == -1:
 		sleeve.shape(trim if long_sleeve else INK, [[-.231, .043, .045], [-.199, .05, .051]])
 	sleeve.mount(elbow, mat)
-	var grip := _grip if side == 1 else Node3D.new()
-	elbow.add_child(grip)
-	grip.position.y = -.273
+	var grip := _joint(elbow, _grips, Vector3(0,-.273,0))
 	var fingers := Part.new()
 	fingers.bead(skin, Vector3.ZERO, Vector3(.033, .053, .031))
 	for i in 4:
@@ -330,16 +328,38 @@ func _limbs(side: int, look: int, skin: Color, top: Color, trim: Color, denim: C
 	shoe.mount(foot, mat)
 
 
+# A fixed controller needs the same palm position even for differently sized visitors.
+# Solve the upper arm and forearm in the vertical plane from shoulder to grip.
+func _play_pad(i: int, side: float):
+	var arm := _arms[i]
+	var elbow := _forearms[i]
+	var target := Vector3(side*.113, 1.087, .462)/_height - Vector3.UP*HIP_HEIGHT
+	var delta := target-arm.position
+	var distance := delta.length()
+	var upper := -elbow.position.y
+	var lower := -_grips[i].position.y
+	var bend := acos(clampf((distance*distance-upper*upper-lower*lower)/(2*upper*lower),-1,1))
+	var yaw := atan2(delta.x, delta.z)
+	var pitch := atan2(Vector2(delta.x, delta.z).length(),-delta.y)
+	var shoulder := -pitch+atan2(lower*sin(bend), upper+lower*cos(bend))
+	arm.basis = arm.basis.slerp(Basis.from_euler(Vector3(shoulder,yaw,0)),_playing)
+	elbow.basis = elbow.basis.slerp(Basis(Vector3.RIGHT,-bend),_playing)
+
+
 func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact := false, playing := false):
 	_time += delta
 	_stride = move_toward(_stride, 1.0 if moving else 0.0, delta*8)
 	_phase += delta*TAU*1.06*_stride
-	_reach = move_toward(_reach, 1.0 if carrying else 0.0, delta*6)
+	_reach = move_toward(_reach, 1.0 if carrying else 0.0, delta*4.5)
 	_browse = move_toward(_browse, 1.0 if browsing else 0.0, delta*4)
 	_contact = move_toward(_contact, 1.0 if contact else 0.0, delta*5)
 	_playing = move_toward(_playing, 1.0 if playing else 0.0, delta*4)
 	hand.visible = carrying
-	hand.position = Vector3(-.161,.042,.002) if two_hands else Vector3(-.083,.048,.022)
+	# Wrap the fingers over the front edge while the palm supports the side.
+	var depth := .0095
+	if carrying and hand.get_child_count():
+		depth = hand.get_child(0).get_meta("half_depth",depth)
+	hand.position = Vector3(-.168 if two_hands else -.088, .044, .031-depth/_height)
 	var swing := sin(_phase)*_stride
 	_hips.position.y = _height*(HIP_HEIGHT - .015*_stride + .015*_stride*cos(_phase*2))
 	_body.rotation.y = swing*.11
@@ -347,6 +367,7 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 	_head.rotation = Vector3(.015*sin(_time*2.13), .096*sin(_time*1.2)-swing*.11, 0)
 	_head.rotation.x += (.45+.11*sin(_time*4))*_browse
 	_head.rotation.y += .27*cos(_time*3)*_browse
+	_head.rotation.x += .18*_playing
 	if _contact > 0.0 and get_viewport().get_camera_3d():
 		var aim := _body.to_local(get_viewport().get_camera_3d().global_position) - _head.position
 		_head.rotation.y = lerp_angle(_head.rotation.y, clampf(atan2(aim.x,aim.z),-.62,.62), _contact)
@@ -354,19 +375,23 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 	_eyes.scale.y = clampf(absf(fmod(_time, 3.87)-2.1)*15, .09, 1)
 	for i in 2:
 		var sign_x := -1.0 if i == 0 else 1.0
-		var reach := _reach if (i == 1 or two_hands) else 0.0
-		_arms[i].rotation.z = sign_x*lerpf(.105, .15, reach)
-		# Lift the box to chest height when presenting it at the register.
-		_arms[i].rotation.x = lerpf(sign_x*.37*swing+.11, -.54+.13*_stride, reach)
-		_forearms[i].rotation.x = lerpf(-.29, -1.78+.18*_stride, reach)
-		_forearms[i].rotation.y = -sign_x*(.32 if two_hands else .39)*reach
-		if two_hands:
-			_arms[i].rotation.z = sign_x*lerpf(.105,.1,reach)
+		var reach := smoothstep(0,1,_reach) if (i == 1 or two_hands) else 0.0
+		# Extend the elbows to offer the purchase. Keep both wrists level around the GX.
+		var offer := _contact*reach
+		var raise_arm := lerpf(sign_x*.37*swing+.11, -.54+.13*_stride, reach)
+		var spread := sign_x*lerpf(.105, .1 if two_hands else .15, reach)
+		_arms[i].rotation = Vector3(raise_arm-.18*offer, 0, spread)
+		var elbow := lerpf(-.29, -1.78+.18*_stride, reach)
+		var turn := -sign_x*(.17 if two_hands else .39)*reach
+		_forearms[i].rotation = Vector3(elbow+.33*offer, turn, 0)
 		if _playing>0:
-			_arms[i].rotation.x = lerpf(_arms[i].rotation.x, -.48+.08*sin(_time*8), _playing)
-			_arms[i].rotation.z = lerpf(_arms[i].rotation.z, -sign_x*.2, _playing)
-			_forearms[i].rotation.x = lerpf(_forearms[i].rotation.x, -1.21, _playing)
-			_forearms[i].rotation.y = lerpf(_forearms[i].rotation.y, -sign_x*.21, _playing)
+			_play_pad(i, sign_x)
+		var upright := (_arms[i].basis*_forearms[i].basis).inverse()
+		var wrist := Basis.IDENTITY.slerp(upright, reach)
+		if _playing>0:
+			var tap := .85+.11*sin(_time*13+i*2)
+			wrist = wrist.slerp(upright*Basis(Vector3.RIGHT,tap),_playing)
+		_grips[i].basis = wrist
 		# Place each ankle, then solve the two equal bone lengths up to the hips.
 		var forward := sign_x*(swing*.212+.038*(1-_stride))
 		var lift := maxf(0, sign_x*cos(_phase))*.096*_stride
@@ -376,5 +401,3 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 		_shins[i].rotation.x = 2*bend
 		_feet[i].rotation.x = -_thighs[i].rotation.x-2*bend
 		_feet[i].rotation.y = sign_x*.15*(1-_stride)
-	var upright := _forearms[1].basis.inverse()*_arms[1].basis.inverse()
-	_grip.basis = Basis.IDENTITY.slerp(upright, _reach)

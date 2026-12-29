@@ -290,7 +290,7 @@ func flip():
 func scan(package: Node3D):
 	package.rotation = Vector3(-PI/2,-PI/2,0)
 	package.position = Interior.TILL+Vector3(.44,1.29,0)
-	var level := 1.162 if package.has_meta("console") else 1.112
+	var level := 1.102 + float(package.get_meta("half_depth",.0095))
 	var pass_over := package.create_tween()
 	pass_over.tween_property(package,"position",Interior.TILL+Vector3(.12,level+.032,0),.16)
 	pass_over.tween_property(package,"position",Interior.TILL+Vector3(0,level,0),.14).set_trans(Tween.TRANS_SINE)

@@ -4,6 +4,7 @@ extends Control
 signal finished(score: int)
 
 const GOAL = 12
+const BOOST_DURATION := 1.6
 const INK = Color("141531")
 const WHITE = Color("fff6d9")
 const GOLD = Color("ffbc42")
@@ -14,6 +15,9 @@ var race := Race.READY
 var score := 0
 var elapsed := 0.0
 var best_ms := 0
+var record := false
+var boosts := 0
+var boost_left := 0.0
 var distance := 0.0
 var lane := 0.0
 var target := 0
@@ -90,7 +94,13 @@ func _set_grid():
 
 
 func _run():
+	if not is_processing():
+		return
 	if race == Race.RUNNING:
+		if boosts and boost_left <= 0:
+			boosts -= 1
+			boost_left = BOOST_DURATION
+			start.hide()
 		return
 	if race != Race.READY:
 		_set_grid()
@@ -99,11 +109,16 @@ func _run():
 	score = 0
 	target = 0
 	lane = 0
-	start.hide()
+	record = false
+	boosts = 2
+	boost_left = 0
+	start.text = "Boost × %d" % boosts
 	race = Race.RUNNING
 
 
 func _steer(direction: int):
+	if not is_processing():
+		return
 	if race == Race.READY:
 		_run()
 	if race == Race.RUNNING:
@@ -111,12 +126,14 @@ func _steer(direction: int):
 
 
 func _exit():
+	if not is_processing() or not is_visible_in_tree():
+		return
 	hide()
 	finished.emit(score)
 
 
 func _input(event: InputEvent):
-	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
+	if not is_processing() or not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	match event.keycode:
 		KEY_LEFT, KEY_A: _steer(-1)
@@ -144,6 +161,12 @@ func _process(delta: float):
 		dt -= step
 		elapsed += step
 		distance += step * (12 + score * .9)
+		if boost_left > 0:
+			distance += minf(step, boost_left) * 7.0
+			boost_left = maxf(0.0, boost_left - step)
+			if boost_left == 0 and boosts:
+				start.text = "Boost × %d" % boosts
+				start.show()
 		lane = move_toward(lane, target, step * 4.5)
 		if absf(_depth(score)) < 1.2 and absf(lane - traffic[score]) < .64:
 			race = Race.CRASH
@@ -154,6 +177,7 @@ func _process(delta: float):
 				var ms := roundi(elapsed * 1000)
 				if not best_ms or ms < best_ms:
 					best_ms = ms
+					record = true
 	if race != Race.RUNNING:
 		start.text = "Race again"
 		start.show()
@@ -275,6 +299,10 @@ func _car(point: Vector2, p: float, paint: Color, player: bool):
 		draw_circle(Vector2(side*38,-10), 5, Color("c3d4e2"))
 		draw_circle(Vector2(side*38,-10), 3, INK)
 		if player:
+			if race == Race.RUNNING and boost_left > 0:
+				var jet := Vector2(side*38,-8)
+				draw_line(jet, jet + Vector2.DOWN*(30 + 6*sin(elapsed*40)), Color("50cfff"), 9)
+				draw_line(jet, jet + Vector2.DOWN*22, WHITE, 4)
 			draw_rect(Rect2(side*43-3,-48,6,10), INK)
 			draw_line(Vector2(11*side,-15), Vector2(35*side,-15), Color("529fff"), 2)
 	if player:
@@ -292,7 +320,15 @@ func _hud():
 	draw_string(font, Vector2(14,48), progress, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, WHITE)
 	var count := float(score)/GOAL
 	draw_rect(Rect2(0,60,size.x*count,4), GOLD)
+	if race == Race.READY:
+		var help := "Dodge traffic • Space to boost" if size.x > 600 else "Dodge traffic • Two boosts"
+		draw_string(font, Vector2(0,92), help, HORIZONTAL_ALIGNMENT_CENTER, size.x, 17, WHITE)
+	if race == Race.RUNNING and boost_left > 0:
+		var width := size.x * .35 * boost_left / BOOST_DURATION
+		draw_rect(Rect2((size.x-width)*.5, size.y-44, width, 6), Color("50cfff"))
 	if race == Race.CRASH or race == Race.WIN:
-		var message := "Crash!" if race == Race.CRASH else "Finish!"
+		var message := "Crash! Try again"
+		if race == Race.WIN:
+			message = ("New best" if record else "Best") + "  %.2f s" % (best_ms*.001)
 		draw_rect(Rect2(0, horizon-10, size.x, 46), INK)
 		draw_string(font, Vector2(0,horizon+21), message, HORIZONTAL_ALIGNMENT_CENTER, size.x,24,WHITE)

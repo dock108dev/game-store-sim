@@ -12,7 +12,7 @@ const PROFILES = {
 	"Sam": [6, 0, "Cash or credit?", "Cash. Can you test it while I wait?"],
 	"Kit": [4, 6500, "Two Zips already?", "Yes. Can we race each other?"],
 	"Morgan": [5, 1200, "Which socket?", "GX to the yellow jack on my TV."],
-	"Jo": [4, 5000, "Got a second pad?", "Yes. We just need Fury for the Friday bracket."],
+	"Jo": [4, 5000, "Got a second pad?", "One works. If you have a spare, I can spend $50 for both."],
 	"Rae": [5, 2500, "Which system is at home?", "Arc. My niece wants a pet game."],
 	"Leon": [4, 4300, "Can you get here before close?", "I'll come straight over after my shift."],
 }
@@ -91,7 +91,7 @@ static func roster(store) -> Array:
 			rows.append(_buyer("Jamie", "curb", 1600, 5, true))
 		if day % 7 in [5, 6]:
 			rows.append(_buyer("Drew", "curb", 1600, 4, true))
-	if not store.data.demo.is_empty() and has_demo_trial:
+	if not store.data.demo.is_empty() and has_demo_trial and store.data.hold.get("name") != "Sid":
 		rows.append(_buyer("Sid", "curb", 2000, 5, false, "", true))
 	return rows
 
