@@ -1,6 +1,7 @@
 extends RefCounted
 ## Endless shop. Prices, costs, bills and payments are integer cents. Keep only
 ## live copies and today's visitors so the checkpoint stays bounded over time.
+const Finance = preload("res://first_person/finance.gd")
 const Provenance = preload("res://first_person/provenance.gd")
 const Market = preload("res://first_person/market.gd")
 const Plan = preload("res://first_person/floor_plan.gd")
@@ -333,6 +334,8 @@ func _supply(product: String, qty: int, express: bool) -> bool:
 		data.rush_day = data.day
 	for i in qty:
 		_add_copy(product, cost)
+		if title.type == "Game":
+			data.items[str(data.next_id-1)].variant = Provenance.variant(Market.printing(product,data.day),true,true)
 		if not express and title.release != data.day:
 			var unit: Dictionary = data.items[str(data.next_id - 1)]
 			unit.location = "transit"
@@ -740,6 +743,17 @@ func _seller(who: String) -> Dictionary:
 		row.resale = resale(row.product,row.condition)
 		row.asking = floori(row.resale * 70 / 100.0)
 		row.floor = 0 if row.unsafe else trade_value(row.product,row.condition,row.parts)
+	if data.day > 28 and catalog[row.product].type == "Game" and not row.unsafe:
+		var print_no := Market.printing(row.product,data.day)
+		row.variant = Provenance.variant(print_no,row.condition == "good",false)
+		if who == "Morgan":
+			row.asking = row.resale
+			row.floor = maxi(row.floor,roundi(row.resale*.7))
+		elif who == "Pat":
+			row.asking = roundi(row.resale*1.2)
+			row.variant.confidence = "Unverified"
+		elif who == "Sam":
+			row.floor = maxi(100,roundi(row.resale*.35))
 	if who == "Sam" and data.day == 2 and row.product == "curb":
 		row.variant = Provenance.variant(2,false,false)
 		row.floor = 600
@@ -895,6 +909,8 @@ func _valid_addon(c: Dictionary) -> bool:
 
 
 func _alternative(c: Dictionary) -> String:
+	if c.name in ["Lena","Belle","Max"] and not c.addon:
+		return Market.substitute(c.product)
 	if c.name == "Pip" and c.product == "curb":
 		return "orbit"
 	if c.name == "Quinn" and c.product == "arc" and not c.addon:
@@ -907,6 +923,12 @@ func _alternative(c: Dictionary) -> String:
 # Apply the same rule to shelf choices, reserved baskets and paid receipts.
 # A cheaper new box or a repaired fair-grade set cannot stand in for this trade.
 func _suitable(c: Dictionary, unit: Dictionary) -> bool:
+	if c.name == "Vida":
+		return unit.get("variant",{}).get("seal",false) and unit.variant.printing == 1
+	if c.name == "Hal":
+		return unit.get("variant",{}).get("manual",false)
+	if c.name == "Rory":
+		return unit.get("variant",{}).get("inaugural",0) > 0
 	if c.name == "Quinn" and unit.product == "gx":
 		return unit.kind == "used" and unit.condition == "good" and unit.price <= c.budget
 	return true
@@ -914,7 +936,7 @@ func _suitable(c: Dictionary, unit: Dictionary) -> bool:
 
 func _preference(c: Dictionary, item: Dictionary) -> int:
 	var v: Dictionary = item.variant
-	if c.name in ["June","Ellis"] and item.price <= c.budget and v.get("manual") and v.printing == 1:
+	if c.name in ["June","Ellis","Hal"] and item.price <= c.budget and v.get("manual") and v.printing == 1:
 		return item.price - 1400
 	return item.price
 
@@ -936,9 +958,9 @@ func selection(c: Dictionary) -> Array:
 	for product in shopping_list(c):
 		var best := _best(product, c, ids)
 		var alternative := _alternative(c)
-		if alternative and (not best or data.items[best].price > c.budget):
+		if alternative and (not best or data.items[best].price > c.budget or c.name == "Lena"):
 			var replacement := _best(alternative, c, ids)
-			if replacement and data.items[replacement].price <= c.budget:
+			if replacement and data.items[replacement].price <= c.budget and (not best or data.items[replacement].price < data.items[best].price):
 				best = replacement
 		if not best:
 			return []
@@ -994,6 +1016,7 @@ func _record_miss(c: Dictionary, over_budget: bool) -> void:
 func miss_text(c: Dictionary) -> String:
 	var title: String = catalog[c.missing if c.missing else c.product].name
 	match c.reason:
+		"rival": return "Bought elsewhere • Check mall ads for " + title
 		"budget": return "Over budget • " + title
 		"held": return "On hold • " + title
 		"stock": return "Still in back • " + title
@@ -1020,6 +1043,14 @@ func reserve(id: String) -> bool:
 		data.trials += 1
 		if not ids:
 			data.stockouts += 1
+	if c.name in ["Lena","Gus","Belle"] and units and data.hold.get("name") != c.name:
+		var q := Market.public_quote(data,units[0].product)
+		if q.rival and q.rival <= c.budget and q.rival < total and Market.takes_rival(data,units[0].product,q.rival):
+			c.reason = "rival"
+			c.decision = "decline"
+			c.state = "leaving"
+			data.missed += 1
+			return false
 	if not _compatible(c, units) or total > c.budget:
 		_record_miss(c, _compatible(c, units) and total > c.budget)
 		c.decision = "decline" if c.reason == "budget" else "unavailable"
@@ -1402,7 +1433,7 @@ func _valid_stock(d: Dictionary) -> bool:
 		if item.kind == "new":
 			if item.condition != "new" or item.cost < 1 or item.cost > 99999:
 				return false
-			if item.acquired == 0 and item.cost not in [catalog[item.product].cost, catalog[item.product].cost + 400]:
+			if not Market.allowed_basis(item.product,item.acquired,item.cost):
 				return false
 		elif item.kind != "used" or not CONDITION.has(item.condition) or item.cost < 100:
 			return false
@@ -1457,7 +1488,7 @@ func _valid_visits(d: Dictionary) -> bool:
 		var c = d.customers[id]
 		if not _fields(c, CUSTOMER) or not catalog.has(c.product) or not catalog[c.product].active or c.appearance >= Week.NAMES.size() + 1 or (c.appearance == 6 and c.name != "Sam"):
 			return false
-		if c.reason not in ["", "budget", "incompatible", "stock", "space", "held", "used", "absent"]:
+		if c.reason not in ["", "rival", "budget", "incompatible", "stock", "space", "held", "used", "absent"]:
 			return false
 		if c.missing and (c.missing not in [c.product, c.addon] or not catalog.has(c.missing)):
 			return false
@@ -1515,7 +1546,7 @@ func _valid_visits(d: Dictionary) -> bool:
 		return false
 	if row.unsafe and row.floor:
 		return false
-	if row.variant:
+	if row.variant and d.day <= 28:
 		if row.name != "Sam" or d.day != 2 or row.product != "curb":
 			return false
 		var early: bool = row.condition == "good"
@@ -1669,7 +1700,7 @@ func _valid_receipts(d: Dictionary) -> bool:
 			total += line.price
 		if not _fields(c, CUSTOMER) or receipt.name != c.name or not _compatible(c, receipt.lines.map(
 				func(line): return {"product":line.product, "condition":line.condition, "price":line.price,
-						"kind":"new" if line.condition == "new" else "used"})):
+						"variant":line.variant, "kind":"new" if line.condition == "new" else "used"})):
 			return false
 		if total != receipt.total or cost != receipt.cost:
 			return false

@@ -31,14 +31,14 @@ static func pocket(h):
 	h.button(header,"Shop","back")
 	h.note(col,d.settings.sign,h.WHITE,21)
 	var stats = h.row(col)
-	for stat in [["Till",d.cash],["Sales",d.revenue],["Gross",d.margin]]:
+	for stat in [["Till",d.cash],["Sales",d.revenue-d.service.refunds],["Gross",h.store.Finance.today_gross(d)]]:
 		var card = h.card(stats,7,PLASTIC)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var pair = h.row(card,true,1)
 		h.text(pair,stat[0],13,h.SKY)
 		h.note(pair,h.money(stat[1]),h.MINT,16)
 	var days = (7-d.day%7)%7
-	var due = "Rent paid" if d.rent and d.phase=="report" else "$150 due "+("today" if days==0 else "in %d days"%days)
+	var due = "Rent paid" if d.rent and d.phase=="report" else h.money(h.store.rent_due(d))+" due "+("today" if days==0 else "in %d days"%days)
 	h.note(col,"%s   /   Rep %d   /   %d in line"%[due,d.rep,d.queue.size()])
 	h.note(col,"%d on display   •   %d in back   •   %d boxed"%[h.count_at("shelf"),h.count_at("backroom"),h.count_at("box")],h.WHITE)
 	if d.carried:
@@ -138,9 +138,10 @@ static func inspect(h):
 	h.note(header,product.name,h.WHITE,17)
 	h.button(header,"Done","back")
 	var manual = unit.variant.get("manual",unit.condition in ["new","good"])
+	var unknown = unit.variant and unit.variant.printing == 0
 	if unit.variant:
 		h.note(col,h.store.Provenance.describe(unit.variant),h.GOLD)
-	h.note(col,"#%s   /   %s   /   %s   /   %s"%[d.carried,product.platform,unit.condition.capitalize(),"Manual" if manual else "No manual"],h.SKY)
+	h.note(col,"#%s   /   %s   /   %s   /   %s"%[d.carried,product.platform,unit.condition.capitalize(),"Unknown" if unknown else ("Manual" if manual else "No manual")],h.SKY)
 	var price = h.row(col)
 	h.button(price,"−","adjust","-1")
 	var tag = h.text(price,h.money(unit.price),20,h.GOLD,true)
@@ -152,6 +153,8 @@ static func inspect(h):
 	else:
 		h.button(price,"Cover" if opened else "Open","case_side","cover" if opened else "inside",true)
 	h.note(col,"Cost %s    /    Guide %s"%[h.money(unit.cost),h.money(h.store.resale(unit.product,unit.condition))],h.MINT)
+	h.note(col,h.store.Finance.inspect(unit,h.store.rent_due(d)),h.WHITE)
+	h.note(col,h.store.Finance.choice(unit,h.store),h.SKY)
 	var art = Control.new()
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.overlay.add_child(art)

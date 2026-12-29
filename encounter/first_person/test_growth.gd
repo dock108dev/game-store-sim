@@ -1,4 +1,5 @@
 extends SceneTree
+## After January reserve the full lease, use dated wholesale and skip quiet lines.
 ## Scripted seed 7 path through 82 days of the first-person store.
 ## Review only. No grants, debug purchases or writes to the player's shop.
 ## godot --headless --path encounter --script res://first_person/test_growth.gd
@@ -77,10 +78,14 @@ func prepare_growth():
 		var target := 1
 		if p == "curb":
 			target = 4 if "expand" in d.upgrades else (3 if "demo" in d.upgrades else 2)
-		if stock < target and d.cash >= title.cost + (18500 if d.day % 7 in [0,6] else 12500 if d.day % 7 == 5 else 0):
+		var reserve := 18500 if d.day % 7 in [0,6] else 12500 if d.day % 7 == 5 else 0
+		var quote := store.wholesale(p)
+		if d.day > 28 and store.Market.public_quote(d,p).signal == "quiet":
+			continue
+		if quote and stock < target and d.cash >= quote + reserve:
 			check(store.order(p, 1), "order " + p)
 	var consoles: int = d.items.values().filter(func(x): return x.product == "gx").size()
-	if "demo" in d.upgrades and d.cash >= 17500 and consoles < (2 if "expand" in d.upgrades else 1):
+	if "demo" in d.upgrades and d.cash >= (store.rent_due(d)+6800 if d.day % 7 in [0,6] else 17500) and consoles < (2 if "expand" in d.upgrades else 1):
 		check(store.order("gx", 1), "order GX")
 
 
@@ -104,7 +109,7 @@ func stock_and_book():
 		for option in options:
 			if option.id == "cup" and not firsts.has("lan"):
 				continue
-			if not option.reason and d.cash >= option.cost + (15000 if d.day % 7 == 0 else 0):
+			if not option.reason and d.cash >= option.cost + (store.rent_due(d) if d.day % 7 == 0 else 0):
 				check(store.schedule_event(option.id), "book")
 				break
 	for id in d.items:
@@ -206,8 +211,8 @@ func _initialize():
 			break
 	ledger.close()
 	print("Ending ", store.data.cash, " on ", store.data.day)
-	check(resume() and store.data.day == 83 and store.data.cash == 63100, "reopen")
-	check(firsts == {"qualifier":35, "lan":67, "cup":68, "remodeled":75}, "milestones")
+	check(resume() and store.data.day == 83 and store.data.cash == 26770, "reopen")
+	check(firsts == {"qualifier":35, "lan":70, "cup":71, "remodeled":82}, "milestones")
 	print("Firsts ", firsts)
 	if not failed:
 		print("PASS earned progression")

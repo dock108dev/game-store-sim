@@ -6,12 +6,51 @@ static var products := Catalog.products()
 const LOCAL = {"chain":0, "used":0, "club":0, "fulfilled":{}}
 
 
+# Stable product history. Audience measures potential reach, print limits stock.
+# Replay keeps a game in circulation. Collector following attracts specialists
+# independently of production numbers. The last column is a playable alternative.
+enum { AUDIENCE, PRINT, REPLAY, FANS, PITCH, SUBSTITUTE }
+const PROFILE = {
+	"curb":   [9, 6, 3, 2, "School racing league", "rally"],
+	"rally":  [6, 4, 3, 1, "Weekend time trials", "curb"],
+	"tide":   [7, 4, 2, 2, "Map hunters", "reef"],
+	"orbit":  [8, 6, 3, 0, "Family co-op", "bug"],
+	"signal": [2, 1, 0, 2, "One-night mystery", "glass"],
+	"fury":   [8, 5, 3, 1, "Arcade fighters", "street"],
+	"street": [7, 5, 3, 1, "Four-player clubs", "fury"],
+	"glass":  [2, 1, 1, 3, "Small-press puzzle fans", "signal"],
+	"skate":  [6, 4, 2, 1, "Trick score chasers", "rally"],
+	"bug":    [4, 5, 1, 0, "Young puzzlers", "orbit"],
+	"nova":   [6, 6, 1, 1, "Big-budget space saga", "tide"],
+	"reef":   [3, 2, 2, 2, "Fishing enthusiasts", "tide"],
+	"kite":   [7, 5, 2, 0, "Bus commuters", "camp"],
+	"worm":   [7, 4, 3, 1, "Linked racers", "turbo"],
+	"pearl":  [4, 3, 2, 2, "Pocket adventures", "camp"],
+	"camp":   [2, 1, 0, 0, "Short campfire stories", "pearl"],
+	"turbo":  [8, 5, 3, 1, "Portable high scores", "worm"],
+	"toast":  [6, 3, 3, 2, "Link cable parties", "worm"],
+	"ring":   [6, 5, 3, 1, "Arcade boxing", "lake"],
+	"grid":   [8, 6, 3, 1, "Split-screen racers", "ring"],
+	"pet":    [5, 6, 2, 0, "Family pet care", ""],
+	"ash":    [5, 2, 1, 3, "Strategy clubs", "vector"],
+	"lake":   [6, 6, 1, 0, "This season’s rosters", "ring"],
+	"vector": [2, 1, 1, 3, "Cult space tactics", "ash"],
+}
+
+
 static func _opening(product: String, day: int) -> Dictionary:
 	var local := LOCAL.duplicate(true)
-	if product == "curb":
-		local.chain = 0 if day == 3 else 2
-		local.used = 1
+	var age: int = day - products[product].release
+	if age >= 0:
+		local.chain = 0 if age >= _end(product) else mini(2, PROFILE[product][PRINT])
+		local.used = int(age > 4 or product == "curb")
+	if product == "curb" and day == 3:
+		local.chain = 0
 	return local
+
+
+static func _read(d: Dictionary, product: String) -> Dictionary:
+	return d.market[product] if d.market.has(product) else _opening(product, d.day)
 
 
 static func _row(d: Dictionary, product: String) -> Dictionary:
@@ -43,52 +82,19 @@ static func refund(d: Dictionary, product: String, sale_day := 0) -> void:
 
 static func valid(store, d: Dictionary) -> bool:
 	for product in d.market:
-		if not products.has(product) or products[product].type != "Game":
+		if not PROFILE.has(product) or d.day < products[product].release:
 			return false
 		var local = d.market[product]
 		if not store._fields(local, LOCAL) or local.chain > 6 or local.used > 4 or local.club > 7:
 			return false
 		for key in local.fulfilled:
-			if not key is String or str(int(key)) != key or int(key) < maxi(1, d.day - 7) or int(key) > d.day:
+			if not key is String or not key.is_valid_int() or str(int(key)) != key or int(key) < maxi(1, d.day - 7) or int(key) > d.day:
 				return false
 			var count = local.fulfilled[key]
 			if not (count is int or count is float) or not is_finite(count) or count < 1 or count > 48 or count != int(count):
 				return false
 			local.fulfilled[key] = int(count)
 	return true
-
-
-static func advance(d: Dictionary) -> void:
-	var curb := _row(d, "curb")
-	if d.day == 2:
-		curb.chain = 0
-	elif d.day == 3:
-		curb.chain = 2
-	for local in d.market.values():
-		local.fulfilled.erase(str(d.day - 7))
-
-
-static func public_quote(d: Dictionary, product: String) -> Dictionary:
-	var title: Dictionary = products[product]
-	var quote := {"day":d.day, "wholesale":title.cost, "mainstream":0,
-		"specialist":0, "rival":0, "signal":"steady", "cause":"Distributor list"}
-	if product != "curb":
-		return quote
-	var local: Dictionary = d.market[product] if d.market.has(product) else _opening(product, d.day)
-	quote.mainstream = (1400 if d.day == 2 else title.reference) if local.chain else 0
-	quote.specialist = 1600 if local.used else 0
-	quote.rival = mini(quote.mainstream, quote.specialist) if local.chain and local.used else maxi(quote.mainstream, quote.specialist)
-	if d.day == 2:
-		quote.cause = "One-day racer sale"
-	elif not local.chain:
-		quote.cause = "Racer sale sold out"
-	else:
-		quote.cause = "After-school racers"
-	return quote
-
-
-static func visits(_d: Dictionary) -> Array:
-	return []
 
 
 static func takes_rival(d: Dictionary, product: String, price: int) -> bool:
@@ -102,3 +108,248 @@ static func takes_rival(d: Dictionary, product: String, price: int) -> bool:
 	else:
 		local.used -= 1
 	return true
+
+
+# The distributor retires shorter runs sooner. Reprints bring new supply at a
+# lower cost. Neither event changes a paid acquisition or an original printing.
+static func _end(product: String) -> int:
+	return 365 + 180 * PROFILE[product][PRINT]
+
+
+const REPRINTS = ["curb", "glass", "nova", "tide", "worm", "pet"]
+
+
+static func printing(product: String, day: int) -> int:
+	return 2 if product in REPRINTS and day >= products[product].release + 120 else 1
+
+
+static func _reprint(product: String, age: int) -> bool:
+	return product in REPRINTS and age >= 120 and age < 210
+
+
+static func _rediscovered(product: String, age: int) -> bool:
+	return (product == "glass" and age >= 1750 and age < 1860) or (
+			product == "vector" and age >= 3600 and age < 3710)
+
+
+static func _percent(base: int, percent: int) -> int:
+	return int(base * percent / 100.0)
+
+
+static func allowed_basis(product: String, acquired_day: int, cost: int) -> bool:
+	if not products.has(product) or acquired_day < 0:
+		return false
+	var title: Dictionary = products[product]
+	var express: bool = title.type == "Game" and (acquired_day == 0 or acquired_day > title.release)
+	if cost == title.cost or (express and cost == title.cost + 400):
+		return true
+	if title.type != "Game" or acquired_day <= 28:
+		return false
+	for rate in [70, 80, 90, 110]:
+		var wholesale := _percent(title.cost, rate)
+		if cost == wholesale or (express and cost == wholesale + 400):
+			return true
+	return false
+
+
+static func advance(d: Dictionary) -> void:
+	var day: int = d.day + 1
+	for product in PROFILE:
+		var age: int = day - products[product].release
+		if age < 0:
+			continue
+		var local := _row(d, product)
+		local.fulfilled.erase(str(day - 8))
+		local.club = maxi(0, local.club - 1)
+		if (product == "curb" and d.get("event_done", false)) or (product == "toast" and d.get("handheld", {}).get("round", 0) > 0):
+			local.club = 7
+		if product == "curb" and day <= 4:
+			local.chain = 0 if day == 3 else 2
+			continue
+		# One stable draw for purchases elsewhere in town. Shop floor choices
+		# have already consumed rival stock when those visitors left.
+		var roll := hash([d.seed, day, product, "mall"])
+		var profile: Array = PROFILE[product]
+		if roll % 14 < profile[AUDIENCE]:
+			local.chain = maxi(0, local.chain - 1)
+		if (roll >> 8) % 11 < profile[REPLAY]:
+			local.used = maxi(0, local.used - 1)
+		if age == 0 or day % 7 == 1 or (_reprint(product, age) and age == 120):
+			if age < _end(product):
+				local.chain = 6 if _reprint(product, age) else profile[PRINT]
+		# Used specialist buys small batches on Saturdays, often after a launch.
+		if age >= 4 and day % 7 == 4 and (roll >> 16) % 7 < profile[PRINT]:
+			local.used = mini(4, local.used + (2 if age < 365 else 1))
+
+
+static func _clearance(d: Dictionary, product: String) -> bool:
+	return (product == "curb" and d.day == 2) or (d.day > 28 and
+			d.day % 7 in [4, 5] and hash([d.seed, floori((d.day - 1) / 7.0), product]) % 4 == 0)
+
+
+static func _interest(d: Dictionary, product: String, local: Dictionary, age: int) -> int:
+	if age < 0:
+		return 0
+	var profile: Array = PROFILE[product]
+	var title: Dictionary = products[product]
+	var reach: int = profile[AUDIENCE]
+	reach += hash([d.seed, title.platform]) % 3 - 1
+	if title.platform != "GX" and day_since_console(d, title.platform) < 35:
+		reach -= 2
+	if age < 7:
+		reach += 4
+	elif age > 42:
+		reach -= 3 - profile[REPLAY]
+	if age > 365:
+		reach -= 3
+	if age > _end(product):
+		reach -= 2
+	if d.day % 365 >= 335:
+		reach += 2
+	if _reprint(product, age):
+		reach -= 3
+	if product == "lake" and age >= 300:
+		reach -= 4
+	if _rediscovered(product, age):
+		reach += 11 + profile[FANS]
+	if local.club:
+		reach += 5
+	if not local.chain and not local.used and age < _end(product):
+		reach += 2
+	if local.used >= 3:
+		reach -= 2
+	var alternative: String = profile[SUBSTITUTE]
+	if alternative and d.market.has(alternative) and d.market[alternative].chain and _clearance(d, alternative):
+		reach -= 2
+	for count in local.fulfilled.values():
+		reach -= int(count) if profile[REPLAY] >= 2 else 2 * int(count)
+	return maxi(0, reach)
+
+
+static func day_since_console(d: Dictionary, platform: String) -> int:
+	return d.day - products[platform.to_lower()].release
+
+
+static func public_quote(d: Dictionary, product: String) -> Dictionary:
+	var title: Dictionary = products[product]
+	var quote := {"day":d.day, "wholesale":title.cost, "mainstream":0,
+		"specialist":0, "rival":0, "signal":"steady", "cause":"Distributor list"}
+	if not PROFILE.has(product):
+		return quote
+	var age: int = d.day - title.release
+	var local := _read(d, product)
+	var demand := _interest(d, product, local, age)
+	quote.signal = "wanted" if demand >= 8 else ("quiet" if demand <= 3 else "steady")
+	var expired := age >= _end(product)
+	var reprint := _reprint(product, age)
+	var sale := _clearance(d, product)
+	if age < 0:
+		quote.wholesale = 0
+		quote.cause = "Due shortly" if age >= -3 else "Announced"
+		return quote
+	if expired:
+		quote.wholesale = 0
+	elif d.day > 28:
+		var rate := 100
+		if reprint:
+			rate = 70
+		elif age > 180:
+			rate = 80
+		elif local.chain >= 4 or local.used >= 3:
+			rate = 90
+		elif not local.chain and not local.used:
+			rate = 110
+		quote.wholesale = _percent(title.cost, rate)
+	if local.chain:
+		quote.mainstream = _percent(title.reference, 70 if sale else (80 if reprint or age > 180 else 100))
+	if local.used:
+		quote.specialist = _percent(title.reference, 65 if local.used >= 3 else 80)
+	quote.rival = mini(quote.mainstream, quote.specialist) if local.chain and local.used else maxi(quote.mainstream, quote.specialist)
+	quote.cause = PROFILE[product][PITCH]
+	if _rediscovered(product, age):
+		quote.cause = "Fanzine revival"
+	elif local.club:
+		quote.cause = "Club buzz • %d days" % local.club
+	elif product == "curb" and d.day == 3:
+		quote.cause = "Racer sale sold out"
+	elif reprint:
+		quote.cause = "Budget reprint"
+	elif sale and local.chain:
+		quote.cause = "Weekend clearance" if d.day > 28 else "One-day racer sale"
+	elif expired:
+		quote.cause = "Out of print"
+	elif product == "lake" and age >= 300:
+		quote.cause = "Next season released"
+	elif age < 7:
+		quote.cause = "Launch week"
+	elif not quote.rival:
+		quote.cause = "Both rivals sold out"
+	elif local.used >= 3:
+		quote.cause = "Flood of trade-ins"
+	elif local.fulfilled and demand <= 3:
+		quote.cause = "Regulars stocked up"
+	elif d.day % 7 == 1 and local.chain:
+		quote.cause = "Wednesday restock"
+	return quote
+
+
+static func substitute(product: String) -> String:
+	return PROFILE[product][SUBSTITUTE] if PROFILE.has(product) else ""
+
+
+# Selection weights stay private and are recalculated at admission from the
+# saved district. Each temperament samples its own compatible games.
+const WALK_INS = ["Lena", "Hal", "Mari", "Gus", "Vida", "Belle", "Max"]
+
+
+static func visits(d: Dictionary) -> Array:
+	if d.day <= 28:
+		return []
+	var rows := []
+	var interests := {}
+	for product in PROFILE:
+		var age: int = d.day - products[product].release
+		interests[product] = _interest(d, product, _read(d, product), age)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([d.seed, d.day, "walk-ins"])
+	var first := rng.randi_range(0, WALK_INS.size() - 1)
+	var count := rng.randi_range(3, 4) + int(d.day % 7 in [4, 5])
+	for index in count:
+		var who: String = WALK_INS[(first + index) % WALK_INS.size()]
+		var collector := who in ["Hal", "Vida"]
+		var weights := PackedFloat32Array()
+		var total := 0
+		for product in PROFILE:
+			var interest: int = interests[product]
+			var weight: int = interest * PROFILE[product][FANS] if collector else interest
+			if who == "Max":
+				weight *= PROFILE[product][REPLAY] + 1
+			elif who == "Belle" and products[product].reference <= 2500:
+				weight *= 2
+			if collector and _rediscovered(product, d.day - products[product].release):
+				weight *= 3
+			weights.append(weight)
+			total += weight
+		if not total:
+			continue
+		var product: String = PROFILE.keys()[rng.rand_weighted(weights)]
+		var age: int = d.day - products[product].release
+		var percent := rng.randi_range(0, 3) * 5 + 85
+		if collector:
+			percent += 20 + PROFILE[product][FANS] * 5
+			if _rediscovered(product, age):
+				percent += 30
+		elif who == "Mari":
+			percent += 15
+		elif who in ["Max", "Belle"]:
+			percent += 10
+		elif who == "Gus":
+			percent -= 20
+		if not collector and (_reprint(product, age) or age > 365):
+			percent -= 20
+		var local := _read(d, product)
+		if not local.chain and not local.used and interests[product] >= 7:
+			percent += 10
+		rows.append({"name":who, "product":product, "appearance":WALK_INS.find(who) % 6,
+			"budget":_percent(products[product].reference, percent)})
+	return rows

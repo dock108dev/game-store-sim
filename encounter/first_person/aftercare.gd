@@ -2,8 +2,9 @@ extends RefCounted
 ## Lines stay returnable for the following seven shifts. Preserve their actual
 ## split tender even if the account changes before the item comes back.
 const Provenance = preload("res://first_person/provenance.gd")
+const Finance = preload("res://first_person/finance.gd")
 const RETENTION_DAYS := 7
-const EMPTY = {"discarded":0, "balances":{}, "sales":{}, "jobs":{}, "credit_units":{},
+const EMPTY = {"adjustments":{}, "discarded":0, "balances":{}, "sales":{}, "jobs":{}, "credit_units":{},
 	"credit_issued":0, "credit_used":0, "credit_restored":0,
 	"refunds":0, "returned_cost":0, "opening_credit":0, "parts":0, "exchanges":0, "exchange_basis":0, "replaced_basis":0}
 const LINE = {"day":0,"buyer":"","receipt":"","product":"","cost":0,"price":0,"credit":0,
@@ -49,6 +50,7 @@ static func advance(d: Dictionary, catalog: Dictionary):
 		s[key] = 0
 	s.opening_credit = outstanding(s)
 	s.credit_units = {}
+	s.adjustments = {}
 	for id in s.sales.keys():
 		if s.sales[id].day + RETENTION_DAYS < d.day:
 			s.sales.erase(id)
@@ -92,6 +94,7 @@ static func refund(store, id: String, receipt: String) -> bool:
 		"product":line.product, "cost":line.cost, "kind":"used", "seller":line.buyer,
 		"condition":"worn","location":"quarantine","available_day":d.day},true)
 	d.items[id] = item
+	Finance.reverse(store,line)
 	Provenance.returned(d,id,"Refund",line.price)
 	store.Market.refund(d,line.product,line.day)
 	d.total_sold -= 1
@@ -133,6 +136,7 @@ static func exchange(store, id: String, receipt: String, substitute: String) -> 
 		"product":line.product,"cost":line.cost,"kind":"used","condition":"worn",
 		"location":"quarantine","seller":line.buyer,"available_day":d.day},true)
 	d.items[id] = item
+	Finance.reverse(store,line,basis)
 	Provenance.returned(d,id,"Exchange",line.price)
 	Provenance.sold(d,substitute,line.buyer,basis,line.price)
 	s.exchanges += 1
@@ -188,7 +192,16 @@ static func retest(store, id: String) -> bool:
 
 static func valid(store, d: Dictionary) -> bool:
 	var s: Dictionary = d.service
+	var earlier := not s.has("adjustments")
+	if earlier:
+		s["adjustments"] = {}
 	if not store._fields(s, EMPTY) or s.balances.size()>64 or s.sales.size()>mini(d.total_sold,(RETENTION_DAYS+1)*24*3) or s.jobs.size()>store.MAX_COPIES:
+		return false
+	var recovered: int = s.returned_cost + s.replaced_basis
+	if earlier and (s.exchange_basis or s.refunds or recovered):
+		# A pre-upgrade refund has no remaining line proving its category.
+		s.adjustments["Earlier"] = {"sales":0,"cost":s.exchange_basis,"refunds":s.refunds,"recovered":recovered}
+	if not Finance.valid_categories(store,s.adjustments,0,s.exchange_basis,s.refunds,recovered):
 		return false
 	for name in s.balances:
 		var amount = s.balances[name]

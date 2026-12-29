@@ -275,7 +275,7 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 		art.sign_text(band+Vector3.BACK*.001,stamp,.009,INK)
 		if variant.manual:
 			art.box(Vector3(-half+.003,0,0),Vector3(.004,.17,.003),WHITE)
-		else:
+		elif variant.printing:
 			art.sign_text(Vector3(0,-.051,.002),"NO BOOKLET",.011)
 		if variant.seal:
 			art.box(Vector3(0,.038,.002),Vector3(.143,.005,.001),METAL)

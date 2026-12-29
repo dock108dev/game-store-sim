@@ -1,7 +1,9 @@
 extends RefCounted
 ## One bounded, read-only summary of receipts and daily close figures per week.
 ## Money only changes hands in Store. A checkpoint replay rolls these back too.
+const Finance = preload("res://first_person/finance.gd")
 const WEEK = {
+	"detail":{},
 	"first":0, "last":0, "opening":0, "closing":0, "sales":0, "cost":0, "tickets":0,
 	"fees":0, "rent":0, "wages":0, "investment":0, "purchases":0, "refunds":0,
 	"returned_cost":0, "issued":0, "redeemed":0, "restored":0, "outstanding":0,
@@ -15,7 +17,7 @@ static func number(day: int) -> int:
 
 
 static func profit(w: Dictionary) -> int:
-	return w.sales - w.cost + w.tickets - w.fees - w.rent - w.wages - w.refunds + w.returned_cost
+	return Finance.gross(w) + w.tickets - w.fees - w.rent - w.wages
 
 
 static func valid(store, d: Dictionary) -> bool:
@@ -23,6 +25,8 @@ static func valid(store, d: Dictionary) -> bool:
 		return false
 	var previous := 0
 	for w in d.books:
+		if w is Dictionary and not w.has("detail"):
+			w["detail"] = {}
 		if not store._fields(w, WEEK) or w.first <= previous or w.last < w.first or w.last > d.day:
 			return false
 		if number(w.first) != number(w.last) or w.returning.size() > 64:
@@ -32,7 +36,7 @@ static func valid(store, d: Dictionary) -> bool:
 				return false
 		var cash: int = w.opening + w.sales + w.tickets - w.fees - w.rent - w.wages
 		cash -= w.investment + w.purchases + w.refunds + w.redeemed - w.restored
-		if cash != w.closing:
+		if cash != w.closing or not Finance.valid(store,w):
 			return false
 		previous = w.last
 	return true
@@ -85,6 +89,7 @@ static func close_day(store, repeats: Array) -> void:
 	w.outstanding = 0
 	for balance in service.get("balances", {}).values():
 		w.outstanding += balance
+	Finance.close(store,w)
 
 
 static func goal(d: Dictionary) -> String:

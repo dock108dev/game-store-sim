@@ -714,7 +714,7 @@ func supplier_news():
 		if (d.reorder!="gx" or d.day>=4) and store.wholesale(d.reorder):
 			button(list,"Reorder for tomorrow  •  "+money(store.wholesale(d.reorder)),"order",d.reorder).disabled = d.cash<store.wholesale(d.reorder)
 		else:
-			note(list,"GX orders reopen Saturday.")
+			note(list,"GX orders reopen Saturday." if d.reorder == "gx" else "Out of print. Watch the trade counter.")
 	if d.hold:
 		note(list,"Pickup day %d  •  %s needs %s"%[d.hold.day,d.hold.name,store.catalog[d.hold.product].name],GOLD)
 	if d.day==2 and d.phase=="prep":
@@ -1043,7 +1043,7 @@ func pages(which: String):
 				list.add_child(tray)
 				tray.draw.connect(func(): Workbench.draw_case(tray,seller.product,seller.condition,true,false,0,seller.variant.manual))
 				note(list,store.Provenance.describe(seller.variant),GOLD)
-				if seller.status == "ready":
+				if d.day == 2 and seller.status == "ready":
 					var early = seller.variant.printing == 1
 					button(list,"Inspect the reissue" if early else "Inspect the first printing","compare","later" if early else "first")
 					note(list,"Sam • One today. The booklet has the original shortcuts. I’ll take the other one home.")
@@ -1075,6 +1075,12 @@ func pages(which: String):
 					note(list,"At asking price you lose "+money(seller.asking + seller.parts - seller.resale)+" even at guide.",RED)
 			else:
 				note(list,"Boot passed. "+condition.get(seller.condition,"Check contents."),WHITE)
+			if d.day > 28 and seller.name == "Morgan":
+				note(list,"Second Spin made me a cash offer. I know what this printing sells for.",GOLD)
+			elif d.day > 28 and seller.name == "Pat":
+				note(list,"I saw one listed for twice this. My cousin says it’s original.",GOLD)
+			elif d.day > 28 and seller.name == "Sam":
+				note(list,"The last bus is due. Cash now beats waiting for a better deal.",MINT)
 			note(list,"Sam can counter once." if seller.name=="Sam" else "In a hurry. A low offer may end the deal.",GOLD)
 			note(list,"On hand %s  •  Resell tomorrow. Back parks this quote."%money(d.cash))
 			if d.day == 1 and seller.product == "curb":
@@ -1095,6 +1101,21 @@ func pages(which: String):
 					note(list,"Agreed with %s • %s. Choose cash or credit below."%[seller.name,money(seller.accepted)],MINT,17)
 		"Calendar": calendar_page()
 		"Weekly books": week_books()
+		"Stock & cash":
+			for w in d.books:
+				note(list,"Days %d–%d"%[w.first,w.last],GOLD,18)
+				note(list,store.Finance.summary(store,w),WHITE)
+			button(list,"Back to weekly books","page","Weekly books")
+		"Receipt math":
+			for receipt in d.receipts:
+				note(list,receipt.name+"  •  "+money(receipt.total),GOLD)
+				for line in receipt.lines:
+					note(list,"#"+line.id+"  •  "+store.catalog[line.product].name,MINT)
+					note(list,store.Finance.inspect(line,store.rent_due(d)),WHITE)
+					var right = d.service.sales.get(line.id,{})
+					if right:
+						note(list,"Till +%s  •  Credit %s"%[money(line.price-right.credit),money(right.credit)])
+			button(list,"Back to report","page","Report")
 		"Report":
 			report()
 
@@ -1168,6 +1189,7 @@ func week_books():
 	if not d.books:
 		note(list,"Count the till to start a ledger. Earlier builds did not keep daily figures.")
 		return
+	button(list,"Turnover, aging & commitments","page","Stock & cash")
 	var weeks = d.books.duplicate()
 	weeks.reverse()
 	for w in weeks:
@@ -1208,8 +1230,8 @@ func report():
 		note(list,"Tickets %s  −  hosting %s  =  %s net"%[money(d.event_income),money(fee),money(d.event_income-fee)],MINT)
 		if d.event=="cup":
 			note(list,"Jo  /  “We used to meet in my basement. Now the whole mall shows up.”" if d.cups==1 else "Community cups hosted  •  %d"%d.cups,WHITE)
-	for pair in [["Opening cash",d.opening_cash],["Sales",d.revenue],["Cost of sales",d.revenue-d.margin],
-			["Gross profit",d.margin],["Stock & upgrades",d.spent-fee-int(d.clerk)*store.WAGE],["Clerk wages",int(d.clerk)*store.WAGE],["Rent due" if failed else "Rent paid",d.rent],["Closing cash",d.cash]]:
+	for pair in [["Opening cash",d.opening_cash],["Net sales",d.revenue-d.service.refunds],["Cost of sales",store.Finance.today_cost(d)],
+			["Gross profit",store.Finance.today_gross(d)],["Stock & upgrades",d.spent-fee-int(d.clerk)*store.WAGE],["Clerk wages",int(d.clerk)*store.WAGE],["Rent due" if failed else "Rent paid",d.rent],["Closing cash",d.cash]]:
 		var line = row(list)
 		text(line,pair[0],15,SKY).size_flags_horizontal = SIZE_EXPAND_FILL
 		text(line,money(pair[1]),16,WHITE,true)
@@ -1266,6 +1288,8 @@ func report():
 	if d.trials:
 		note(list,"Trial shoppers spent %.1f s en route to the till and waiting."%d.demo_wait)
 		note(list,"Demo  •  %d tries  /  %d sales  /  %d stockouts  /  %s profit"%[d.trials,d.conversions,d.stockouts,money(d.demo_margin)])
+	if d.receipts:
+		button(list,"Check margin & markup","page","Receipt math")
 	for buyer in d.customers.values():
 		var cause = ""
 		if buyer.decision in ["decline","unavailable"]:

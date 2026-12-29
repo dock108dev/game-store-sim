@@ -95,7 +95,20 @@ const JOBS = {
 static func conversation(store, c: Dictionary) -> Dictionary:
 	var profile_row: Dictionary = store.profile(c.name)
 	var reason := ""
-	if c.name == "June":
+	if c.name in store.Market.WALK_INS:
+		var interest = {
+			"Lena":"Second Spin has a sale. I’ll take a cheaper alternative for the same system.",
+			"Hal":"I collect first runs. Please call me if the original manual turns up.",
+			"Vida":"Only an intact factory seal on the first printing. I can wait.",
+			"Gus":"I sell at the flea market. There has to be room for my cut.",
+			"Mari":"I’ve been following this one in Joystick Monthly.",
+			"Belle":"It’s for a birthday. One good game will do if the price is right.",
+			"Max":"Can I keep playing with friends after I finish it?"
+		}
+		reason = store.catalog[c.product].name+"? "+interest[c.name]
+	elif c.name == "Rory":
+		reason = "I was at your first tournament. That’s the very disc we raced on!"
+	elif c.name == "June":
 		reason = "I saved up for the original track notes. Look for the first run with the booklet."
 	elif c.name == "Pip":
 		reason = "I just want something cheap for my GX. Orbit works too."
@@ -211,7 +224,7 @@ static func roster(store) -> Array:
 				rows.append(_buyer("Jules" if not rows.any(func(c): return c.name == "Jules") else "Ty", product, title.reference, 5))
 			count -= 1
 	var names := ["Devon", "Frankie", "Taylor", "Kai", "Lee"]
-	for i in count:
+	for i in (count if day <= 28 else 0):
 		var product: String = pool[rng.randi_range(0, pool.size() - 1)]
 		var percent: int = [85, 100, 100, 110][rng.randi_range(0, 3)]
 		var limit := roundi(store.catalog[product].reference * percent / 100.0)
