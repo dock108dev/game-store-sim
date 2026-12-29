@@ -88,6 +88,18 @@ final class Shop: UIViewController, WKNavigationDelegate {
                 source: "window.AudioContext = window.webkitAudioContext = undefined;",
                 injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
+        // Stop dispatch in the page immediately on a WebGL loss, even
+        // between native probes. A lost context is never reused.
+        config.userContentController.addUserScript(WKUserScript(source: """
+            window.addEventListener('webglcontextlost', () => {
+                window.replayDisplayLost = true;
+                const block = event => event.stopImmediatePropagation();
+                for (const name of ['pointerdown','pointerup','touchstart','touchend',
+                                    'mousedown','mouseup','click','keydown','keyup']) {
+                    window.addEventListener(name, block, true);
+                }
+            }, true);
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let shop = WKWebView(frame: .zero, configuration: config)
         shop.scrollView.isScrollEnabled = false
         shop.scrollView.contentInsetAdjustmentBehavior = .never
@@ -111,10 +123,16 @@ final class Shop: UIViewController, WKNavigationDelegate {
             return
         }
         if Date() > deadline { return stop(shop, "Display timeout") }
-        guard !checking, !shop.isLoading else { return }
+        // A GPU crash can leave a snapshot pending for several seconds.
+        // Stop accepting taps on the first missed probe, before the retry timeout.
+        guard !checking, !shop.isLoading else {
+            shop.isUserInteractionEnabled = false
+            return
+        }
         checking = true
         shop.evaluateJavaScript("""
             (() => {
+                if (window.replayDisplayLost) return "lost";
                 if (document.getElementById("status")) return "starting";
                 const gl = document.getElementById("canvas")?.getContext("webgl2");
                 return gl && !gl.isContextLost() ? "ready" : "lost";
