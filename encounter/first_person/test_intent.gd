@@ -16,6 +16,9 @@ func center(cmd: String) -> Vector2:
 
 
 func walk_in():
+	if not await input_ready("resume register walk"): return
+	if s.shop.path.is_empty() and s.store.data.queue:
+		s.act("visit","register")
 	for i in 120:
 		if s.shop.path.is_empty(): break
 		await process_frame
@@ -51,6 +54,7 @@ func run():
 		var d = s.store.data
 		var cam = s.shop.camera
 		var face = cam.unproject_position(s.crowd.TILL_LINE+Vector3.UP*1.53)
+		check(root.get_visible_rect().has_point(face),"Face is visible before the negative tap")
 		print(size," face ",face," charge ",center("sale_day1-00"))
 		for p in [face, cam.unproject_position(s.scan_case.global_position), Vector2(100,124)]:
 			finger(1,p,true)
