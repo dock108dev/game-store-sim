@@ -32,6 +32,8 @@ var targets := {}
 var nav: AStarGrid2D
 var guests: Array[Rect2] = []
 var league: Node3D
+var _reserved: Node3D
+var _booking := []
 var overheads: Array[OmniLight3D] = []
 
 
@@ -148,29 +150,44 @@ func clear(point: Vector2) -> bool:
 	return true
 
 
-func show_league(attendance: int, linked: bool, cup: bool):
-	if (attendance > 0) == is_instance_valid(league):
+func show_league(attendance: int, linked: bool, cup: bool, booked := 0):
+	# Exactly one set of screens per paid booking, including cold resumes.
+	var details := [maxi(booked,attendance), linked, cup]
+	var was_live := is_instance_valid(league)
+	if _booking != details:
+		if _reserved:
+			league = null
+			_reserved.free()
+			_reserved = null
+		_booking = details
+		if details[0]:
+			_reserved = preload("res://first_person/league.gd").new()
+			add_child(_reserved)
+			_reserved.build(details[0],linked,cup)
+	if (attendance and league == _reserved) or (not attendance and not was_live):
 		return
 	path.clear()
 	guests.clear()
-	# Switch off the sales floor lights for the CRTs and restore them after the last lap.
+	# Dim the sales floor lights for the CRTs and restore them after the last lap.
 	for lamp in overheads:
-		lamp.visible = not attendance
+		if attendance:
+			if not was_live:
+				lamp.set_meta("day_energy",lamp.light_energy)
+			lamp.light_energy = .015
+		else:
+			lamp.light_energy = lamp.get_meta("day_energy",lamp.light_energy)
 	lights.light_energy = .08 if attendance else .21
 	var env = camera.environment
 	env.ambient_light_color = Color("a3bafa") if attendance else Color("f4f3ff")
 	env.ambient_light_energy = .31 if attendance else .39
 	if attendance:
-		var night = preload("res://first_person/league.gd").new()
-		league = night
-		add_child(night)
-		night.build(attendance,linked,cup)
-		for point in night.positions:
+		league = _reserved
+		league.admit()
+		for point in league.positions:
 			guests.append(Rect2(point.x-.32,point.z-.32,.64,.64))
 		camera.position = Vector3(.83,EYE,-.55)
 		camera.look_at(Vector3(4.04,1.85,-1.5 if linked else -.78))
 	else:
-		league.queue_free()
 		league = null
 	_rebuild_routes()
 
