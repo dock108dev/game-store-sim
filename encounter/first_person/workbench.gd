@@ -21,8 +21,11 @@ static func panel(h, rect: Rect2, paper := false):
 static func pocket(h):
 	var d = h.store.data
 	var w = minf(396,h.size.x-20)
-	var height = minf(418,h.size.y-24)
+	var height = minf(476,h.size.y-24)
 	var col = panel(h,Rect2(h.size.x-w-10,h.size.y-height-12,w,height))
+	# Put the first useful action within one tap of the compact summary.
+	if d.phase=="prep" and h.count_at("box"):
+		h.button(col,"Unpack delivery","receive","",true)
 	var header = h.row(col)
 	h.text(header,"DAY %02d   /   %s" % [d.day,d.phase.to_upper()],15,h.GOLD,true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.button(header,"Shop","back")
@@ -59,7 +62,23 @@ static func pocket(h):
 			h.button(actions,target,"page",target).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
+# Keep the live counter, customer and actual case above the payment panel.
+# The temporary camera leaves the walking camera alone and dies with the panel.
+static func counter_view(h):
+	var eye := Camera3D.new()
+	var current: Camera3D = h.get_viewport().get_camera_3d()
+	eye.environment = current.environment
+	eye.near = .04
+	eye.far = 38
+	eye.fov = 82
+	eye.position = preload("res://first_person/interior.gd").TILL + Vector3(-1.32,1.59,0)
+	eye.rotation = Vector3(deg_to_rad(-29),-PI/2,0)
+	h.overlay.add_child(eye)
+	eye.make_current()
+
+
 static func register(h):
+	counter_view(h)
 	var d = h.store.data
 	var w = minf(600,h.size.x-20)
 	var start = floorf(h.size.y*.5)+h.fold_gap*.5+6
