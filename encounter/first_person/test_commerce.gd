@@ -93,6 +93,7 @@ func friday() -> void:
 
 func checkout() -> void:
 	friday()
+	check(store.occupied_spaces() == 4, "GX occupies two spaces beside pad and Tide")
 	check(store.open(), "Welcome Casey")
 	Visitors.new(store).step(4.5)
 	var casey: String = store.data.queue.front()
@@ -141,6 +142,11 @@ func conflicts() -> void:
 		var before: Dictionary = store.data.items.duplicate(true)
 		check(not store.reserve(casey) and store.data.items == before and store.data.queue.is_empty(),
 			"Reject " + variant + " with no partial reservation")
+		check(buyer.reason == {"missing":"absent", "arc":"incompatible", "budget":"budget"}[variant], "Specific cause " + variant)
+		if variant == "missing":
+			store.data.items["8"] = start.items["8"].duplicate()
+			check(store.miss_text(buyer) == "Missing GX Twin Pad", "Later refill cannot rewrite Casey’s reason")
+			check(store._parse(JSON.stringify(store.data)).customers[casey].missing == "pad", "Missing line survives reload")
 	store.data = start.duplicate(true)
 	Visitors.new(store).step(7)
 	var rival: Dictionary = store.data.customers[ids[1]]
@@ -159,6 +165,13 @@ func conflicts() -> void:
 
 func _initialize() -> void:
 	catalog()
+	for test in [["hardware",5800,"$32.00"],["both",12700,"$10.00"]]:
+		store = Store.new()
+		store.data.day = 2
+		store.data.cash = test[1]
+		store.data.rep = 4
+		var before = store.data.duplicate(true)
+		check(not store.invest(test[0]) and test[2] in store.error and store.data == before, "Whole cart shortfall " + test[2])
 	checkout()
 	conflicts()
 	print("Commerce: %d checks, %d failures" % [checks, failures])
