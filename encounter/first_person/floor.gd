@@ -11,6 +11,12 @@ var held: Node3D
 var lift = 0.0
 var hand_tween: Tween
 var terminal: Label3D
+var badge: Label3D
+var sign_board: Label3D
+var sleeve := Color("243550")
+var highlight_mesh: MeshInstance3D
+var flipped := false
+var turn: Tween
 var lights := DirectionalLight3D.new()
 var obstacles: Array[Rect2] = []
 var bounds := Rect2()
@@ -39,12 +45,12 @@ func _ready():
 	env.background_color = Color("ddedff")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("f4f3ff")
-	env.ambient_light_energy = .56
+	env.ambient_light_energy = .44
 	camera.environment = env
 	add_child(lights)
 	lights.rotation_degrees = Vector3(-55,-24,0)
 	lights.light_color = Color("fff3de")
-	lights.light_energy = .23
+	lights.light_energy = .21
 	lights.shadow_enabled = false
 	lights.directional_shadow_max_distance = 14
 	lights.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
@@ -65,12 +71,14 @@ func rebuild(upgrades: Array):
 			continue
 		var lamp = OmniLight3D.new()
 		lamp.position = p
-		lamp.light_color = Color("fff2dd") if p.z>=0 else Color("fffaff")
+		lamp.light_color = Color("fff2dd") if p.z>1 else Color("e1efff")
 		lamp.omni_range = 5
-		lamp.light_energy = .74 if p.z>=0 else .54
-		lamp.shadow_enabled = p.z == .01
+		lamp.light_energy = .75 if p.z>=0 else .52
+		lamp.shadow_enabled = is_equal_approx(p.z,.01)
 		room.add_child(lamp)
 	terminal = interior.screen
+	badge = interior.badge
+	sign_board = interior.sign
 	lights.light_color = Color("cbecff") if "remodel" in upgrades else Color("fff3de")
 	var far_z = -6.35 if "expand" in upgrades else -3.18
 	bounds = Rect2(-4.16,far_z,8.32,4.51-far_z)
@@ -85,9 +93,11 @@ func rebuild(upgrades: Array):
 	}
 	var count = 4 if "expand" in upgrades else (2 if "rack" in upgrades else 1)
 	for i in count:
-		var center = (Interior.slot_position(i*8)+Interior.slot_position(i*8+3))*.5
-		obstacles.append(Rect2(center.x-1.09,center.z-.827,2.18,1.205))
-		targets["rack"+str(i)] = [Vector3(center.x,EYE,center.z+1.15),center-Vector3.UP*.15]
+		var body := Interior.rack_bounds(i)
+		obstacles.append(Rect2(body.position.x,body.position.z,body.size.x,body.size.z).grow(.265))
+		var center := body.get_center()
+		var eye := Vector3(center.x,EYE,body.end.z+.84)
+		targets["rack"+str(i)] = [eye,Vector3(center.x,1.125,body.end.z)]
 	if "demo" in upgrades:
 		obstacles.append(Rect2(3.21,-.72,1.3,1.44))
 		targets.demo = [Vector3(2.44,EYE,0),Interior.DEMO+Vector3.UP*1.42]
@@ -162,7 +172,7 @@ func walk(move: Vector2, delta: float):
 	camera.v_offset = lerpf(camera.v_offset,.016*sin(movement_time) if walking else 0.0,minf(delta*12,1))
 	if held:
 		held.rotation.z = -.11 + camera.v_offset*.65
-		held.position.y = -.023 + camera.v_offset*.4 - lift
+		held.position.y = carry_height() + camera.v_offset*.4 - lift
 
 
 func look(relative: Vector2):
@@ -180,17 +190,22 @@ func sync(data: Dictionary):
 	tray.clear()
 	var boxes = data.items.values().filter(func(i): return i.location=="box").size()
 	var back = 0
-	var art = Art.new(stock)
+	var art = Interior.new(stock)
+	if data.get("demo",[]).size()==2:
+		art.install_demo(data.items[data.demo[1]])
+		art.at()
 	for id in data.items:
 		var item = data.items[id]
 		if item.location=="shelf":
-			var game = Art.make_case(item.product,"$%.2f"%(item.price*.01),item.kind=="used")
+			var game := Art.unit(item)
 			stock.add_child(game)
-			game.position = Interior.slot_position(item.slot)
+			var width := Art.footprint(item.product)
+			game.position = Interior.slot_position(item.slot,width)
 			slots[id] = game.position
-			art.sign_text(game.position+Vector3(0,-.11,.164),"$%.2f"%(item.price*.01),.024,Art.INK)
+			var price_pos := Interior.slot_position(item.slot)+Vector3(.012,-.114,Interior.RAIL+.018)
+			art.sign_text(price_pos,"$%.2f"%(item.price*.01),.024,Art.INK)
 		if item.location=="backroom" and id!=data.carried and back<(3 if boxes else 9):
-			var copy = Art.make_case(item.product,"USED" if item.kind=="used" else "")
+			var copy = Art.unit(item)
 			stock.add_child(copy)
 			copy.position = Interior.TABLE+Vector3(-.55+(back%3)*.325,1.068,.24-floorf(back/3.0)*.19)
 			tray[id] = copy.position
@@ -215,9 +230,12 @@ func sync(data: Dictionary):
 			held = null
 		if key != "":
 			var item = data.items[data.carried]
-			held = Art.make_case(item.product,"$%.2f"%(item.price*.01) if item.price else "",item.kind=="used")
+			flipped = false
+			held = Art.unit(item)
 			camera.add_child(held)
 			add_hand(item.product=="gx")
+			for mesh in held.find_children("*","GeometryInstance3D",true,false):
+				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			frame_hand()
 			if hand_tween: hand_tween.kill()
 			lift = .18 if pickup else 0
@@ -226,12 +244,63 @@ func sync(data: Dictionary):
 
 
 func add_hand(console: bool):
-	preload("res://first_person/hand.gd").attach(held, console)
+	preload("res://first_person/hand.gd").attach(held, console, sleeve)
+
+
+func carry_height() -> float:
+	return -.062 if get_viewport().get_visible_rect().size.aspect()>1.2 else -.174
 
 
 func frame_hand():
 	if held:
 		var aspect = get_viewport().get_visible_rect().size.aspect()
 		var console = held.has_meta("console")
-		held.position = Vector3(.119 if aspect>1.2 else 0,-.023,-.41*maxf(1,.72/aspect) if console else -.36)
+		var distance := .45 if console else .39
+		var offset := (.182 if console else .194) if aspect>1.2 else 0.0
+		held.position = Vector3(offset,carry_height(),-distance*maxf(1,.72/aspect))
 		held.rotation = Vector3(-.15,-.33 if aspect>1.2 else -.1,-.11)
+		held.rotation.y += PI if flipped else 0.0
+
+
+func owner(name_tag: String, color: Color, shop_name: String):
+	badge.text = name_tag
+	sign_board.text = shop_name
+	if color != sleeve:
+		sleeve = color
+		if held:
+			held.get_node("Grip").free()
+			add_hand(held.has_meta("console"))
+
+
+func flip():
+	if not held: return
+	if turn and turn.is_running(): return
+	flipped = not flipped
+	turn = held.create_tween()
+	turn.tween_property(held,"rotation:y",held.rotation.y+(PI if flipped else -PI),.34).set_trans(Tween.TRANS_SINE)
+
+
+func scan(package: Node3D):
+	package.rotation = Vector3(-PI/2,-PI/2,0)
+	package.position = Interior.TILL+Vector3(.44,1.29,0)
+	var level := 1.162 if package.has_meta("console") else 1.112
+	var pass_over := package.create_tween()
+	pass_over.tween_property(package,"position",Interior.TILL+Vector3(.12,level+.032,0),.16)
+	pass_over.tween_property(package,"position",Interior.TILL+Vector3(0,level,0),.14).set_trans(Tween.TRANS_SINE)
+
+
+func highlight(slot: int, width := 1):
+	if not highlight_mesh:
+		highlight_mesh = MeshInstance3D.new()
+		highlight_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Art.YELLOW
+		highlight_mesh.mesh = BoxMesh.new()
+		highlight_mesh.material_override = mat
+		add_child(highlight_mesh)
+	highlight_mesh.visible = slot >= 0
+	if slot >= 0:
+		var bounds := Interior.slot_bounds(slot,width)
+		highlight_mesh.position = bounds.get_center()+Vector3(0,-.137,Interior.RAIL+.019)
+		highlight_mesh.scale = Vector3(bounds.size.x,.012,.009)

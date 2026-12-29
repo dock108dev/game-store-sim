@@ -58,10 +58,12 @@ func first_shift() -> void:
 	visitors.step(18.0)
 	check(store.data.queue == ids and store.data.cash == 7500, "No auto-sales")
 	check(not store.sale(ids[1]), "Cannot skip the line")
-	check(store.sale(ids[0]) and not store.sale(ids[0]), "First payment once")
+	check(not store.sale(ids[0]) and store.scan(ids[0]) and not store.scan(ids[0]), "Single unpaid scan")
+	resume()
+	check(store.data.cash == 7500 and store.sale(ids[0]) and not store.sale(ids[0]), "First payment once")
 	visitors.step(0.2)
 	check(not store.sale(ids[1]), "Next customer is still walking")
-	check(store.offer(100) and store.data.seller.status == "counter", "Day one counteroffer")
+	check(store.inspect_trade() and store.offer(100) and store.data.seller.status == "counter", "Day one counteroffer")
 	resume()
 	check(store.offer(store.data.seller.floor), "Agree trade")
 	check(store.purchase_used() and not store.purchase_used(), "Pay trade once")
@@ -69,63 +71,55 @@ func first_shift() -> void:
 	resume()
 	for i in [1, 2]:
 		visitors.step(0.6)
-		check(store.sale(ids[i]), "Serve during closing")
+		check(store.scan(ids[i]) and store.sale(ids[i]), "Serve during closing")
 	visitors.step(3.0)
 	check(store.finalize() and not store.finalize(), "Close once")
-	check(store.data.cash == 12700 and store.data.margin == 3500 and store.data.rep == 7,
+	check(store.data.cash == 12700 and store.data.margin == 3500 and store.data.rep == 4,
 		"$75 + $60 sales - $8 trade, $35 merchandise margin")
 	resume()
 	check(store.advance() and not store.advance(), "Advance once")
+	var before = store.data.duplicate(true)
+	check(not store.invest("both") and store.data == before, "No partial $137 cart at $127")
 	check(store.upgrade("rack") and not store.upgrade("rack") and store.capacity() == 16, "Real capacity")
 	check(store.pick("7") and store.data.items["7"].kind == "used", "Trade-in available")
 	check(store.price(1600) and store.stock(), "Display used copy")
 
 
 func growth() -> void:
-	# Fulfil the actual forecast using shelf stock, starter leftovers or orders.
-	for day in range(2, 13):
-		var wanted: Array = store.demand()
-		var used := []
-		for product in wanted:
-			var found := false
-			for id in store.data.items:
-				var item: Dictionary = store.data.items[id]
-				if id not in used and item.product == product:
-					used.append(id)
-					if item.location != "shelf":
-						display(id)
-					found = true
-					break
-			if not found:
-				var copy_id := str(store.data.next_id)
-				check(store.order(product, 1) and store.receive(), "Restock " + product)
-				if failures > 0:
-					return
-				used.append(copy_id)
-				display(copy_id)
-		check(store.open(), "Open day %d" % day)
-		for product in wanted:
-			visitors.step(9.0)
-			if store.data.queue.is_empty():
-				check(false, "Buyer for " + product)
-				return
-			var id: String = store.data.queue.front()
-			check(store.data.customers[id].product == product and store.sale(id), "Sales follow forecast")
-		check(store.close(), "Cancel unresolved trade")
-		visitors.step(4.0)
-		var cash: int = store.data.cash
-		check(store.finalize() and store.data.cash == cash - (15000 if day == 7 else 0), "Weekly rent")
+	check(store.order("fury",1) and store.receive(), "Launch truck")
+	check(store.pick("7") and store.stock(10), "Used copy to second rack, third slot")
+	check(store.pick("4") and store.price(2000) and not store.stock(10) and store.stock(0), "Exact target or keep held")
+	check(store.data.cash == 5800 and store.open(), "Used investment")
+	visitors.step(9)
+	check(store.data.customers["day2-00"].item == "7", "Blair finds used Curb on right rack")
+	resume()
+	check(store.scan("day2-00") and store.sale("day2-00"), "Blair pays")
+	check(store.data.margin == 800 and not store.data.items.has("7") and store.data.items.has("4"), "Resell exact copy")
+	check(store.data.receipts[0].lines[0].seller == "Sam", "Trade provenance")
+	resume()
+	for day in range(2, 14):
+		if day > 2:
+			check(store.open(), "Open after week one")
+		for i in 120:
+			visitors.step(1)
+			if store.data.queue:
+				var id = store.data.queue.front()
+				if store.data.customers[id].settled:
+					check(store.scan(id) and store.sale(id), "Real payment")
+			if store.data.customers.values().all(func(c): return c.state == "gone"):
+				break
+		check(store.close(), "Stop admission")
+		visitors.step(5)
+		var cash = store.data.cash
+		check(store.finalize(), "Settle bills")
 		resume()
-		check(store.advance(), "Continue past day seven")
-		for key in store.upgrades:
-			if key not in store.data.upgrades and store.data.rep >= store.upgrades[key].rep \
-					and store.data.cash >= store.upgrades[key].cost + 22000:
-				var count: int = store.demand().size()
-				check(store.upgrade(key), "Purchase " + key)
-				if key == "demo":
-					check(store.demand().size() == count + 2, "Demo attracts more shoppers")
-	check(store.data.day == 13 and store.capacity() == 32 and store.data.rep == 100, "Mature store")
-	check(not store.data.items.has("7"), "Used copy actually sold")
+		if store.data.phase == "bankrupt":
+			check(day == 7 and cash < 15000, "Only insolvency ends a week")
+			break
+		check(store.data.cash == cash - (15000 if day == 7 else 0), "Rent once")
+		check(store.advance(), "New prep")
+		if day == 6 and store.data.cash < 15000:
+			check(store.data.rep <= 24, "No passive reputation gain")
 
 
 func losses() -> void:
@@ -186,7 +180,29 @@ func capacity_and_recovery() -> void:
 	check(store.data.seller.t == 0 and not store.offer(500), "Dismissed seller leaves")
 
 
+func corruption() -> void:
+	store = Store.new()
+	var bad := path + ".future"
+	check(store.save_to(bad) and store.receive() and store.save_to(bad), "Two good checkpoints")
+	var file := FileAccess.open(bad, FileAccess.WRITE)
+	file.store_string('{"version":99}')
+	file.close()
+	check(not store.load_from(bad) and not store.recover(bad) and not store.save_to(bad), "Protect newer save")
+	file = FileAccess.open(bad, FileAccess.WRITE)
+	file.store_string(".".repeat(Store.MAX_SAVE+1))
+	file.close()
+	check(not store.load_from(bad) and not store.save_to(bad), "Oversized checkpoint")
+	file = FileAccess.open(bad, FileAccess.WRITE)
+	file.store_string('{"version":')
+	file.close()
+	check(not store.load_from(bad) and store.has_backup and store.recover(bad), "Explicit backup recovery")
+	check(store.data.items["1"].location == "box" and store.save_to(bad), "Can continue recovered shop")
+	check(not store.save_to(bad + "/no-space"), "Unwritable storage")
+	check(store.load_from(bad), "Last good save survives")
+
+
 func _initialize() -> void:
+	corruption()
 	first_shift()
 	if failures == 0:
 		growth()

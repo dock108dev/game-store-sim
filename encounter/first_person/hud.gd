@@ -27,6 +27,13 @@ var page = ""
 var list: VBoxContainer
 var scroll: ScrollContainer
 var alert_timer := 0.0
+var large := false
+var contrast := false
+var clock: Label
+
+
+func _ink(tint: Color) -> Color:
+	return WHITE if contrast and tint == SKY else tint
 
 
 func _ready():
@@ -41,7 +48,7 @@ static func money(value: int) -> String:
 
 func style(bg: Color, radius := 12, border := Color.TRANSPARENT, inset := 0) -> StyleBoxFlat:
 	var s = StyleBoxFlat.new()
-	s.bg_color = bg
+	s.bg_color = Color.BLACK if contrast and bg in [HAZE,Color("203455"),Color("132039")] else bg
 	s.set_corner_radius_all(radius)
 	s.set_border_width_all(1)
 	s.border_color = border
@@ -57,8 +64,8 @@ func text(node: Node, value: String, pts := 16, tint := WHITE, strong := false) 
 	var l = Label.new()
 	l.text = value
 	l.mouse_filter = MOUSE_FILTER_IGNORE
-	l.add_theme_font_size_override("font_size",pts)
-	l.add_theme_color_override("font_color",tint)
+	l.add_theme_font_size_override("font_size",pts + (2 if large else 0))
+	l.add_theme_color_override("font_color",_ink(tint))
 	if strong:
 		l.add_theme_font_override("font",bold)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -95,7 +102,7 @@ func button(node: Node, value: String, cmd: String, arg := "", highlight := fals
 	b.name = cmd + "_" + arg
 	b.custom_minimum_size = Vector2(44,44)
 	b.add_theme_font_override("font",bold)
-	b.add_theme_font_size_override("font_size",15 if narrow else 16)
+	b.add_theme_font_size_override("font_size",(15 if narrow else 16) + (2 if large else 0))
 	var base = GOLD if highlight else Color("284162")
 	for key in ["normal","hover","pressed","disabled","focus"]:
 		var tint = base
@@ -131,6 +138,8 @@ func cleanup(c):
 
 func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 	store = s
+	large = s.data.settings.large
+	contrast = s.data.settings.contrast
 	no_checkpoint = no_save
 	narrow = size.x < 630
 	tight = size.y < 540
@@ -156,30 +165,28 @@ func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 	var day_text = row(day,true,0)
 	var phase = {"prep":"Setting up","open":"Open","closing":"Closing","report":"Closed","bankrupt":"Closed"}[d.phase]
 	text(day_text,"Day %d"%d.day,16,WHITE,true)
-	text(day_text,phase,12,GOLD,true)
+	clock = text(day_text,phase,12,GOLD,true)
 	var cash = row(card(top,7),true,1)
 	text(cash,money(d.cash),18,MINT,true)
-	text(cash,"Cash",12,WHITE)
-	var level = row(card(top,7),true,5)
+	text(cash,"$150 rent" if narrow else "$150 weekly rent",12,WHITE)
+	var level = row(card(top,7),true,2)
 	text(level,"Rep  %d"%d.rep,14,WHITE,true)
-	var meter = ProgressBar.new()
-	meter.value = d.rep
-	meter.show_percentage = false
-	meter.custom_minimum_size = Vector2(59 if narrow else 97,7)
-	meter.add_theme_stylebox_override("background",style(Color("435277"),4))
-	meter.add_theme_stylebox_override("fill",style(GOLD,4))
-	level.add_child(meter)
+	var rent = (7-d.day%7)%7
+	text(level,"Rent today" if rent==0 else "Rent in %dd"%rent,12,SKY)
 	var gap = Control.new()
 	gap.size_flags_horizontal = SIZE_EXPAND_FILL
 	gap.mouse_filter = MOUSE_FILTER_IGNORE
 	top.add_child(gap)
+	if size.x>=940:
+		button(top,"Requests","page","Requests")
+		button(top,"Supplier","page","Supplier")
 	if size.x>=710:
 		button(top,"Stock","page","Stock")
 		button(top,"Upgrades","page","Upgrades")
 	button(top,"Desk ! " if no_save else "Desk","page","Desk",no_save)
 	var contents = card(main,10)
 	var col = row(contents,true,7)
-	var w = minf(size.x-2*edge,402 if tight else 470)
+	var w = minf(size.x-2*edge,430 if tight else 470)
 	if travel:
 		text(col,"Walking…",17,WHITE,true)
 		primary = button(col,"Stop","stop")
@@ -193,7 +200,7 @@ func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 	set_place(contents,(size.x-w)*.5,size.y-height-edge,w,height)
 	if touch:
 		make_stick(edge,contents.position.y)
-	elif not narrow and size.x>970:
+	elif not narrow and size.x>970 and d.settings.hints:
 		var hints = row(card(main,9),true,1)
 		text(hints,"WASD  Walk     Drag  Look",13,WHITE,true)
 		text(hints,"E  Interact     Esc  Desk",13,SKY)
@@ -212,13 +219,18 @@ func prep(col: BoxContainer):
 	var d = store.data
 	var copies = count_at("box")
 	var remaining = d.items.values().filter(func(i): return i.location=="backroom" and i.available_day<=d.day).size()
-	var occupied = count_at("shelf")
+	var occupied := 0
+	for i in d.items.values():
+		if i.location=="shelf":
+			occupied += store.catalog[i.product].width
 	if d.carried!="":
 		var item = d.items[d.carried]
 		var info = store.catalog[item.product]
 		var label = item.condition.capitalize()+"  ·  "+money(item.cost)+" cost"
+		if d.settings.hints and d.total_sold==0:
+			label = "Tap a free slot"
 		var title = row(col)
-		text(title,info.name,16,WHITE,true).size_flags_horizontal = SIZE_EXPAND_FILL
+		note(title,info.name,WHITE,16)
 		text(title,label,13,SKY)
 		var price = row(col)
 		button(price,"−","adjust","-1")
@@ -228,26 +240,33 @@ func prep(col: BoxContainer):
 		button(price,"+","adjust","1")
 		button(price,"Guide "+money(store.resale(item.product,item.condition)),"suggest")
 		var place = row(col)
-		button(place,"Put back","put")
-		primary = button(place,"Place on shelf" if store.free_slot()>=0 else "Racks full","stock","",true)
+		button(place,"Return","put")
+		button(place,"Flip","flip")
+		primary = button(place,"Place" if store.free_slot()>=0 else "Racks full","stock","",true)
 		primary.disabled = store.free_slot()<0
 		primary.size_flags_horizontal = SIZE_EXPAND_FILL
 		return
 	if copies:
 		text(col,"Two starter packs" if d.day==1 and d.next_id==7 and copies==6 else "Delivery ready",19,WHITE,true)
-		text(col,"%d copies  /  %d shoppers expected"%[copies,store.demand().size()],14,SKY)
+		text(col,"%d copies"%copies + ("  •  Walk to delivery" if d.settings.hints else ""),14,SKY)
 		primary = button(col,"Unpack delivery","receive","",true)
 		return
 	var line = row(col)
 	text(line,"Shelf  %d / %d"%[occupied,store.capacity()],16,WHITE,true).size_flags_horizontal = SIZE_EXPAND_FILL
-	text(line,"%d in back  ·  %d shoppers"%[remaining,store.demand().size()],14,SKY)
+	text(line,"%d in back"%remaining,14,SKY)
+	var starter_set = count_at("shelf","curb") and count_at("shelf","tide") and count_at("shelf","orbit")
+	if d.settings.hints and d.day==1 and not starter_set:
+		text(col,"Label Curb at $20" if not occupied else "Display Curb, Tidebound and Orbit",14,GOLD)
+	elif d.day==2 and not occupied:
+		button(col,"Choose Friday stock","page","Supplier")
 	var actions = row(col)
 	var ready = remaining>0 and store.free_slot()>=0
-	var pick = button(actions,"Pick up case" if ready else "Stock","pick" if ready else "page","" if ready else "Stock",ready)
+	var recommend = ready and not (d.day==1 and starter_set)
+	var pick = button(actions,"Pick up case" if ready else "Stock","pick" if ready else "page","" if ready else "Stock",recommend)
 	pick.size_flags_horizontal = SIZE_EXPAND_FILL
-	var opening = button(actions,"Open shop","open","",not ready)
+	var opening = button(actions,"Open shop","open","",not recommend)
 	opening.size_flags_horizontal = SIZE_EXPAND_FILL
-	primary = pick if ready else opening
+	primary = pick if recommend else opening
 
 
 func trading(col: BoxContainer, scanning: bool):
@@ -264,11 +283,26 @@ func trading(col: BoxContainer, scanning: bool):
 			if buyer.state in ["arriving","browsing","queued"]:
 				status = buyer.name+"  /  "+store.catalog[buyer.product].name
 				break
-	text(title,status,15,WHITE,true).size_flags_horizontal = SIZE_EXPAND_FILL
+	if not first and trade:
+		status = d.seller.name+" wants to sell a disc"
+	elif not first and not complete:
+		for buyer in d.customers.values():
+			if buyer.state=="leaving" and buyer.decision in ["unavailable","decline"]:
+				var issue = " over budget" if buyer.decision=="decline" else " unavailable"
+				status = buyer.name+" left • "+store.catalog[buyer.product].name+issue
+				break
+	if first:
+		status = first.name+"  /  "+store.catalog[first.product].name
+		if first.addon!="": status += " + "+store.catalog[first.addon].name
+	note(title,status,WHITE)
 	text(title,"%d sold"%d.sold,14,MINT,true)
 	var actions = row(col)
 	if first and first.settled:
-		primary = button(actions,("Charge " if scanning else "Scan ")+money(first.offer),"sale" if scanning else "scan",d.queue.front(),true)
+		var scan = "Scan " + money(first.offer)
+		if first.basket.size()>1:
+			scan = "Scan %d / %d"%[first.scanned+1,first.basket.size()]
+		primary = button(actions,"Charge "+money(first.offer) if scanning else scan,"sale" if scanning else "scan",d.queue.front(),true)
+		button(actions,"Talk","page","Customer")
 	elif store.can_finalize():
 		primary = button(actions,"Count the till","finalize","",true)
 	elif d.phase=="open" and complete and not trade:
@@ -277,9 +311,12 @@ func trading(col: BoxContainer, scanning: bool):
 		primary = button(actions,"Register","visit","register")
 	primary.size_flags_horizontal = SIZE_EXPAND_FILL
 	if trade:
-		button(actions,"Trade-in","trade","",not first)
+		var appraisal = button(actions,"Trade-in","trade","",not first)
+		if not first: primary = appraisal
 	elif d.phase=="open" and not complete:
-		button(actions,"Close early","page","Close")
+		button(actions,"Close","page","Close")
+	elif complete and d.phase=="open" and store.request_name() and not d.hold:
+		button(actions,"Requests","page","Requests")
 
 
 func make_stick(edge, bottom):
@@ -287,7 +324,7 @@ func make_stick(edge, bottom):
 	pad.add_theme_stylebox_override("panel",style(Color("111d3870"),60,Color("ffffffac")))
 	pad.mouse_filter = MOUSE_FILTER_STOP
 	main.add_child(pad)
-	set_place(pad,edge,bottom-110 if narrow or size.x<735 else size.y-118,96,96)
+	set_place(pad,size.x-96-edge if store.data.settings.left else edge,bottom-110 if narrow or size.x<700 else size.y-118,96,96)
 	knob = Panel.new()
 	knob.add_theme_stylebox_override("panel",style(Color("fbf6dfd1"),30,Color.WHITE))
 	knob.mouse_filter = MOUSE_FILTER_IGNORE
@@ -325,6 +362,9 @@ func toast(value: String, bad := false):
 
 
 func _process(delta):
+	if is_instance_valid(clock) and store and store.data.phase=="open":
+		var seconds = int(store.data.clock)
+		clock.text = "Open %d:%02d"%[seconds/60,seconds%60]
 	if alert_timer > 0:
 		alert_timer -= delta
 		if alert_timer<=0:
@@ -348,7 +388,8 @@ func show_page(which: String, keep := false):
 	var panel = card(overlay,16,Color("132039"))
 	var w = minf(size.x-20,534)
 	var h = minf(size.y-26,644)
-	set_place(panel,(size.x-w)*.5,(size.y-h)*.5,w,h)
+	var docked = size.x>=930 and which in ["Supplier","Requests","Stock"]
+	set_place(panel,size.x-w-16 if docked else (size.x-w)*.5,(size.y-h)*.5,w,h)
 	var layout = row(panel,true,10)
 	var title = row(layout)
 	text(title,which,21,GOLD,true).size_flags_horizontal = SIZE_EXPAND_FILL
@@ -368,7 +409,7 @@ func show_page(which: String, keep := false):
 func item_card(product: String, detail: String) -> VBoxContainer:
 	var box = row(card(list,10,Color("203455")),true,7)
 	var desc = row(box)
-	if product!="gx":
+	if store.catalog[product].type=="Game":
 		var art = TextureRect.new()
 		var tex = AtlasTexture.new()
 		tex.atlas = Art.sleeve(product)
@@ -379,9 +420,119 @@ func item_card(product: String, detail: String) -> VBoxContainer:
 		art.custom_minimum_size = Vector2(52,78)
 		desc.add_child(art)
 	var info = row(desc,true,2)
-	text(info,store.catalog[product].name,16,WHITE,true)
+	note(info,store.catalog[product].name,WHITE,16)
 	note(info,detail)
 	return box
+
+
+func settings_page():
+	var options = {
+		"badge":"Badge", "sign":"Shop sign", "sleeve":"Sleeve", "hints":"First-sale hints",
+		"left":"Left-handed controls", "assist":"Aim assist", "slow":"Slow camera",
+		"large":"Large text", "contrast":"High contrast", "mute":"Mute", "haptic":"Haptics"
+	}
+	for key in options:
+		var choice = store.data.settings[key]
+		var title = str(choice)
+		if choice is bool:
+			title = "On" if choice else "Off"
+		button(list,options[key]+"  ·  "+title,"setting",key)
+
+
+func requests_page():
+	var d = store.data
+	note(list,"%d kept  •  %d broken  •  %d repeat visits"%[d.kept,d.broken,d.regulars],MINT)
+	if d.hold:
+		var h = d.hold
+		var product = store.catalog[h.product].name
+		note(list,"%s • %s • Due day %d"%[h.name,product,h.day],GOLD,17)
+		if h.unit:
+			var item = d.items[h.unit]
+			note(list,"Copy #%s reserved. %s"%[h.unit,"On display." if item.location=="shelf" else "Label and display before pickup."])
+		else:
+			note(list,"No matching copy yet. Find one before opening on pickup day.",RED)
+	var who = store.request_name()
+	if who and d.phase in ["prep","open"]:
+		note(list,"%s wants a pickup tomorrow"%who,WHITE,17)
+		note(list,{
+			"Blair":"“I can spend $16 for a tested Curb. I don't need the manual.”",
+			"Casey":"“The kids own Orbit. Can you set us up for two players under $130?”",
+			"Dee":"“Save me Signal Harbor for Saturday. No spoilers! I have $32.”"
+		}[who])
+		note(list,"One free hold. A missed promise costs 2 reputation, even if you close early.")
+		button(list,"Promise pickup to "+who,"pin",who,true).disabled = not d.hold.is_empty()
+	elif not d.hold:
+		note(list,"No pending pickups. Check back as regulars stop by.")
+	button(list,"Check stock","page","Stock")
+
+
+func customer_page():
+	var d = store.data
+	if not d.queue:
+		note(list,"Wait for the next shopper.")
+		return
+	var id = d.queue.front()
+	var c = d.customers[id]
+	note(list,"%s  •  %s budget"%[c.name,money(c.budget)],GOLD,18)
+	var profile = store.profile(c.name)
+	if c.asked:
+		note(list,"“%s”"%profile.reply,WHITE,17)
+	else:
+		button(list,profile.ask,"ask",id,true)
+	for unit in c.basket:
+		var item = d.items[unit]
+		note(list,"#%s  •  %s  •  %s  •  %s"%[unit,store.catalog[item.product].name,item.condition.capitalize(),money(item.price)])
+	note(list,"%d scanned  •  %s due"%[c.scanned,money(c.offer)],MINT)
+	button(list,"Decline and return stock","cancel_sale",id)
+
+
+func supplier_page():
+	var d = store.data
+	note(list,"%s available  •  Order before opening"%money(d.cash),MINT,16)
+	note(list,store.forecast(),WHITE)
+	if d.hold:
+		note(list,"Pickup day %d  •  %s needs %s"%[d.hold.day,d.hold.name,store.catalog[d.hold.product].name],GOLD)
+	if d.day==2 and d.phase=="prep":
+		note(list,"Thursday • Two ways to grow",GOLD,18)
+		note(list,"Prepay Friday’s GX today. It includes one pad, power and AV. Add a Twin Pad for Casey’s second player.")
+		button(list,"GX + pad + Fury  •  $90","invest","hardware",true)
+		note(list,"At 4 rep, stock the second rack with used games to attract more buyers and sellers.")
+		button(list,"Used rack + Fury  •  $69","invest","used")
+		note(list,"GX + rack + Fury costs $137 before a second pad. You can also stay small and buy just Fury below.")
+	note(list,"Launch stock arrives today. Refills arrive tomorrow. Rush one older game each day for $4 extra.")
+	var products = store.catalog.keys().filter(func(id): return store.catalog[id].active)
+	products.sort_custom(func(a,b):
+		var date_a = store.catalog[a].release
+		var date_b = store.catalog[b].release
+		if date_a==date_b: return store.catalog[a].name < store.catalog[b].name
+		if date_a==d.day or date_b==d.day: return date_a==d.day
+		return date_a < date_b)
+	for id in products:
+		var title = store.catalog[id]
+		var available = count_at("backroom",id)+count_at("shelf",id)
+		var arriving = count_at("box",id)+count_at("transit",id)
+		var box = item_card(id,"%s • %s • Guide %s\n%d on hand  /  %d inbound"%[title.platform,title.type,money(title.reference),available,arriving])
+		var unlock = (2 if d.day<=2 else 4) if id=="gx" else title.release
+		var eta = "Today" if title.release==d.day else "Tomorrow"
+		if id=="gx" and d.day==2: eta = "Prepay Friday"
+		var caption = eta+"  •  "+money(title.cost)
+		if d.day<unlock: caption = "Orders day %d"%unlock
+		var buy = button(box,caption,"order",id)
+		buy.disabled = d.phase!="prep" or d.day<unlock or title.cost>d.cash or (id=="gx" and d.day==2 and arriving>0)
+		if title.type=="Game" and title.release<d.day and d.rush_day!=d.day:
+			button(box,"Rush today  •  "+money(title.cost+400),"rush",id).disabled = d.phase!="prep" or d.cash<title.cost+400
+
+
+func demo_buttons():
+	var d = store.data
+	if "demo" not in d.upgrades:
+		return
+	if d.demo:
+		note(list,"GX and Curb reserved until close. Best score %d."%d.best)
+		button(list,"Play Curb Circuit 02","demo","",true)
+	elif d.phase=="prep":
+		note(list,"Use a spare GX and Curb until close. Keep another Curb on sale for racers.")
+		button(list,"Set up racing demo","setup_demo")
 
 
 func pages(which: String):
@@ -389,49 +540,59 @@ func pages(which: String):
 	match which:
 		"Desk":
 			var date = Time.get_date_dict_from_unix_time(1041379200+86400*(d.day-1))
-			note(list,"%d/%d/%d    /    Day %d    /    %d lifetime sales"%[date.month,date.day,date.year,d.day,d.total_sold],WHITE)
-			note(list,"$150 rent due at close on day %d. Build your reputation to 100 by serving shoppers."%(d.day+(7-d.day%7)%7))
-			if no_checkpoint: note(list,"Save failed. This session is in memory only.",RED)
-			for target in ["Stock","Supplier","Upgrades","How to play"]:
+			note(list,"%s  •  %d/%d/%d  •  %d sales"%[d.settings.sign,date.month,date.day,date.year,d.total_sold],WHITE)
+			note(list,"$150 rent due at close on day %d. Order before opening."%(d.day+(7-d.day%7)%7))
+			if no_checkpoint:
+				note(list,"Save failed. Progress is only in memory.",RED)
+				button(list,"Retry save","save","",true)
+				if store.has_backup:
+					button(list,"Recover previous save…","page","Recover")
+			for target in ["Requests","Stock","Supplier","Upgrades","Settings","How to play"]:
 				button(list,target,"page",target)
-			if "demo" in d.upgrades:
-				button(list,"Play Curb Circuit 02","demo","",true)
+			demo_buttons()
 			var places = row(list)
 			for target in ["home","box","register"]:
 				button(places,{"home":"Floor","box":"Delivery","register":"Till"}[target],"visit",target).size_flags_horizontal = SIZE_EXPAND_FILL
-			button(list,"Retry save" if no_checkpoint else "Save shop","save","",true)
+			if not no_checkpoint: button(list,"Save shop","save")
 			button(list,"Start over…","page","Restart")
+		"Settings": settings_page()
+		"Customer": customer_page()
+		"Requests": requests_page()
+		"Supplier": supplier_page()
+		"Walk":
+			note(list,"Walk to this fixture? Move manually to stop at any time.",WHITE,17)
+			button(list,"Walk over","walk","",true)
+		"Recover":
+			note(list,"Load the previous valid save? Unsaved actions will be lost.",WHITE,17)
+			button(list,"Recover save","recover")
+		"Replay week":
+			note(list,"Replace this run with your saved start of the week? All changes since then will be lost.",WHITE,17)
+			button(list,"Replay from week start","retry_week","confirm")
 		"How to play":
-			note(list,"Run a used game shop in 2003",GOLD,18)
-			note(list,"Drag to look. Walk with the thumbstick, WASD or arrow keys. Tap a station to walk there or use the yellow action. E follows the next step. Esc opens the desk. Movement cancels automatic walking.")
-			note(list,"Receive your packs. Pick a copy, set its label with + or − and put it on the rack. Stock shows what people want. Price above the guide and a buyer might walk away.")
-			note(list,"Open when ready. Scan each case at the register, then charge the buyer. At trade-in, make an offer and confirm payment. A used game can go out tomorrow.")
-			note(list,"Serve everyone for a bonus. Buy new releases from Supplier, improve your shop and play the racing demo once you own a booth. Keep cash for rent.")
-			note(list,"The shop pauses while the desk is open. Progress saves locally after transactions and when the app pauses.")
+			note(list,"Your first shift",GOLD,18)
+			note(list,"Drag to look. Walk with the stick, WASD or arrows. E uses the yellow action. Esc opens the desk. Move manually to cancel a walk.")
+			note(list,"Receive both packs, pick Curb and label it $20. Walk to a rack and tap a free slot. Put out Tidebound and Orbit, then open up.")
+			note(list,"Scan every item at the register. Charge only when the total is right. At trade-in, check the disc, offer half the resale guide and confirm payment. Used games go on sale tomorrow.")
+			note(list,"Check Requests before closing. Promised pickups need stock on display. After closing, read the report and order before opening tomorrow. The desk pauses the shop.")
+			button(list,"Hide hints" if d.settings.hints else "Show hints","setting","hints")
 		"Restart":
 			note(list,"Replace this shop and its saved progress with a new shop?",WHITE,18)
 			button(list,"Replace my shop","reset")
-		"Supplier":
-			note(list,"One copy per order. Deliveries arrive immediately. Unpack before opening.")
-			for id in store.catalog:
-				var title = store.catalog[id]
-				var box = item_card(id,"Guide %s  ·  %d wanted today\n%d on hand  /  %d incoming"%[money(title.reference),store.demand().count(id),count_at("backroom",id)+count_at("shelf",id),count_at("box",id)])
-				var unlocked = d.day>=title.release
-				var buy = button(box,("Launch day  ·  " if title.release==d.day and d.day>1 else "")+"Buy for "+money(title.cost) if unlocked else "Releases day %d"%title.release,"order",id)
-				buy.disabled = not unlocked or d.phase!="prep" or d.cash<title.cost
+
 		"Stock":
-			note(list,"Tap a copy to pick it up before opening. Trade-ins need one night of testing.")
+			note(list,store.forecast(),GOLD)
+			note(list,"Pick up a copy before opening. Trades need one night of testing.")
 			if d.phase=="prep" and d.carried=="":
 				button(list,"Order from supplier","page","Supplier",true)
 			for product in store.catalog:
-				var wanted = store.demand().count(product)
 				var items = d.items.keys().filter(func(id): return d.items[id].product==product)
-				if wanted==0 and items.is_empty():
+				if items.is_empty():
 					continue
-				var box = item_card(product,"%d wanted   /   %d on shelf"%[wanted,count_at("shelf",product)])
+				var box = item_card(product,"%d copies  /  %d on shelf"%[items.size(),count_at("shelf",product)])
 				for id in items:
 					var i = d.items[id]
 					var location = "In hand" if d.carried==id else ("Day %d"%i.available_day if i.available_day>d.day else i.location.capitalize())
+					if d.hold.get("unit","")==id: location = "Held"
 					var tag = money(i.price) if i.price else "Unpriced"
 					var b = button(box,"%s  ·  %s  ·  %s"%[location,i.condition.capitalize(),tag],"pick",id)
 					b.disabled = d.phase!="prep" or i.location not in ["shelf","backroom"] or d.carried!="" or i.available_day>d.day
@@ -444,8 +605,7 @@ func pages(which: String):
 				note(box,u.description)
 				var b = button(box,"Installed" if id in d.upgrades else "Buy %s  ·  Rep %d"%[money(u.cost),u.rep],"upgrade",id)
 				b.disabled = d.phase!="prep" or id in d.upgrades or u.cost>d.cash or u.rep>d.rep or (id=="expand" and "rack" not in d.upgrades)
-			if "demo" in d.upgrades:
-				button(list,"Play demo","demo")
+			demo_buttons()
 		"Close","Open":
 			if which=="Close":
 				note(list,"Stop admitting shoppers? This cancels unfinished trade-ins. Serve any shoppers already inside before counting the till.",WHITE)
@@ -455,12 +615,19 @@ func pages(which: String):
 				button(list,"Open empty shop","open","empty")
 		"Trade-in":
 			var seller = d.seller
-			item_card(seller.product,"%s condition  ·  resale guide %s\nAsking %s"%[seller.condition.capitalize(),money(seller.resale),money(seller.asking)])
-			note(list,"Available for resale tomorrow. Cash on hand "+money(d.cash)+".")
+			var item = store.catalog[seller.product]
+			item_card(seller.product,"%s  •  %s  •  %s\nAsking %s  /  List %s"%[seller.name,item.platform,seller.condition.capitalize(),money(seller.asking),money(seller.resale)])
+			var condition = {
+				"good":"Clean disc, intact case and booklet.",
+				"fair":"Light scratches, case scuffed, no booklet.",
+				"worn":"Visible wear, cracked case, no booklet."
+			}
+			note(list,"Boot passed. "+condition.get(seller.condition,"Check contents."),WHITE)
+			note(list,"Cash guide %s  •  On hand %s\nResell tomorrow. Back parks this quote."%[money(store.trade_value(seller.product,seller.condition,0)),money(d.cash)])
 			match seller.status:
 				"ready":
-					for offer in [int(seller.asking*.6),int(seller.asking*.8),seller.asking]:
-						button(list,"Offer "+money(offer),"offer",str(offer))
+					for offer in [int(seller.asking*.6),seller.floor,seller.asking,int(seller.asking*.4)]:
+						button(list,"Offer "+money(offer),"offer",str(offer),offer==seller.floor)
 				"counter":
 					note(list,"“Could you do %s?”"%money(seller.floor),GOLD,18)
 					button(list,"Accept "+money(seller.floor),"offer",str(seller.floor),true)
@@ -468,18 +635,53 @@ func pages(which: String):
 					button(list,"Pay "+money(seller.accepted),"purchase","",true)
 			button(list,"Pass on trade","refuse")
 		"Report":
-			text(list,"Day %d  /  %d sold  ·  %d missed"%[d.day,d.sold,d.missed],18,WHITE,true)
-			var failed = d.phase=="bankrupt"
-			note(list,"Rent unpaid. You needed %s more."%money(d.rent-d.cash) if failed else "Reputation %d / 100"%d.rep,RED if failed else MINT,17)
-			for pair in [["Opening cash",d.opening_cash],["Sales",d.revenue],["Purchases and upgrades",d.spent],["Rent due",d.rent],["Closing cash",d.cash],["Sales margin",d.margin]]:
-				var line = row(list)
-				text(line,pair[0],15,SKY).size_flags_horizontal = SIZE_EXPAND_FILL
-				text(line,money(pair[1]),16,WHITE,true)
-			for buyer in d.customers.values():
-				if buyer.decision in ["decline","unavailable"]:
-					note(list,store.catalog[buyer.product].name+("  /  Price too high" if buyer.decision=="decline" else "  /  Out of stock"),RED)
-			if d.rep==100: note(list,"Local legend! Your shop hit 100 reputation.",GOLD)
-			for title in store.catalog.values():
-				if title.release==d.day+1 and not failed:
-					note(list,"Launch tomorrow  /  "+title.name,GOLD)
-			button(list,"Start over" if failed else "Start day %d"%(d.day+1),"page" if failed else "advance","Restart" if failed else "",true)
+			report()
+
+
+func report():
+	var d = store.data
+	var failed = d.phase=="bankrupt"
+	note(list,"Day %d  /  %d sold  •  %d missed"%[d.day,d.sold,d.missed],WHITE,18)
+	if failed:
+		note(list,"Rent unpaid. You needed %s more."%money(d.rent-d.cash),RED,17)
+	else:
+		note(list,"Rep %d  •  %d earned  •  %d repeat visits"%[d.rep,d.rep_gain,d.regulars],MINT,16)
+	for pair in [["Opening cash",d.opening_cash],["Sales",d.revenue],["Cost of sales",d.revenue-d.margin],
+			["Gross profit",d.margin],["Stock & upgrades",d.spent],["Rent due" if failed else "Rent paid",d.rent],["Closing cash",d.cash]]:
+		var line = row(list)
+		text(line,pair[0],15,SKY).size_flags_horizontal = SIZE_EXPAND_FILL
+		text(line,money(pair[1]),16,WHITE,true)
+	if failed:
+		button(list,"Replay this week…","page","Replay week",true)
+		button(list,"Start over…","page","Restart")
+	else:
+		if d.day==1:
+			note(list,"Before opening tomorrow, visit Supplier for Fury, the used rack or Friday’s GX.",GOLD)
+		elif d.day==2:
+			note(list,"Friday • Casey needs GX and a second pad. A GX box needs two adjacent spaces.",GOLD)
+		elif d.day==3:
+			note(list,"Saturday • Order Signal Harbor for Dee before opening.",GOLD)
+		elif d.hold:
+			note(list,"Save %s for %s."%[store.catalog[d.hold.product].name,d.hold.name],GOLD)
+		else:
+			note(list,"Check Requests before your next order.",GOLD)
+		button(list,"Start day %d"%(d.day+1),"advance","",true)
+	note(list,"Promises  •  %d kept  /  %d broken"%[d.kept,d.broken])
+	if d.empty_days>2:
+		note(list,"No service for %d days. Lost 1 reputation."%d.empty_days,RED)
+	if d.trials:
+		note(list,"Demo  •  %d tries  /  %d sales  /  %d stockouts  /  %s profit"%[d.trials,d.conversions,d.stockouts,money(d.demo_margin)])
+	for buyer in d.customers.values():
+		var cause = {"decline":"Lower the label next time","unavailable":"Missing stock or add-on","declined":"You declined"}.get(buyer.decision,"")
+		if buyer.state=="cancelled": cause = "Closed before arrival"
+		if cause:
+			note(list,"%s • %s • %s"%[buyer.name,store.catalog[buyer.product].name,cause],RED)
+	for receipt in d.receipts:
+		note(list,"%s  •  Paid %s  /  Cost %s"%[receipt.name,money(receipt.total),money(receipt.cost)],MINT)
+		for unit in receipt.lines:
+			var source = " from "+unit.seller if unit.seller else ""
+			note(list,"#%s  •  %s  •  %s%s  •  %s"%[unit.id,store.catalog[unit.product].name,unit.condition.capitalize(),source,money(unit.price)])
+	if d.rep==100: note(list,"Local legend! Your shop hit 100 reputation.",GOLD)
+	for title in store.catalog.values():
+		if title.active and title.release==d.day+1 and not failed:
+			note(list,"Launch tomorrow  /  "+title.name,GOLD)

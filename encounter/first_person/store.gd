@@ -1,26 +1,21 @@
 extends RefCounted
 ## Endless shop. Prices, costs, bills and payments are integer cents. Keep only
 ## live copies and today's visitors so the checkpoint stays bounded over time.
-const LATER_RELEASES = {
-	"street": {"name":"Street Five","cost":1800,"reference":3200,"release":7},
-	"glass": {"name":"Glasswing","cost":2400,"reference":4400,"release":8},
-	"skate": {"name":"Kickflip FM","cost":1600,"reference":3000,"release":9},
-	"bug": {"name":"Bug Parade","cost":900,"reference":2100,"release":10},
-	"nova": {"name":"Nova Delta","cost":2600,"reference":4600,"release":12},
-	"reef": {"name":"Danger Reef","cost":2000,"reference":3800,"release":14},
-}
+const Catalog = preload("res://first_person/catalog.gd")
+const Regulars = preload("res://first_person/regulars.gd")
 const Week = preload("res://week_content.gd")
+
 const RENT = 15000
 const MAX_COPIES = 128
 const MAX_SAVE = 512 * 1024
 const CONDITION = {"good": 80, "fair": 60, "worn": 40}
 
-var catalog: Dictionary = Week.CATALOG.duplicate(true)
+var catalog: Dictionary = Catalog.products()
 var upgrades := {
-	"rack": {"name": "Second rack", "cost": 5500, "rep": 7,
-		"description": "Eight more display slots."},
+	"rack": {"name": "Second rack", "cost": 5500, "rep": 4,
+		"description": "Eight more spaces. Display used games here to draw bargain hunters and a second seller."},
 	"demo": {"name": "Demo booth", "cost": 9500, "rep": 16,
-		"description": "Two extra customers each day."},
+		"description": "Assign a GX and Curb for racing trials. Keep a spare copy to sell."},
 	"expand": {"name": "Next unit", "cost": 21000, "rep": 40,
 		"description": "Open the next room with 16 more slots. Requires a second rack."},
 	"remodel": {"name": "Remodel", "cost": 31000, "rep": 70,
@@ -30,32 +25,40 @@ var error := ""
 var data: Dictionary
 
 const NEW_DAY = {
-	"version": 1, "day": 1, "phase": "prep", "cash": 7500, "rep": 0,
+	"version": 2, "seed": 1, "rush_day": 0, "demo": [], "best": 0,
+	"history": {}, "hold": {}, "kept": 0, "broken": 0, "regulars": 0,
+	"rep_gain": 0, "empty_days": 0, "receipts": [], "legacy_sales": 0,
+	"legacy_margin": 0, "extra_seller": false, "appraised": false,
+	"trials": 0, "conversions": 0, "demo_margin": 0, "stockouts": 0,
+	"settings": {"left":false, "assist":true, "mute":false, "large":false,
+		"contrast":false, "haptic":false, "slow":false, "hints":true,
+		"badge":"Jamie", "sign":"Replay Junction", "sleeve":"Teal"},
+	"day": 1, "phase": "prep", "cash": 7500, "rep": 0,
 	"items": {}, "carried": "", "next_id": 1, "upgrades": [], "total_sold": 0,
 	"queue": [], "customers": {}, "seller": {}, "clock": 0.0,
 	"sold": 0, "revenue": 0, "margin": 0, "missed": 0,
 	"opening_cash": 7500, "spent": 0, "rent": 0,
 }
 const COPY = {
-	"product": "", "kind": "new", "condition": "new", "price": 0, "cost": 0,
+	"seller": "", "product": "", "kind": "new", "condition": "new", "price": 0, "cost": 0,
 	"location": "box", "slot": -1, "available_day": 1,
 }
 const CUSTOMER = {
-	"name": "", "product": "", "appearance": 0, "arrival": 0.0, "state": "waiting",
+	"basket": [], "scanned": 0, "budget": 0, "addon": "", "used_only": false,
+	"asked": false, "demo": false, "name": "", "product": "", "appearance": 0, "arrival": 0.0, "state": "waiting",
 	"settled": false, "offer": 0, "decision": "pending", "item": "",
 	"fixture": 0, "t": 0.0, "line": 2.0, "budget_percent": 100,
 }
 const SELLER = {
-	"status": "waiting", "product": "", "condition": "", "asking": 0,
+	"name": "Sam", "inspected": false, "unit": "", "status": "waiting", "product": "", "condition": "", "asking": 0,
 	"resale": 0, "accepted": 0, "floor": 0, "t": 0.0,
 }
 
 
 func _init():
-	catalog["fury"] = {"name": "Fury Strike", "cost": 1400, "reference": 2900, "release": 2}
-	catalog["gx"] = {"name": "GX Console", "cost": 6800, "reference": 11000, "release": 3}
-	catalog.merge(LATER_RELEASES)
 	data = NEW_DAY.duplicate(true)
+	data.seed = randi_range(1, 999999)
+
 	for pack in 2:
 		for product in ["curb", "tide", "orbit"]:
 			_add_copy(product, catalog[product].cost)
@@ -88,12 +91,19 @@ func capacity() -> int:
 	return _capacity(data.upgrades)
 
 
-func free_slot() -> int:
-	var occupied := {}
+func fits(slot: int, width: int) -> bool:
+	if slot < 0 or slot + width > capacity() or slot % 4 + width > 4:
+		return false
 	for item in data.items.values():
-		occupied[item.slot] = true
+		if item.slot >= 0 and slot < item.slot + catalog[item.product].width and slot + width > item.slot:
+			return false
+	return true
+
+
+func free_slot() -> int:
+	var width: int = catalog[data.items[data.carried].product].width if data.carried else 1
 	for slot in capacity():
-		if not occupied.has(slot):
+		if fits(slot, width):
 			return slot
 	return -1
 
@@ -140,18 +150,20 @@ func price(cents: int) -> bool:
 	return true
 
 
-func stock() -> bool:
+func stock(slot := -1) -> bool:
 	error = ""
 	if data.phase != "prep" or data.carried == "":
 		return _fail("Pick up a case before stocking.")
 	var item: Dictionary = data.items[data.carried]
 	if item.price == 0:
 		return _fail("Set a price first.")
-	var slot := free_slot()
-	if slot < 0:
-		return _fail("All displays are full.")
+	if slot == -1:
+		slot = free_slot()
+	if not fits(slot, catalog[item.product].width):
+		return _fail("Choose free space on the same row. Consoles need two slots.")
 	item.slot = slot
 	item.location = "shelf"
+	_reserve_hold()
 	data.carried = ""
 	return true
 
@@ -162,20 +174,59 @@ func _pay(cents: int) -> void:
 
 
 func order(product: String, qty: int) -> bool:
+	return _supply(product, qty, false)
+
+
+func rush(product: String) -> bool:
+	return _supply(product, 1, true)
+
+
+func _supply(product: String, qty: int, express: bool) -> bool:
 	error = ""
-	if data.phase != "prep" or not catalog.has(product):
-		return _fail("Order available games during preparation.")
+	if data.phase != "prep" or not catalog.has(product) or not catalog[product].active:
+		return _fail("Order active titles before opening.")
 	var title: Dictionary = catalog[product]
-	if title.release > data.day:
-		return _fail("Releases on day %d." % title.release)
+	var advance_gx: bool = product == "gx" and data.day == 2
+	if advance_gx:
+		if qty != 1 or data.items.values().any(func(i): return i.product == "gx"):
+			return _fail("Only one Friday allocation per shop.")
+	elif title.release > data.day or (product == "gx" and data.day == 3):
+		return _fail("Next delivery window starts day %d." % (4 if product == "gx" else title.release))
+	if express and (data.rush_day == data.day or title.release >= data.day or title.type != "Game"):
+		return _fail("One express refill of an older game per day.")
 	if qty < 1 or qty > MAX_COPIES - data.items.size():
-		return _fail("Choose at least one copy. Space left: %d." % (MAX_COPIES - data.items.size()))
-	if qty * title.cost > data.cash:
-		return _fail("Not enough cash for this order.")
-	_pay(qty * title.cost)
+		return _fail("Check the order size and storage.")
+	var cost: int = title.cost + (400 if express else 0)
+	if qty * cost > data.cash:
+		return _fail("Short by $%.2f. Remove an item or wait." % ((qty * cost - data.cash) * .01))
+	_pay(qty * cost)
+	if express:
+		data.rush_day = data.day
 	for i in qty:
-		_add_copy(product, title.cost)
+		_add_copy(product, cost)
+		if not express and title.release != data.day:
+			var unit: Dictionary = data.items[str(data.next_id - 1)]
+			unit.location = "transit"
+			unit.available_day += 1
+	_reserve_hold()
 	return true
+
+
+func invest(route: String) -> bool:
+	# Use the same commands as single orders, publish only a complete cart.
+	var before: Dictionary = data.duplicate(true)
+	var ok := route in ["hardware", "used", "both"]
+	if ok and route != "hardware":
+		ok = upgrade("rack")
+	if ok:
+		ok = order("fury", 1)
+	if ok and route != "used":
+		ok = order("gx", 1)
+	if ok and route == "hardware":
+		ok = order("pad", 1)
+	if not ok:
+		data = before
+	return ok
 
 
 func upgrade(id: String) -> bool:
@@ -196,33 +247,63 @@ func upgrade(id: String) -> bool:
 	return true
 
 
+func forecast() -> String:
+	return Regulars.forecast(self)
+
+
+func profile(who: String) -> Dictionary:
+	return Regulars.profile(who, data.history.get(who, ""))
+
+
+func request_name() -> String:
+	return {1:"Blair", 2:"Casey", 3:"Dee"}.get(data.day, "")
+
+
+func pin(who: String) -> bool:
+	if not who or who != request_name() or data.hold or data.phase not in ["prep","open"]:
+		return _fail("One active promise at a time. Check the pickup date.")
+	data.hold = {"name":who, "product":{"Blair":"curb","Casey":"gx","Dee":"signal"}[who],
+		"day":data.day + 1, "unit":""}
+	_reserve_hold()
+	return true
+
+
+func _reserve_hold():
+	if not data.hold or data.hold.unit:
+		return
+	for id in data.items:
+		var i = data.items[id]
+		if i.product != data.hold.product or i.available_day > data.hold.day or i.location in ["customer","demo"]:
+			continue
+		if data.hold.name == "Blair" and i.kind != "used":
+			continue
+		data.hold.unit = id
+		return
+
+
+func assign_demo() -> bool:
+	if data.phase != "prep" or "demo" not in data.upgrades or data.demo:
+		return _fail("Set up an empty booth before opening.")
+	var gear := []
+	for product in ["gx", "curb"]:
+		for id in data.items:
+			var i = data.items[id]
+			if i.product == product and i.location in ["backroom","shelf"] and i.available_day <= data.day \
+					and id != data.carried and id != data.hold.get("unit",""):
+				gear.append(id)
+				break
+	if gear.size() != 2:
+		return _fail("Unpack one spare GX with its pad and one Curb first.")
+	data.demo = gear
+	for id in gear:
+		data.items[id].location = "demo"
+		data.items[id].slot = -1
+	return true
+
+
 func demand() -> Array:
-	# Freeze the forecast at opening. Sales shouldn't change today's roster.
-	var wants := []
-	if data.phase != "prep":
-		for customer in data.customers.values():
-			wants.append(customer.product)
-		return wants
-	var available := []
-	for id in catalog:
-		var release: int = catalog[id].release
-		if release <= data.day:
-			available.append(id)
-		if release == data.day and data.day != 1:
-			wants.append(id)
-	var count := 3 + mini(5, floori(data.rep / 20.0)) + wants.size()
-	# Day 1 is Wednesday, January 1, 2003.
-	if data.day % 7 in [4, 5]:
-		count += 1
-	if "demo" in data.upgrades:
-		count += 2
-	var index: int = data.day - 1
-	while wants.size() < count:
-		var id: String = available[index % available.size()]
-		if id not in wants or wants.size() >= available.size():
-			wants.append(id)
-		index += 1
-	return wants
+	var rows: Array = Regulars.roster(self) if data.phase == "prep" else data.customers.values()
+	return rows.map(func(c): return c.product)
 
 
 func open() -> bool:
@@ -231,56 +312,222 @@ func open() -> bool:
 		return _fail("Finish stocking or put the case back.")
 	if data.items.values().any(func(item): return item.location == "box"):
 		return _fail("Receive your delivery before opening.")
-	for product in demand():
+	_reserve_hold()
+	for row in Regulars.roster(self):
 		var i: int = data.customers.size()
-		var buyer := CUSTOMER.duplicate()
-		buyer.appearance = (i + data.day - 1) % Week.NAMES.size()
-		buyer.name = Week.NAMES[buyer.appearance]
-		buyer.product = product
+		var buyer := CUSTOMER.duplicate(true)
+		for field in ["name","appearance","product","budget","addon","used_only","demo"]:
+			buyer[field] = row.get(field, buyer[field])
 		buyer.arrival = 9.0 * i
-		buyer.budget_percent = [100, 110, 105, 115][(i + data.day - 1) % 4]
 		data.customers["day%d-%02d" % [data.day, i]] = buyer
-	var pool := []
-	for id in catalog:
-		if id != "gx" and catalog[id].release <= data.day:
-			pool.append(id)
-	var seller := SELLER.duplicate()
-	seller.product = pool[(data.day - 1) % pool.size()]
-	seller.condition = CONDITION.keys()[(data.day - 1) % CONDITION.size()]
-	seller.resale = resale(seller.product, seller.condition)
-	seller.asking = floori(seller.resale * 70 / 100.0)
-	seller.floor = floori(seller.resale * 0.5)
-	data.seller = seller
+	data.extra_seller = Regulars.advertised(self)
+	data.seller = _seller("Sam")
 	data.phase = "open"
 	return true
+
+
+func _seller(who: String) -> Dictionary:
+	var row := SELLER.duplicate()
+	row.name = who
+	row.product = "curb"
+	row.condition = "good" if data.day <= 7 else CONDITION.keys()[(data.day - 1) % 3]
+	row.resale = resale(row.product, row.condition)
+	row.asking = floori(row.resale * .7)
+	row.floor = floori(row.resale * .5)
+	return row
+
+
+func next_seller():
+	if data.phase == "open" and data.extra_seller and data.seller.t == 0 and data.seller.status in ["completed","refused"]:
+		data.extra_seller = false
+		data.seller = _seller("Morgan")
+
+
+func _reward(points: int):
+	var earned := mini(points, 4 - data.rep_gain)
+	data.rep_gain += earned
+	data.rep = clampi(data.rep + earned, 0, 100)
+
+
+func inspect_trade() -> bool:
+	if data.phase != "open" or data.seller.status not in ["ready","counter","accepted"]:
+		return _fail("Wait for the seller at the trade counter.")
+	data.seller.inspected = true
+	if not data.appraised:
+		data.appraised = true
+		_reward(1)
+	return true
+
+
+func trade_value(product: String, condition: String, parts: int) -> int:
+	if not catalog.has(product) or not catalog[product].trade or not CONDITION.has(condition) or parts < 0:
+		return 0
+	return maxi(0, roundi(resale(product, condition) * .5) - parts)
 
 
 func resale(product: String, condition: String) -> int:
 	return int(catalog[product].reference * CONDITION.get(condition, 100) / 100.0)
 
 
-func sale(id: String) -> bool:
-	error = ""
-	if data.phase not in ["open", "closing"] or data.queue.is_empty() or data.queue.front() != id:
-		return _fail("Serve the front of the line.")
-	var buyer: Dictionary = data.customers[id]
-	if not buyer.settled:
-		return _fail("Wait for the customer at the register.")
-	data.cash += buyer.offer
-	data.revenue += buyer.offer
-	data.margin += buyer.offer - data.items[buyer.item].cost
-	data.items.erase(buyer.item)
-	data.sold += 1
-	data.total_sold += 1
-	data.rep = mini(100, data.rep + 2)
-	buyer.item = ""
-	buyer.settled = false
-	buyer.decision = "sold"
-	buyer.state = "leaving"
-	buyer.t = 0.0
+func _eligible(id: String, c: Dictionary, product: String) -> bool:
+	var unit: Dictionary = data.items[id]
+	if unit.product != product or unit.location != "shelf" or (c.used_only and unit.kind != "used"):
+		return false
+	return data.hold.get("unit","") != id or (data.hold.name == c.name and data.hold.day == data.day)
+
+
+func selection(c: Dictionary) -> Array:
+	var ids := []
+	for product in [c.product, c.addon]:
+		if not product:
+			continue
+		var best := ""
+		for id in data.items:
+			if not _eligible(id, c, product):
+				continue
+			if id == data.hold.get("unit",""):
+				best = id
+				break
+			if best == "" or data.items[id].price < data.items[best].price:
+				best = id
+		if not best:
+			return []
+		ids.append(best)
+	return ids
+
+
+func _compatible(c: Dictionary, units: Array) -> bool:
+	if units.size() != (2 if c.addon else 1) or units[0].product != c.product:
+		return false
+	if c.used_only and units[0].kind != "used":
+		return false
+	return c.addon == "" or (c.product == "gx" and c.addon == "pad" and units[1].product == c.addon \
+		and c.addon in catalog[c.product].accessories)
+
+
+func reserve(id: String) -> bool:
+	if data.phase not in ["open","closing"] or not data.customers.has(id) or data.queue.size() >= 3:
+		return false
+	var c: Dictionary = data.customers[id]
+	if c.state != "browsing":
+		return false
+	var ids := selection(c)
+	var units := ids.map(func(k): return data.items[k])
+	var total := 0
+	for unit in units:
+		total += unit.price
+	if c.demo:
+		data.trials += 1
+		if not ids:
+			data.stockouts += 1
+	if not _compatible(c, units) or total > c.budget:
+		c.decision = "decline" if ids else "unavailable"
+		c.state = "leaving"
+		data.missed += 1
+		return false
+	for unit in units:
+		unit.location = "customer"
+	c.basket = ids
+	c.item = ids[0]
+	c.offer = total
+	c.decision = "buy"
+	c.state = "queued"
+	data.queue.append(id)
+	return true
+
+
+func _front(id: String) -> bool:
+	return data.phase in ["open","closing"] and not data.queue.is_empty() \
+		and data.queue.front() == id and data.customers[id].settled
+
+
+func scan(id: String) -> bool:
+	if not _front(id):
+		return _fail("Wait for the front customer.")
+	var c: Dictionary = data.customers[id]
+	if c.scanned >= c.basket.size():
+		return _fail("All items scanned. Confirm payment.")
+	c.scanned += 1
+	return true
+
+
+func _dequeue(c: Dictionary, decision: String):
+	c.item = ""
+	c.basket = []
+	c.scanned = 0
+	c.settled = false
+	c.decision = decision
+	c.state = "leaving"
+	c.t = 0.0
 	data.queue.pop_front()
 	for other in data.queue:
 		data.customers[other].settled = false
+
+
+func cancel_sale(id: String) -> bool:
+	if not _front(id):
+		return _fail("Wait for the front customer.")
+	var c = data.customers[id]
+	for key in c.basket:
+		data.items[key].location = "shelf"
+	data.missed += 1
+	_dequeue(c, "declined")
+	return true
+
+
+func _basket_valid(d: Dictionary, c: Dictionary) -> bool:
+	var units := []
+	var total := 0
+	for key in c.basket:
+		if not d.items.has(key) or d.items[key].location != "customer" or c.basket.count(key) != 1:
+			return false
+		if d.hold.get("unit","") == key and (d.hold.name != c.name or d.hold.day != d.day):
+			return false
+		units.append(d.items[key])
+		total += d.items[key].price
+	return _compatible(c, units) and c.basket[0] == c.item and total == c.offer and total <= c.budget
+
+
+func sale(id: String) -> bool:
+	error = ""
+	if not _front(id):
+		return _fail("Serve the front of the line.")
+	var buyer: Dictionary = data.customers[id]
+	if buyer.scanned != buyer.basket.size() or not _basket_valid(data, buyer):
+		return _fail("Scan the complete basket first.")
+	var cost := 0
+	var lines := []
+	var used := false
+	for key in buyer.basket:
+		var unit = data.items[key]
+		lines.append({"id":key, "product":unit.product, "price":unit.price,
+			"cost":unit.cost, "condition":unit.condition, "seller":unit.seller})
+		cost += unit.cost
+		used = used or unit.kind == "used"
+		data.items.erase(key)
+	data.receipts.append({"id":id, "name":buyer.name, "total":buyer.offer, "cost":cost, "lines":lines})
+	data.cash += buyer.offer
+	data.revenue += buyer.offer
+	data.margin += buyer.offer - cost
+	data.sold += 1
+	data.total_sold += lines.size()
+	if buyer.demo:
+		data.conversions += 1
+		data.demo_margin += buyer.offer - cost
+	if data.day == 1:
+		_reward(1)
+	if used and buyer.offer > cost and not data.receipts.slice(0, -1).any(
+			func(r): return r.lines[0].condition != "new" and r.total > r.cost):
+		_reward(1)
+	if data.history.get(buyer.name) == "sold":
+		data.regulars += 1
+		if not used:
+			_reward(1)
+	if data.hold.get("name") == buyer.name and data.hold.day == data.day and data.hold.unit in buyer.basket:
+		data.kept += 1
+		_reward(2)
+		data.hold = {}
+	_dequeue(buyer, "sold")
 	return true
 
 
@@ -289,12 +536,16 @@ func offer(cents: int) -> bool:
 	var row: Dictionary = data.seller
 	if data.phase != "open" or row.status not in ["ready", "counter"]:
 		return _fail("No trade awaiting an offer.")
+	if not row.inspected:
+		return _fail("Check the disc and boot test first.")
+	if cents == 0:
+		return refuse()
 	if cents < 100 or cents > row.asking:
 		return _fail("Offer $1 up to the asking price.")
 	if cents >= row.floor:
 		row.status = "accepted"
 		row.accepted = cents
-	elif row.status == "counter":
+	elif row.status == "counter" or (row.name != "Sam" and cents < row.floor * .75):
 		row.status = "refused"
 	else:
 		row.status = "counter"
@@ -310,6 +561,9 @@ func purchase_used() -> bool:
 		return _fail("Not enough cash or storage for this trade.")
 	_pay(row.accepted)
 	_add_copy(row.product, row.accepted, row.condition)
+	row.unit = str(data.next_id - 1)
+	data.items[row.unit].seller = row.name
+	_reserve_hold()
 	row.status = "completed"
 	return true
 
@@ -344,8 +598,18 @@ func finalize() -> bool:
 	error = ""
 	if not can_finalize():
 		return _fail("Close admission and finish serving everyone first.")
-	if data.sold == data.customers.size():
-		data.rep = mini(100, data.rep + 1)
+	for c in data.customers.values():
+		data.history[c.name] = c.decision if c.state != "cancelled" else "cancelled"
+	data.empty_days = data.empty_days + 1 if data.sold == 0 else 0
+	if data.empty_days > 2:
+		data.rep = maxi(0, data.rep - 1)
+	if data.hold and data.hold.day <= data.day:
+		data.broken += 1
+		data.rep = maxi(0, data.rep - 2)
+		data.hold = {}
+	for id in data.demo:
+		data.items[id].location = "backroom"
+	data.demo = []
 	data.rent = RENT if data.day % 7 == 0 else 0
 	if data.cash < data.rent:
 		data.phase = "bankrupt"
@@ -360,8 +624,13 @@ func advance() -> bool:
 	if data.phase != "report":
 		return _fail("Finish the day first.")
 	data.day += 1
-	for key in ["phase", "clock", "sold", "missed", "margin", "revenue", "rent", "spent"]:
+	for key in ["phase", "clock", "sold", "missed", "margin", "revenue", "rent", "spent",
+			"legacy_sales", "legacy_margin", "rep_gain","trials","conversions","demo_margin","stockouts"]:
 		data[key] = NEW_DAY[key]
+	data.receipts = []
+	for unit in data.items.values():
+		if unit.location == "transit":
+			unit.location = "box"
 	data.customers.clear()
 	data.queue.clear()
 	data.seller.clear()
@@ -381,7 +650,7 @@ func _fields(row, schema: Dictionary) -> bool:
 				if not (value is float or value is int) or not is_finite(value) or absf(value) > 1e14:
 					return false
 				if schema[key] is int:
-					if value != int(value) or (value < 0 and key not in ["slot", "margin"]):
+					if value != int(value) or (value < 0 and key not in ["slot", "margin","legacy_margin","demo_margin"]):
 						return false
 					row[key] = int(value)
 				elif value < 0:
@@ -405,15 +674,19 @@ func _valid_stock(d: Dictionary) -> bool:
 		var item = d.items[id]
 		if not id.is_valid_int() or id != str(int(id)) or int(id) < 1 or int(id) >= d.next_id:
 			return false
-		if not _fields(item, COPY) or not catalog.has(item.product):
+		if not _fields(item, COPY) or not catalog.has(item.product) or not catalog[item.product].active:
 			return false
 		if item.kind == "new":
-			if item.condition != "new" or item.cost != catalog[item.product].cost:
+			if item.condition != "new" or item.cost not in [catalog[item.product].cost, catalog[item.product].cost + 400]:
 				return false
 		elif item.kind != "used" or not CONDITION.has(item.condition) or item.cost < 100:
 			return false
 		if item.available_day < catalog[item.product].release or item.available_day > d.day + 1:
 			return false
+		if item.location == "transit":
+			if d.carried == id or item.kind != "new" or item.available_day != d.day + 1 or item.slot != -1 or item.price != 0:
+				return false
+			continue
 		if item.available_day > d.day and (item.kind != "used" or item.location != "backroom" or item.price != 0):
 			return false
 		if item.price > 99999 or (item.price != 0 and item.price < 100):
@@ -423,7 +696,16 @@ func _valid_stock(d: Dictionary) -> bool:
 		if item.location in ["shelf", "customer"]:
 			if item.slot < 0 or item.slot >= _capacity(d.upgrades) or used_slots.has(item.slot) or item.price == 0:
 				return false
-			used_slots[item.slot] = true
+			var width: int = catalog[item.product].width
+			if item.slot % 4 + width > 4:
+				return false
+			for index in range(item.slot, item.slot + width):
+				if used_slots.has(index):
+					return false
+				used_slots[index] = true
+		elif item.location == "demo":
+			if id not in d.demo or item.slot != -1:
+				return false
 		elif item.location not in ["backroom", "box"] or item.slot != -1:
 			return false
 		elif item.location == "box" and d.phase != "prep":
@@ -432,7 +714,7 @@ func _valid_stock(d: Dictionary) -> bool:
 
 
 func _valid_visits(d: Dictionary) -> bool:
-	if d.queue.size() > 3 or d.customers.size() > 12:
+	if d.queue.size() > 3 or d.customers.size() > 24:
 		return false
 	for id in d.queue:
 		if not id is String or not d.customers.has(id) or d.queue.count(id) != 1:
@@ -445,7 +727,7 @@ func _valid_visits(d: Dictionary) -> bool:
 		var c = d.customers[id]
 		if not _fields(c, CUSTOMER) or not catalog.has(c.product) or c.appearance >= Week.NAMES.size():
 			return false
-		if c.t > 1 or c.line > 2 or c.fixture * 8 >= _capacity(d.upgrades):
+		if c.addon not in ["","pad"] or (c.addon and c.product != "gx") or c.t > 1 or c.line > 2 or c.fixture * 8 >= _capacity(d.upgrades):
 			return false
 		if c.state not in ["waiting", "arriving", "browsing", "queued", "leaving", "gone", "cancelled"]:
 			return false
@@ -454,21 +736,22 @@ func _valid_visits(d: Dictionary) -> bool:
 		if d.phase in ["report", "bankrupt"] and c.state not in ["gone", "cancelled"]:
 			return false
 		if c.state == "queued":
-			if c.decision != "buy" or not d.items.has(c.item) or reserved.has(c.item):
+			if c.decision != "buy" or not _basket_valid(d, c) or c.scanned > c.basket.size():
 				return false
-			var item: Dictionary = d.items[c.item]
-			if item.location != "customer" or item.product != c.product or item.price != c.offer:
-				return false
+			for key in c.basket:
+				if reserved.has(key):
+					return false
+				reserved[key] = true
+
 			if c.settled and (c.line != d.queue.find(id) or c.t != 1.0):
 				return false
-			reserved[c.item] = true
-		elif c.item != "" or c.settled:
+		elif c.item != "" or c.settled or c.basket or c.scanned:
 			return false
 		elif c.state in ["leaving", "gone"]:
 			if c.decision == "sold":
 				sold += 1
 				revenue += c.offer
-			elif c.decision in ["decline", "unavailable"]:
+			elif c.decision in ["decline", "unavailable", "declined"]:
 				missed += 1
 			else:
 				return false
@@ -495,9 +778,8 @@ func _valid_visits(d: Dictionary) -> bool:
 	if row.status in ["accepted", "completed"] and (row.accepted < row.floor or row.accepted > row.asking):
 		return false
 	if row.status == "completed":
-		# Trade-ins are the only purchase during trading. Today's is always
-		# the latest copy, held off the floor until tomorrow.
-		var item: Dictionary = d.items.get(str(d.next_id - 1), {})
+		var item: Dictionary = d.items.get(row.unit, {})
+
 		if item.is_empty() or item.cost != row.accepted or item.product != row.product \
 				or item.condition != row.condition or item.available_day != d.day + 1:
 			return false
@@ -506,6 +788,22 @@ func _valid_visits(d: Dictionary) -> bool:
 
 func _valid(d) -> bool:
 	if not _fields(d, NEW_DAY) or d.version != NEW_DAY.version or d.day < 1 or d.rep > 100:
+		return false
+	if not _fields(d.settings, NEW_DAY.settings) or d.history.size() > 64 or d.rep_gain > 4:
+		return false
+	for value in d.history.values():
+		if not value is String:
+			return false
+	if d.hold:
+		if not _fields(d.hold, {"name":"", "product":"", "unit":"", "day":0}) or d.hold.day not in [d.day, d.day + 1]:
+			return false
+		if not catalog.has(d.hold.product) or d.hold.name not in ["Blair","Casey","Dee"]:
+			return false
+		if d.hold.unit and not d.items.has(d.hold.unit):
+			return false
+	if d.demo and (d.demo.size() != 2 or "demo" not in d.upgrades):
+		return false
+	if not _valid_receipts(d):
 		return false
 	if d.phase not in ["prep", "open", "closing", "report", "bankrupt"]:
 		return false
@@ -520,82 +818,248 @@ func _valid(d) -> bool:
 		return false
 	if d.cash != (balance if balance < due else balance - due) or d.total_sold < d.sold:
 		return false
-	return _valid_stock(d) and _valid_visits(d)
+	if not _valid_stock(d):
+		return false
+	if d.hold and d.hold.unit:
+		var held = d.items[d.hold.unit]
+		if held.product != d.hold.product or held.location == "demo" or held.available_day > d.hold.day:
+			return false
+	for idx in d.demo.size():
+		var unit = d.items.get(d.demo[idx], {})
+		if unit.get("location") != "demo" or unit.product != ["gx", "curb"][idx]:
+			return false
+	return _valid_visits(d)
 
 
-# The web filesystem flushes asynchronously. Use one synchronous origin-local
-# value for this small checkpoint so an immediate reload keeps the last sale.
+func _valid_receipts(d: Dictionary) -> bool:
+	if d.legacy_sales + d.receipts.size() != d.sold or d.receipts.size() > 24:
+		return false
+	var ids := {}
+	var orders := {}
+	var gross: int = d.legacy_margin
+	for receipt in d.receipts:
+		if not _fields(receipt, {"id":"", "name":"", "lines":[], "total":0, "cost":0}):
+			return false
+		var c = d.customers.get(receipt.id)
+		if not c is Dictionary or orders.has(receipt.id) or c.get("decision") != "sold" or c.get("offer") != receipt.total:
+			return false
+		orders[receipt.id] = true
+		if receipt.lines.size() not in [1, 2]:
+			return false
+		var cost := 0
+		var total := 0
+		for line in receipt.lines:
+			if not _fields(line, {"id":"", "product":"", "price":0, "cost":0, "condition":"", "seller":""}):
+				return false
+			if ids.has(line.id) or d.items.has(line.id) or not catalog.has(line.product) \
+					or int(line.id) < 1 or int(line.id) >= d.next_id:
+				return false
+			ids[line.id] = true
+			cost += line.cost
+			total += line.price
+		if not _fields(c, CUSTOMER) or receipt.name != c.name or not _compatible(c, receipt.lines.map(
+				func(line): return {"product":line.product,"kind":"new" if line.condition == "new" else "used"})):
+			return false
+		if total != receipt.total or cost != receipt.cost:
+			return false
+		gross += total - cost
+	return gross == d.margin
+
+
+# Keep the original key on web so a new install can find a v1 shop.
 const WEB_KEY = "replay-junction.shop-floor.v1"
+var has_backup := false
 
 
-func has_save(path: String) -> bool:
-	if OS.has_feature("web"):
-		var storage = JavaScriptBridge.get_interface("localStorage")
-		return storage != null and storage.getItem(WEB_KEY) != null
-	return FileAccess.file_exists(path)
+func _migrate(d: Dictionary) -> bool:
+	# Only supply newly introduced fields. A truncated v1 must still fail.
+	for key in NEW_DAY:
+		if key not in ["version","day","phase","cash","rep","items","carried","next_id","upgrades",
+				"total_sold","queue","customers","seller","clock","sold","revenue","margin","missed",
+				"opening_cash","spent","rent"]:
+			if d.has(key):
+				return false
+			d[key] = NEW_DAY.duplicate(true)[key]
+	d.version = 2
+	if not _fields(d, NEW_DAY):
+		return false
+	d.legacy_sales = d.sold
+	d.legacy_margin = d.margin
+	d.appraised = d.day > 1
+	for i in d.items.values():
+		if not i is Dictionary or i.has("seller"):
+			return false
+		i.seller = ""
+		if not _fields(i, COPY) or not catalog.has(i.product):
+			return false
+		if i.kind == "new" and i.cost != catalog[i.product].cost:
+			return false
+	# Legacy consoles only occupied one space. Keep queued units first and
+	# return displaced shelf stock to the backroom with its price intact.
+	var taken := {}
+	var consoles := []
+	for key in d.items:
+		var unit = d.items[key]
+		if unit.location not in ["customer","shelf"]:
+			continue
+		if taken.has(unit.slot) or unit.slot < 0 or unit.slot >= _capacity(d.upgrades):
+			return false
+		taken[unit.slot] = key
+		if unit.product == "gx":
+			consoles.append(key)
+	for key in consoles:
+		var unit = d.items[key]
+		taken.erase(unit.slot)
+		var pos: int = unit.slot
+		if pos % 4 == 3 or taken.has(pos + 1):
+			pos = -1
+			for n in _capacity(d.upgrades):
+				if n % 4 == 3:
+					continue
+				if unit.location == "customer":
+					if [n,n+1].any(func(j): return taken.has(j) and d.items[taken[j]].location == "customer"):
+						continue
+				elif taken.has(n) or taken.has(n+1):
+					continue
+				pos = n
+				break
+		unit.slot = pos
+		if pos == -1:
+			if unit.location == "customer":
+				return false
+			unit.location = "backroom"
+			continue
+		for n in [pos,pos+1]:
+			if taken.has(n):
+				var other = d.items[taken[n]]
+				other.location = "backroom"
+				other.slot = -1
+			taken[n] = key
+	for c in d.customers.values():
+		if not c is Dictionary:
+			return false
+		for key in ["basket","scanned","budget","addon","used_only","asked","demo"]:
+			if c.has(key):
+				return false
+			c[key] = CUSTOMER.duplicate(true)[key]
+		if not _fields(c, CUSTOMER) or not catalog.has(c.product):
+			return false
+		c.budget = maxi(c.offer, floori(catalog[c.product].reference * c.budget_percent * .01))
+		if c.item:
+			c.basket = [c.item]
+	if d.seller:
+		d.seller.name = "Sam"
+		d.seller.inspected = d.seller.get("status") in ["accepted","completed","counter"]
+		d.seller.unit = str(d.next_id - 1) if d.seller.get("status") == "completed" else ""
+	return true
 
 
 func _parse(encoded: String) -> Dictionary:
 	var json := JSON.new()
-	if json.parse(encoded) != OK or not _valid(json.data):
+	if json.parse(encoded) != OK or not json.data is Dictionary:
 		return {}
-	return json.data
+	if json.data.get("version") == 1 and not _migrate(json.data):
+		return {}
+	return json.data if _valid(json.data) else {}
 
 
-func _read(path: String) -> Dictionary:
+func _web(suffix: String, value = null):
+	# DOMException (blocked or full localStorage) must not escape into the game.
+	var key := JSON.stringify(WEB_KEY + suffix)
+	var code := "return localStorage.getItem(%s)" % key
+	if value != null:
+		code = "localStorage.setItem(%s,%s);" % [key, JSON.stringify(value)] + code
+	return JavaScriptBridge.eval("(()=>{try{%s}catch(e){return false}})()" % code)
+
+
+func has_save(path: String, suffix := "") -> bool:
 	if OS.has_feature("web"):
-		var storage = JavaScriptBridge.get_interface("localStorage")
-		var encoded = storage.getItem(WEB_KEY) if storage != null else null
-		if encoded is String and encoded.length() <= MAX_SAVE:
-			return _parse(encoded)
-		return {}
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		return {}
+		return _web(suffix) != null
+	return FileAccess.file_exists(path + suffix)
+
+
+func _read(path: String, suffix := "") -> String:
+	if OS.has_feature("web"):
+		var encoded = _web(suffix)
+		return encoded if encoded is String and encoded.length() <= MAX_SAVE else ""
+	var file := FileAccess.open(path + suffix, FileAccess.READ)
+	if file == null or file.get_length() > MAX_SAVE:
+		return ""
 	var length := file.get_length()
-	if length > MAX_SAVE:
-		return {}
 	var bytes := file.get_buffer(length + 1)
+	return bytes.get_string_from_utf8() if bytes.size() == length else ""
+
+
+func _write(path: String, suffix: String, encoded: String) -> bool:
+	var bytes := encoded.to_utf8_buffer()
+	if bytes.size() > MAX_SAVE:
+		return false
+	if OS.has_feature("web"):
+		return _web(suffix, encoded) == encoded
+	var temp := path + suffix + ".tmp"
+	var file := FileAccess.open(temp, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_buffer(bytes)
+	file.flush()
+	var written := file.get_error() == OK
 	file.close()
-	if bytes.size() != length:
-		return {}
-	return _parse(bytes.get_string_from_utf8())
+	return written and _read(temp) == encoded and DirAccess.rename_absolute(temp, path + suffix) == OK
 
 
 func load_from(path: String) -> bool:
 	error = ""
-	var restored := _read(path)
+	var restored := _parse(_read(path))
 	if restored.is_empty():
-		return _fail("Cannot read this checkpoint. The current shop is unchanged.")
+		has_backup = not _parse(_read(path, ".bak")).is_empty()
+		return _fail("Cannot read checkpoint. Original protected. Check storage or recover via Desk.")
 	data = restored
 	return true
+
+
+func recover(path: String) -> bool:
+	var original := _read(path)
+	var restored := _parse(_read(path, ".bak"))
+	var json := JSON.new()
+	var parsed = json.data if json.parse(original) == OK else null
+	if not original or not restored or (parsed is Dictionary and parsed.get("version", 0) is float and parsed.version > 2):
+		return _fail("Keep the original. Check its size and game version.")
+	if has_save(path, ".damaged") or not _write(path, ".damaged", original):
+		return _fail("Could not preserve the damaged file.")
+	if not _write(path, "", JSON.stringify(restored, "", false, true)):
+		return _fail("Recovery failed. Check free space.")
+	data = restored
+	has_backup = false
+	return true
+
+
+func retry_week(path: String) -> bool:
+	var start := _parse(_read(path, ".week"))
+	if data.phase != "bankrupt" or not start or start.day != data.day - 6 or start.phase != "prep":
+		return _fail("No matching start of week.")
+	var failed := data
+	data = start
+	if save_to(path):
+		return true
+	data = failed
+	return false
 
 
 func save_to(path: String) -> bool:
 	error = ""
 	if not _valid(data):
 		return _fail("Shop data failed validation. The prior save is unchanged.")
-	if has_save(path) and _read(path).is_empty():
-		return _fail("The previous checkpoint is unreadable. It was not replaced.")
+	if has_save(path):
+		var old := _read(path)
+		if _parse(old).is_empty():
+			return _fail("Previous save protected. Check storage or recover via Desk.")
+		if JSON.parse_string(old).version == 1 and not has_save(path, ".v1") and not _write(path, ".v1", old):
+			return _fail("Cannot back up the old shop. Free space and retry.")
+		if not _write(path, ".bak", old):
+			return _fail("Cannot back up the last save. Check storage and retry.")
 	var encoded := JSON.stringify(data, "", false, true)
-	var bytes := encoded.to_utf8_buffer()
-	if bytes.size() > MAX_SAVE:
-		return _fail("This save is too large.")
-	if OS.has_feature("web"):
-		var storage = JavaScriptBridge.get_interface("localStorage")
-		if storage != null:
-			storage.setItem(WEB_KEY, encoded)
-			if storage.getItem(WEB_KEY) == encoded:
-				return true
-		return _fail("Browser storage unavailable. Keep this tab open.")
-	var temp := path + ".tmp"
-	var file := FileAccess.open(temp, FileAccess.WRITE)
-	if file == null:
-		return _fail("Could not open the save location.")
-	file.store_buffer(bytes)
-	file.flush()
-	var written := file.get_error() == OK
-	file.close()
-	if not written or DirAccess.rename_absolute(temp, path) != OK:
-		return _fail("Could not save. Check storage and try again.")
-	return true
+	if data.phase == "prep" and data.day % 7 == 1 and data.spent == 0:
+		var start := _parse(_read(path, ".week")) if has_save(path, ".week") else {}
+		if (not start or start.day != data.day or start.seed != data.seed) and not _write(path, ".week", encoded):
+			return _fail("Could not protect the start of this week.")
+	return _write(path, "", encoded) or _fail("Could not save. Check storage and retry.")

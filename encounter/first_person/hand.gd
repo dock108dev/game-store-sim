@@ -4,8 +4,9 @@ const Part = preload("res://first_person/shopper.gd").Part
 const SKIN = Color("d8905e")
 
 
-static func attach(package: Node3D, console: bool):
+static func attach(package: Node3D, console: bool, sleeve := Color("243550")):
 	var hand := Node3D.new()
+	hand.name = "Grip"
 	package.add_child(hand)
 	hand.position = Vector3(.145, -.046, .06) if console else Vector3(.0725, -.055, .0095)
 	var part := Part.new()
@@ -13,8 +14,8 @@ static func attach(package: Node3D, console: bool):
 	var heel := Vector3(.038, -.032, .002)
 	# Forearm and ribbed staff jacket cuff.
 	part.shape(SKIN, [[-.087,.039,.036],[-.04,.032,.028],[0,.031,.029],[.02,.024,.024],[.034,0,0]], heel, 12, wrist)
-	part.shape(Color("243550"), [[-.33,.064,.056],[-.096,.055,.053],[-.077,.057,.05],[-.062,.042,.04]], heel, 12, wrist)
-	part.shape(Color("162338"), [[-.068,.044,.042],[-.042,.04,.038],[-.038,.036,.034],[-.038,0,0]], heel, 12, wrist)
+	part.shape(sleeve, [[-.33,.064,.056],[-.096,.055,.053],[-.077,.057,.05],[-.062,.042,.04]], heel, 12, wrist)
+	part.shape(sleeve.darkened(.31), [[-.068,.044,.042],[-.042,.04,.038],[-.038,.036,.034],[-.038,0,0]], heel, 12, wrist)
 	part.shape(Color("e99739"), [[-.056,.043,.041],[-.051,.043,.041]], heel, 12, wrist)
 	# Palm outside the edge. Fingers wrap behind the thin case or along the carton.
 	var base := Vector3(.022,.0,-.004)

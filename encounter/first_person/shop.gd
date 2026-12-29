@@ -27,6 +27,10 @@ var touch_origin = {}
 var cache = []
 var paused = false
 var receipt = ""
+var walk_offer := ""
+var aimed := -1
+var aimed_width := 1
+const REACH := 1.85
 var placed = []
 var beep = AudioStreamPlayer.new()
 
@@ -44,7 +48,11 @@ func _ready():
 	if store.has_save(save_path) and not store.load_from(save_path):
 		failed_save = true
 		hud.toast(store.error,true)
+	elif not store.has_save(save_path):
+		save_progress()
 	shop.rebuild(store.data.upgrades)
+	apply_owner()
+	restore_scan()
 	get_viewport().size_changed.connect(resize)
 	resize()
 	refresh()
@@ -57,6 +65,39 @@ func _ready():
 		hud.show_page("Report")
 	elif store.data.phase in ["open","closing"]:
 		shop.travel("register")
+
+
+func apply_owner():
+	var options = store.data.settings
+	var color = {"Teal":"156463","Navy":"22355c","Rust":"aa492e"}.get(options.sleeve,"156463")
+	shop.owner(options.badge, Color(color), options.sign)
+
+
+func scan_ready() -> bool:
+	var d = store.data
+	if not d.queue:
+		return false
+	var buyer = d.customers[d.queue.front()]
+	return buyer.scanned > 0 and buyer.scanned == buyer.basket.size()
+
+
+func restore_scan():
+	clear_scan()
+	var d = store.data
+	if not d.queue:
+		return
+	var id = d.queue.front()
+	var buyer = d.customers[id]
+	if not buyer.scanned:
+		return
+	crowd.scanning_id = id
+	scan_case = Art.unit(d.items[buyer.basket[buyer.scanned-1]])
+	add_child(scan_case)
+	shop.scan(scan_case)
+	var total := 0
+	for i in buyer.scanned:
+		total += d.items[buyer.basket[i]].price
+	receipt = "SCAN %d/%d\n%s" % [buyer.scanned, buyer.basket.size(), HUD.money(total)]
 
 
 func resize():
@@ -90,7 +131,7 @@ func resize():
 
 
 func refresh_hud():
-	hud.rebuild(store,not pending.is_empty(),scan_case!=null,touch,failed_save)
+	hud.rebuild(store,not pending.is_empty(),scan_ready(),touch,failed_save)
 	if demo:
 		hud.main.hide()
 		demo.move_to_front()
@@ -128,10 +169,12 @@ func _notification(what):
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT:
 			paused = true
+			if demo: demo.set_process(false)
 			cancel_drag()
 			save_progress()
 		NOTIFICATION_APPLICATION_RESUMED,NOTIFICATION_APPLICATION_FOCUS_IN:
 			paused = false
+			if demo: demo.set_process(true)
 			refresh_hud()
 
 
@@ -144,6 +187,16 @@ func _process(delta):
 	if move and pending:
 		cancel_walk()
 	shop.walk(move,delta)
+	if not pending and store.data.phase == "prep" and shop.path.is_empty():
+		var aim := target_slot(get_viewport().get_visible_rect().get_center())
+		if aim >= 0 and store.data.carried and not store.fits(aim, aimed_width):
+			aim = -1
+		if aim != aimed:
+			aimed = aim
+			shop.highlight(aimed, aimed_width)
+	elif aimed >= 0:
+		aimed = -1
+		shop.highlight(-1)
 	if pending and shop.path.is_empty():
 		var request = pending
 		pending = []
@@ -153,6 +206,8 @@ func _process(delta):
 		visitors.step(delta)
 		crowd.people(visitors.people(),delta)
 		if cache!=status():
+			if cache.size() == status().size() and cache.count("waiting") > status().count("waiting"):
+				tone(false, 740)
 			if store.data.missed>missed:
 				var buyer = store.data.customers.values().filter(func(c): return c.state=="leaving" and c.decision in ["decline","unavailable"])
 				if buyer:
@@ -190,7 +245,9 @@ func _input(e):
 					act("page","Desk")
 				get_viewport().set_input_as_handled()
 			KEY_E:
-				if hud.page=="" and hud.primary and not hud.primary.disabled:
+				if hud.page=="" and aimed >= 0:
+					use_slot(aimed)
+				elif hud.page=="" and hud.primary and not hud.primary.disabled:
 					hud.primary.pressed.emit()
 			KEY_F:
 				if hud.page=="":
@@ -209,7 +266,11 @@ func _input(e):
 	if e is InputEventScreenDrag and looking.has(e.index):
 		drag(e.index,e.position,e.relative)
 	if e is InputEventScreenTouch and not e.pressed:
-		release(e.index,e.position)
+		if e.canceled:
+			looking.erase(e.index)
+			touch_origin.erase(e.index)
+		else:
+			release(e.index,e.position)
 	if e is InputEventMouseButton and not e.pressed:
 		release(-1,e.position)
 
@@ -217,7 +278,7 @@ func _input(e):
 func turn(motion: Vector2):
 	if pending:
 		cancel_walk()
-	shop.look(motion/layer.scale.x)
+	shop.look(motion/layer.scale.x * (.55 if store.data.settings.slow else 1.0))
 
 
 func drag(id: int, p: Vector2, motion: Vector2):
@@ -246,8 +307,61 @@ func _unhandled_input(e):
 		touch_origin[-1] = e.position
 
 
+func target_slot(p: Vector2) -> int:
+	var origin = shop.camera.position
+	var ray = shop.camera.project_ray_normal(p)
+	var d = store.data
+	var distance := REACH
+	var result := -1
+	var width: int = store.catalog[d.items[d.carried].product].width if d.carried else 1
+	for rack in range(store.capacity() / 8):
+		var body := Interior.rack_bounds(rack)
+		if origin.z <= body.end.z or origin.distance_to(body.get_center()) > REACH + .7:
+			continue
+		for slot in range(rack*8,rack*8+8):
+			var bounds := Interior.slot_bounds(slot)
+			if d.settings.assist:
+				bounds.position.y -= .028
+				bounds.size.y += .056
+			var hit = bounds.intersects_ray(origin,ray)
+			if hit == null or origin.distance_to(hit) >= distance:
+				continue
+			var blocked := false
+			for other in range(store.capacity() / 8):
+				if other == rack: continue
+				var obstruction = Interior.rack_bounds(other).intersects_segment(origin,hit)
+				if obstruction != null: blocked = true
+			if blocked: continue
+			distance = origin.distance_to(hit)
+			result = slot
+	aimed_width = width
+	if result >= 0 and not d.carried:
+		for id in shop.slots:
+			var unit = d.items[id]
+			var span = store.catalog[unit.product].width
+			if result >= unit.slot and result < unit.slot + span:
+				aimed_width = span
+				return unit.slot
+	return result
+
+
+func use_slot(slot: int):
+	if store.data.carried:
+		dispatch("stock", str(slot))
+	else:
+		for id in shop.slots:
+			if store.data.items[id].slot == slot:
+				dispatch("pick", id)
+				return
+
+
 func tap(p: Vector2):
 	if pending: return
+	if store.data.phase == "prep":
+		var exact := target_slot(p)
+		if exact >= 0:
+			use_slot(exact)
+			return
 	var origin = shop.camera.position
 	var ray = shop.camera.project_ray_normal(p)
 	var nearest = INF
@@ -267,21 +381,22 @@ func tap(p: Vector2):
 				center = Interior.DEMO+Vector3.UP
 				extent = Vector3(.55,1,.48)
 			_:
-				center += Vector3(0,-.26,-.23)
+				var body := Interior.rack_bounds(int(key.trim_prefix("rack")))
+				center = body.get_center()
+				extent = body.size * .5
 		var hit = AABB(center-extent,extent*2).intersects_ray(origin,ray)
 		if hit!=null and origin.distance_to(hit)<nearest:
 			nearest = origin.distance_to(hit)
 			target = key
 	var d = store.data
-	if target.begins_with("rack") and d.phase=="prep":
-		if d.carried!="" and store.free_slot()>=0:
-			act("stock","")
-			return
-		for id in shop.slots:
-			var pos = shop.slots[id]
-			if target=="rack"+str(d.items[id].slot/8) and AABB(pos-Vector3(.102,.112,.062),Vector3(.204,.224,.124)).intersects_ray(origin,ray)!=null:
-				act("pick",id)
-				return
+	if target and nearest > REACH:
+		walk_offer = target
+		cancel_drag()
+		hud.show_page("Walk")
+		return
+	if target.begins_with("rack"):
+		hud.toast("Aim at an individual shelf space.")
+		return
 	if target=="box" and d.phase=="prep" and d.carried=="":
 		if hud.count_at("box"):
 			act("receive","")
@@ -298,7 +413,7 @@ func tap(p: Vector2):
 	elif target=="trade" and d.seller.get("status") in ["ready","counter","accepted"]:
 		act("trade","")
 	elif target=="register" and d.queue and d.customers[d.queue[0]].settled:
-		act("sale" if scan_case else "scan",d.queue.front())
+		dispatch("sale" if scan_ready() else "scan",d.queue.front())
 	elif target=="demo":
 		act("demo","")
 	elif target:
@@ -308,6 +423,12 @@ func tap(p: Vector2):
 func act(cmd: String, arg: String):
 	var d = store.data
 	if demo: return
+	if cmd=="walk":
+		cmd = "visit"
+		arg = walk_offer
+	if cmd=="flip":
+		shop.flip()
+		return
 	if cmd=="stop":
 		cancel_walk()
 		return
@@ -317,7 +438,7 @@ func act(cmd: String, arg: String):
 		hud.show_page(arg)
 		return
 	if cmd=="back":
-		if hud.page in ["Desk","Report","Close","Trade-in","Open"]:
+		if hud.page in ["Desk","Report","Close","Trade-in","Open","Walk"]:
 			hud.hide_page()
 		else:
 			hud.show_page("Desk")
@@ -344,8 +465,10 @@ func act(cmd: String, arg: String):
 			var i = d.items[arg]
 			destination = "rack"+str(i.slot/8) if i.location=="shelf" else "box"
 		"stock":
-			if store.free_slot()>=0:
-				destination = "rack"+str(store.free_slot()/8)
+			var slot = aimed if aimed >= 0 else store.free_slot()
+			arg = str(slot)
+			if slot >= 0 and aimed < 0:
+				destination = "rack"+str(slot/8)
 		"scan","sale": destination = "register"
 		"trade": destination = "trade"
 		"demo": destination = "demo"
@@ -354,6 +477,8 @@ func act(cmd: String, arg: String):
 			if arg!="empty" and not hud.count_at("shelf"):
 				hud.show_page("Open")
 				return
+	if destination and cmd != "visit" and shop.camera.position.distance_to(shop.targets[destination][0]) < .38:
+		destination = ""
 	if destination:
 		hud.hide_page()
 		shop.travel(destination)
@@ -384,7 +509,7 @@ func dispatch(cmd: String, arg: String):
 				var item = d.items[arg]
 				store.price(store.resale(item.product,item.condition))
 		"stock":
-			ok = store.stock()
+			ok = store.stock(int(arg) if arg else -1)
 			if ok:
 				tone(false)
 				msg = "On display  ·  %d of %d spaces filled"%[hud.count_at("shelf"),store.capacity()]
@@ -398,25 +523,23 @@ func dispatch(cmd: String, arg: String):
 				shop.travel("register")
 				msg = "Open for business"
 		"scan":
-			if not d.queue or arg!=d.queue[0] or scan_case: return
-			var c = d.customers[arg]
-			crowd.scanning_id = arg
-			scan_case = Art.make_case(c.product,"$%.2f"%(c.offer*.01))
-			add_child(scan_case)
-			scan_case.rotation = Vector3(-PI/2,-PI/2,0)
-			scan_case.position = Interior.TILL+Vector3(.44,1.29,0)
-			scan_case.create_tween().tween_property(scan_case,"position",Interior.TILL+Vector3(0,1.162 if c.product=="gx" else 1.112,0),.25)
-			receipt = "SUBTOTAL\n$%.2f"%(c.offer*.01)
-			tone(true)
+			ok = store.scan(arg)
+			if ok:
+				restore_scan()
+				tone(true)
 		"sale":
-			if not scan_case or arg!=crowd.scanning_id: return
+			if not scan_ready() or arg!=crowd.scanning_id: return
 			ok = store.sale(arg)
 			if ok:
 				receipt = "PAID\n"+HUD.money(d.customers[arg].offer)
 				msg = "+"+HUD.money(d.customers[arg].offer)+"   /   "+str(d.sold)+" sold"
 				clear_scan()
-				tone(false)
+				tone(false, 980)
 		"trade":
+			if not store.inspect_trade():
+				hud.toast(store.error,true)
+				return
+			save_progress()
 			hud.show_page("Trade-in")
 			refresh_hud()
 			return
@@ -436,6 +559,49 @@ func dispatch(cmd: String, arg: String):
 			shop.travel("home")
 			for title in store.catalog.values():
 				if title.release==d.day: msg = "New release  /  "+title.name
+		"setting":
+			var opts = d.settings
+			var choices := {"badge":["Jamie","Rae","Lee","Max"], "sign":["Replay Junction","Pixel Plaza","Game Stopover"], "sleeve":["Teal","Rust","Navy"]}
+			if choices.has(arg):
+				var options = choices[arg]
+				opts[arg] = options[(options.find(opts[arg])+1)%options.size()]
+				apply_owner()
+			elif opts.has(arg):
+				opts[arg] = not opts[arg]
+			keep = true
+		"pin":
+			ok = store.pin(arg)
+			keep = true
+		"ask":
+			if d.customers.has(arg): d.customers[arg].asked = true
+			keep = true
+		"cancel_sale":
+			ok = store.cancel_sale(arg)
+			if ok:
+				clear_scan()
+				receipt = ""
+		"setup_demo":
+			ok = store.assign_demo()
+			msg = "GX + Curb at the booth until close."
+		"recover","retry_week":
+			ok = store.recover(save_path) if cmd == "recover" else arg == "confirm" and store.retry_week(save_path)
+			if ok:
+				d = store.data
+				shop.rebuild(d.upgrades)
+				apply_owner()
+				restore_scan()
+				placed.clear()
+		"invest":
+			ok = store.invest(arg)
+			keep = true
+			if ok:
+				shop.rebuild(d.upgrades)
+				apply_owner()
+				msg = "Order confirmed · "+HUD.money(d.cash)+" left"
+		"rush":
+			ok = store.rush(arg)
+			keep = true
+			msg = "Express delivery at receiving"
 		"order":
 			ok = store.order(arg,1)
 			keep = true
@@ -444,9 +610,13 @@ func dispatch(cmd: String, arg: String):
 			ok = store.upgrade(arg)
 			if ok:
 				shop.rebuild(d.upgrades)
+				apply_owner()
 				shop.travel("home")
 				msg = store.upgrades[arg].name+" installed"
 		"demo":
+			if not d.demo:
+				hud.toast("Assign GX and Curb to the demo at the desk.",true)
+				return
 			cancel_drag()
 			demo = Demo.new()
 			hud.add_child(demo)
@@ -463,13 +633,14 @@ func dispatch(cmd: String, arg: String):
 			store = fresh
 			visitors = Visitors.new(store)
 			shop.rebuild([])
+			apply_owner()
 			shop.travel("home")
 	if not ok:
 		hud.toast(store.error,true)
 		refresh_hud()
 		return
 	if not keep: hud.hide_page()
-	if cmd not in ["visit","scan"]:
+	if cmd != "visit":
 		save_progress()
 	if msg and not failed_save: hud.toast(msg)
 	refresh()
@@ -478,6 +649,8 @@ func dispatch(cmd: String, arg: String):
 
 
 func end_demo(score: int):
+	store.data.best = maxi(store.data.best, score)
+	save_progress()
 	demo.queue_free()
 	demo = null
 	refresh_hud()
@@ -492,15 +665,17 @@ func clear_scan():
 
 
 # Short non-musical scanner chirp and case click.
-func tone(scanner: bool):
-	if DisplayServer.get_name()=="headless": return
+func tone(scanner: bool, hz := 0):
+	if store.data.settings.haptic and OS.has_feature("mobile"):
+		Input.vibrate_handheld(22)
+	if store.data.settings.mute or DisplayServer.get_name()=="headless": return
 	var samples := PackedByteArray()
 	var rate = 22050
 	var n = 2400 if scanner else 1100
 	samples.resize(n*2)
 	for i in n:
 		var x = i/float(n)
-		var pulse = sin(TAU*(1210 if scanner else 330-210*x)*i/rate)
+		var pulse = sin(TAU*(hz if hz else 1210 if scanner else 330-210*x)*i/rate)
 		samples.encode_s16(i*2,int(pulse*5400*minf(1,x*40)*pow(1-x,2)))
 	var clip = AudioStreamWAV.new()
 	clip.mix_rate = rate

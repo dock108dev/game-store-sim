@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Screen-printed cabinet panel, header sheen and brushed kick plate. -->
+  <defs>
+    <linearGradient id="steel" x2="1" y2=".14">
+      <stop stop-color="#656572"/>
+      <stop offset=".19" stop-color="#cecbca"/>
+      <stop offset=".31" stop-color="#999aa1"/>
+      <stop offset=".7" stop-color="#545562"/>
+      <stop offset=".86" stop-color="#868998"/>
+      <stop offset=".97" stop-color="#b2b2af"/>
+      <stop offset="1" stop-color="#5e5e66"/>
+    </linearGradient>
+    <linearGradient id="panel" x2=".22" y2="1">
+      <stop stop-color="#121e37"/>
+      <stop offset=".24" stop-color="#304464"/>
+      <stop offset=".75" stop-color="#182238"/>
+      <stop offset="1" stop-color="#0d1423"/>
+    </linearGradient>
+    <linearGradient id="header" x2=".03" y2="1">
+      <stop stop-color="#ebeeff"/>
+      <stop offset=".55" stop-color="#fff"/>
+      <stop offset="1" stop-color="#abb1be"/>
+    </linearGradient>
+    <g id="rivet">
+      <circle cy="2" r="10" fill="#172137"/>
+      <circle r="8" fill="url(#steel)"/>
+      <path stroke="#404048" stroke-width="2" d="M-5 -3L5 3M3 -5L-3 5"/>
+    </g>
+    <path id="arc" d="M-8 430L240 662M24 -12L700 662M262 -8L946 662M504 -8L1032 506M740 -8L1032 269" stroke="#9fc0ff" stroke-width="2"/>
+  </defs>
+  <rect width="1024" height="660" fill="url(#panel)"/>
+  <g opacity=".085">
+    <use href="#arc"/>
+    <use href="#arc" transform="translate(1024) scale(-1 1)"/>
+  </g>
+  <path d="M0 80H360L348 98H0M1024 80H673L659 98H1024" fill="#d53829"/>
+  <path d="M0 107H343L338 115H0M1024 107H655L648 115H1024" fill="#faac1e"/>
+  <path d="M322 174L454 54H519L384 174M425 174L560 54H623L491 174" fill="#fb4f22"/>
+  <path d="M481 174L616 54H670L539 174" fill="#ffbc1e"/>
+  <g transform="translate(513 119) skewX(-19)">
+    <path d="M-90 -38H109V27H-90Z" fill="#193453" stroke="#f6fbdf" stroke-width="5"/>
+    <path d="M-29 -6L-63 -25V13ZM6 -6L-25 -25V13ZM18 -23V10H28V-23ZM36 -23V10H46V-23ZM86 -6L54 -25V13Z" fill="#fff4cc"/>
+  </g>
+  <path d="M37 555H986L983 558H37M37 595H839L800 619H37" fill="#2c3b54"/>
+  <path d="M913 596H993L971 619H888M871 596H902L880 619H848M843 596H860L839 619H820" fill="#f94e1c"/>
+  <use href="#rivet" x="25" y="24"/><use href="#rivet" x="997" y="24"/>
+  <use href="#rivet" x="25" y="634"/><use href="#rivet" x="997" y="634"/>
+  <rect y="660" width="1024" height="158" fill="url(#header)"/>
+  <path fill="#b9b9bd" d="M0 802L108 661H126L8 818H0M13 818L132 661H142L25 818M893 818L1010 661H1024L906 818"/>
+  <rect y="818" width="1024" height="206" fill="url(#steel)"/>
+  <path fill="#383945" d="M0 818H1024V828H0M0 1009H1024V1024H0"/>
+  <path fill="none" stroke="#52525b" stroke-width="4" opacity=".45" d="M142 986L215 941L277 979M151 982L247 949M158 984L246 958M253 972L256 942M405 988L435 967L471 981M427 961L454 976M893 961L928 981M902 958L965 984M622 983Q675 939 699 960T743 967M631 988L667 959M85 942L127 921M834 897L873 888"/>
+  <path fill="none" stroke="#fbefe2" opacity=".52" d="M0 831H1024M83 857H372M197 863H579M722 847H932M29 865H118M823 882H983M364 873H992M16 873H213M35 975H349M375 999H622M439 976H781M542 908H732M11 912H62M912 965H999M856 917H987M724 953H820M126 997L187 967L232 963M744 973L781 962M753 977L807 965M528 952L575 949"/>
+  <use href="#rivet" x="29" y="855"/><use href="#rivet" x="995" y="855"/>
+  <use href="#rivet" x="29" y="986"/><use href="#rivet" x="995" y="986"/>
+</svg>

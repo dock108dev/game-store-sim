@@ -2,6 +2,9 @@ extends Node3D
 ## A visitor's saved route and progress determine their position. The mall
 ## opening has separate lanes for arriving shoppers, departures and trades.
 const Interior = preload("res://first_person/interior.gd")
+const Visitors = preload("res://first_person/visitors.gd")
+const BOOTH := Interior.DEMO - Vector3.RIGHT*.96
+const LAP_TIME := 2.2
 const Art = preload("res://first_person/fixtures.gd")
 const Shopper = preload("res://first_person/shopper.gd")
 const TILL_LINE = Interior.TILL + Vector3(.97, 0, 0)
@@ -13,6 +16,7 @@ var actors := {}
 var _racks := []
 var _trade: Curve3D
 var _exit: Curve3D
+var _trial: Curve3D
 
 
 func _init():
@@ -24,9 +28,9 @@ func _init():
 	_trade = _curve([Vector3(-.87, 0, FRONT + 1.2), Vector3(-.87, 0, FRONT - .4),
 		Vector3(-1.55, 0, 3.64), INTAKE])
 
+	_trial = _curve(entry.slice(0,2) + [Vector3(2.87,0,2.38), BOOTH])
 	for index in 4:
-		var rack := (Interior.slot_position(index * 8) + Interior.slot_position(index * 8 + 3)) * .5
-		var browse := Vector3(rack.x, 0, rack.z + .75)
+		var browse := Interior.browsing_point(index)
 		var inbound := []
 		var outbound := []
 		if index == 1:
@@ -36,7 +40,11 @@ func _init():
 			# return down the till-side aisle, away from the incoming lane.
 			inbound = [Vector3(1.33, 0, -.54), Vector3(1.33, 0, -2.57)]
 			outbound = [Vector3(-1.43, 0, -2.77), Vector3(-1.43, 0, -.98)]
+		var trial_route := [BOOTH, Vector3(2.67,0,-.32)]
+		if index>=2:
+			trial_route += inbound
 		_racks.append({
+			"trial": _curve(trial_route + [browse]),
 			"browse": browse,
 			"in": _curve(entry + inbound + [browse]),
 			"to_counter": _curve([browse] + outbound + [TILL_LINE - Vector3.BACK * 2 * QUEUE_GAP]),
@@ -55,10 +63,17 @@ func _curve(points: Array) -> Curve3D:
 func _position(v: Dictionary) -> Vector3:
 	var path: Curve3D
 	match v.route:
-		"browse": return _racks[v.fixture].browse
+		"in": path = _trial if v.get("demo",false) else _racks[v.fixture]["in"]
+		"browse":
+			if not v.get("demo",false):
+				return _racks[v.fixture].browse
+			var duration: float = Visitors.DEMO_BROWSE[v.fixture]
+			var t := clampf((v.t*duration-LAP_TIME)/(duration-LAP_TIME),0,1)
+			path = _racks[v.fixture].trial
+			return path.sample_baked(path.get_baked_length()*t,true)
 		"queue": return TILL_LINE - Vector3.BACK * QUEUE_GAP * v.line
 		"seller": path = _trade
-		"out": path = _exit if v.carrying else _racks[v.fixture].out
+		"out": path = _exit if v.get("from_till",v.carrying) else _racks[v.fixture].out
 		_: path = _racks[v.fixture][v.route]
 	return path.sample_baked(path.get_baked_length() * v.t, true)
 
@@ -70,7 +85,6 @@ func people(visitors: Array, delta: float):
 		if spawned:
 			var person = Shopper.new(v.appearance)
 			add_child(person)
-			person.hand.add_child(Art.make_case(v.product))
 			Art.shadow(person, Vector3.ZERO, Vector2(1.05, .66))
 			actors[v.id] = person
 		var actor = actors[v.id]
@@ -78,9 +92,12 @@ func people(visitors: Array, delta: float):
 		var pos := _position(v)
 		var shift: Vector3 = pos - actor.position
 		var moving := not spawned and shift.length() > .0001
+		var playing: bool = v.get("demo",false) and v.route=="browse" and pos.is_equal_approx(BOOTH)
 		var angle := PI
 		if moving:
 			angle = atan2(shift.x, shift.z)
+		elif playing:
+			angle = PI/2
 		elif v.route == "queue" or (v.route == "seller" and v.t == 1.0):
 			angle = 0.0 if v.line > 0.0 else -PI / 2
 		elif v.route == "out":
@@ -88,7 +105,24 @@ func people(visitors: Array, delta: float):
 		actor.rotation.y = lerp_angle(actor.rotation.y, angle, 1.0 if spawned else minf(delta * 10, 1))
 		actor.position = pos
 		var scanning: bool = v.route == "queue" and v.id == scanning_id
-		actor.pose(delta, moving, v.carrying and not scanning)
+		if v.carrying and not actor.hand.get_child_count():
+			var unit: Dictionary = v.get("unit",{})
+			var extra: Dictionary = v.get("extra",{})
+			# Use the reserved copy. On departure the actor retains it after
+			# Store consumes the sale, until the shopper walks out of sight.
+			if unit:
+				actor.hand.add_child(Art.unit(unit))
+			elif v.route == "seller":
+				actor.hand.add_child(Art.make_case(v.product,"",true))
+			if extra:
+				var add_on := Art.unit(extra)
+				actor.hand.add_child(add_on)
+				add_on.position = Vector3(-.043,.035,.071)
+				add_on.rotation.z = .08
+			actor.two_hands = Art.footprint(v.product)==2
+		var browsing: bool = v.route == "browse" and not playing
+		var contact: bool = (v.route == "queue" and v.line == 0) or (v.route == "seller" and v.t == 1)
+		actor.pose(delta, moving, v.carrying and not scanning, browsing, contact, playing)
 	for id in actors.keys():
 		if id not in active:
 			actors[id].queue_free()

@@ -1,5 +1,6 @@
 extends "res://first_person/fixtures.gd"
 
+const BAY_ART = preload("res://first_person/bay.svg")
 const BLUE = Color("1959bb")
 const TEAL = Color("057573")
 const TRIM = Color("c5c3bc")
@@ -12,6 +13,8 @@ const RACK = Vector3(0,0,-1.65)
 const DEMO = Vector3(4.04,0,0)
 var remodeled: bool
 var screen: Label3D
+var sign: Label3D
+var badge: Label3D
 
 
 func build(upgrades: Array):
@@ -28,28 +31,58 @@ func build(upgrades: Array):
 	mall()
 	counter()
 	receiving()
-	rack(RACK,"NEW ARRIVALS",RED)
+	rack(0,"NEW ARRIVALS",RED)
 	if "rack" in upgrades:
-		rack(Vector3(2.7,0,-1.65),"MORE GAMES",TEAL)
+		rack(1,"USED GAMES",TEAL)
 	if deep:
-		rack(Vector3(-1.55,0,-4.9),"BACK CATALOG",BLUE)
-		rack(Vector3(1.55,0,-4.9),"STAFF PICKS",RED)
+		rack(2,"BACK CATALOG",BLUE)
+		rack(3,"STAFF PICKS",RED)
 	if "demo" in upgrades:
 		kiosk()
 	finish()
 
 
-static func slot_position(slot: int) -> Vector3:
-	var origin = [RACK,Vector3(2.7,0,-1.65),Vector3(-1.55,0,-4.9),Vector3(1.55,0,-4.9)][slot/8]
-	return origin+Vector3((slot%4-1.5)*.387,1.21 if slot%8<4 else .86,.254)
+# Centres are shared by inventory rendering, occlusion, touch targets and routes.
+# Both rows face +Z. The bottom ledge projects past the upper one for visibility.
+const PITCH := .17
+const BAYS := [RACK, Vector3(2.7,0,-1.65), Vector3(-1.55,0,-4.9), Vector3(1.55,0,-4.9)]
+const BAY_SIZE := Vector3(.76,1.59,.52)
+const RAIL := .081
+
+
+static func rack_bounds(index: int) -> AABB:
+	return AABB(BAYS[index] - Vector3(BAY_SIZE.x*.5,0,.213), BAY_SIZE)
+
+
+static func slot_position(slot: int, width := 1) -> Vector3:
+	var column := slot % 4 - 1.5 + (width-1)*.5
+	var upper := slot % 8 < 4
+	return BAYS[slot/8] + Vector3(column*PITCH, 1.248 if upper else .945, .141 if upper else .212)
+
+
+static func slot_bounds(slot: int, width := 1) -> AABB:
+	var size := Vector3(PITCH*width-.004, .215, .14)
+	return AABB(slot_position(slot,width) - size*.5, size)
+
+
+static func browsing_point(index: int) -> Vector3:
+	var point := rack_bounds(index).get_center()
+	return Vector3(point.x,0,rack_bounds(index).end.z+.51)
 
 
 func shell(back: float):
 	at()
 	box(Vector3(0,-.06,0),Vector3(16,.1,24),TRIM)
+	var vinyl := SurfaceTool.new()
+	vinyl.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var polish := ShaderMaterial.new()
+	polish.shader = preload("res://first_person/vinyl.gdshader")
+	polish.set_shader_parameter("tiles", SURFACES)
+	vinyl.set_material(polish)
+	batches[polish] = vinyl
 	for x in [-3,0,3]:
 		for z in [-5.7,-2.7,.3,3.3]:
-			face(surface(SURFACES),Vector3(x,0,z),Vector3(3,0,0),Vector3(0,0,-3),Color("ffedd4"),Rect2(.003,.003,.494,.494))
+			face(vinyl,Vector3(x,0,z),Vector3(3,0,0),Vector3(0,0,-3),Color("ffedd4"),Rect2(.003,.003,.494,.494))
 	box(Vector3(0,3.54,0),Vector3(9.3,.12,14),Color("777985"))
 	for i in range(-4,5):
 		for j in range(int(back)-1,5):
@@ -116,7 +149,7 @@ func side_wall(back: float, left: bool, booth := false):
 func mall():
 	at(Vector3(0,0,FRONT),PI)
 	box(Vector3(0,3.08,0),Vector3(9,.82,.14),INK)
-	sign_text(Vector3(0,3.06,.08),"THANKS FOR PLAYING!",.32,YELLOW,true)
+	sign = sign_text(Vector3(0,3.06,.08),"REPLAY JUNCTION",.32,YELLOW,true)
 	for x in [-4.4,-2.85,-1.24,1.24,2.85,4.4]:
 		box(Vector3(x,1.32,0),Vector3(.078,2.7,.12),SHELF)
 	for x in [-2.85,2.85]:
@@ -172,34 +205,65 @@ func hanging(x: float, z: float, title: String, col: Color):
 	sign_text(Vector3(0,2.51,.023),title,.225,INK if col==YELLOW else WHITE,true)
 
 
-func rack(origin: Vector3, title: String, col: Color):
+func rack(index: int, title: String, col: Color):
+	var origin: Vector3 = BAYS[index]
 	at(origin)
-	shadow(parent,origin,Vector2(3.25,1.44))
-	box(Vector3(0,.1,0),Vector3(1.66,.19,.61),INK)
-	box(Vector3(0,.357,0),Vector3(1.7,.405,.66),SHELF)
-	box(Vector3(0,.36,.336),Vector3(1.66,.32,.025),INK)
-	sign_text(Vector3(0,.365,.356),"REPLAY  /  JUNCTION",.119,YELLOW,true)
-	box(Vector3(0,1,-.01),Vector3(1.64,1.01,.21),INK)
-	for i in 20:
-		box(Vector3(0,.61+i*.043,.10),Vector3(1.61,.032,.02),SHELF)
-	for x in [-.814,.814]:
-		box(Vector3(x,1.024,0),Vector3(.049,.99,.28),METAL)
-	for y in [.75,1.10]:
-		box(Vector3(0,y,.207),Vector3(1.68,.034,.37),SHELF)
-		box(Vector3(0,y,.398),Vector3(1.685,.05,.03),METAL)
-		for i in 4:
-			var x = (i-1.5)*.387
-			box(Vector3(x,y+.02,.18),Vector3(.31,.018,.19),INK)
-			box(Vector3(x,y+.022,.315),Vector3(.176,.024,.012),TRIM)
-			box(Vector3(x,y,.414),Vector3(.116,.034,.005),WHITE)
-	for x in [-.846,.846]:
-		box(Vector3(x,.86,.165),Vector3(.035,1.08,.398),INK)
-		box(Vector3(x,.86,.367),Vector3(.035,1.08,.02),METAL)
-		for n in 21:
-			box(Vector3(x,.435+n*.044,.379),Vector3(.014,.021,.006),SHELF)
-	box(Vector3(0,1.37,.215),Vector3(1.68,.012,.315),YELLOW)
-	box(Vector3(0,1.488,.03),Vector3(1.752,.22,.27),col)
-	sign_text(Vector3(0,1.487,.17),title,.142,WHITE,true)
+	var width := BAY_SIZE.x
+	shadow(parent,origin,Vector2(1.64,1.12),.47)
+	shadow(parent,origin,Vector2(1.19,.78),.83)
+	# Recessed plinth with a brushed, scuffed steel kick plate.
+	box(Vector3(0,.055,.014),Vector3(width-.054,.11,.44),INK)
+	box(Vector3(0,.411,.015),Vector3(width,.652,.456),SHELF)
+	box(Vector3(0,.167,.247),Vector3(width-.004,.146,.012),METAL)
+	print_face(Vector3(0,.167,.254),Vector2(.753,.144),BAY_ART,Rect2(.002,.803,.996,.193))
+	box(Vector3(0,.492,.25),Vector3(.748,.484,.024),INK)
+	print_face(Vector3(0,.492,.263),Vector2(.732,.47),BAY_ART,Rect2(.002,.002,.996,.64))
+	sign_text(Vector3(0,.463,.265),"REPLAY",.117,WHITE,true)
+	sign_text(Vector3(0,.386,.265),"J U N C T I O N",.047,YELLOW,true)
+	for y in [.243,.735]:
+		box(Vector3(0,y,.249),Vector3(width,.012,.042),METAL)
+		box(Vector3(0,y+.005,.272),Vector3(width,.002,.005),WHITE)
+	# Slotted steel upright and dark slatboard behind the actual inventory.
+	box(Vector3(0,1.083,-.08),Vector3(.74,.74,.192),INK)
+	for i in 15:
+		var y := .753+i*.044
+		box(Vector3(0,y,.018),Vector3(.713,.039,.016),Color("384455"))
+		box(Vector3(0,y+.017,.027),Vector3(.71,.003,.005),Color("62758a"))
+	for side in [-1,1]:
+		var x: float = side*.36
+		box(Vector3(x,1.083,-.042),Vector3(.04,.74,.286),METAL)
+		box(Vector3(x,1.083,.082),Vector3(.036,.74,.041),SHELF)
+		for n in 19:
+			box(Vector3(x,.754+n*.035,.104),Vector3(.012,.017,.004),INK)
+	# A laminated promo strip under a white fluorescent diffuser.
+	box(Vector3(0,1.402,.014),Vector3(width,.046,.354),SHELF)
+	box(Vector3(0,1.38,.135),Vector3(.68,.01,.064),WHITE)
+	box(Vector3(0,1.502,0),Vector3(width,.176,.344),INK)
+	box(Vector3(0,1.501,.17),Vector3(width-.016,.142,.029),col)
+	print_face(Vector3(0,1.501,.186),Vector2(.74,.14),BAY_ART,Rect2(.002,.646,.996,.15),col)
+	sign_text(Vector3(0,1.501,.188),title,.079,WHITE,true)
+	for y in [1.414,1.585]:
+		box(Vector3(0,y,.171),Vector3(width,.01,.035),METAL)
+	for row in 2:
+		var first := index*8+row*4
+		var pos := slot_position(first)-origin
+		var y := pos.y-.108
+		var z := pos.z+RAIL
+		box(Vector3(0,y,z*.5),Vector3(width-.013,.018,z),SHELF)
+		box(Vector3(0,y+.011,z*.5),Vector3(.675,.004,z-.022),INK)
+		# Continuous shelf, no centre dividers to intersect a double-width box.
+		for n in 4:
+			var x := (slot_position(first+n)-origin).x
+			for dx in [-.056,.056]:
+				box(Vector3(x+dx,y+.013,z-.083),Vector3(.005,.005,.143),METAL)
+				box(Vector3(x+dx,y+.022,z-.012),Vector3(.005,.02,.005),METAL)
+			box(Vector3(x,y+.032,z-.012),Vector3(.116,.005,.005),METAL)
+			box(Vector3(x,y-.006,z+.007),Vector3(.153,.042,.012),INK)
+			box(Vector3(x,y-.006,z+.014),Vector3(.147,.036,.005),WHITE)
+			sign_text(Vector3(x-.056,y-.006,z+.017),str(row*4+n+1),.016,INK)
+		for dy in [-.029,.018]:
+			box(Vector3(0,y+dy,z+.006),Vector3(width,.006,.02),METAL)
+		box(Vector3(0,y-.038,z+.003),Vector3(width,.01,.008),col)
 
 
 func receiving():
@@ -238,6 +302,7 @@ func counter():
 	box(Vector3(0,.91,0),Vector3(3.85,.04,1.0),RED)
 	at(TILL,-PI/2)
 	screen = preload("res://first_person/register.gd").new().build(self)
+	badge = sign_text(Vector3(.54,1.069,.258),"OWNER",.021,WHITE)
 	box(Vector3(-1.45,1.17,0),Vector3(.57,.32,.1),RED)
 	at(TILL,PI/2)
 	print_face(Vector3(1.45,1.17,.051),Vector2(.57,.32),SURFACES,AD)
@@ -251,7 +316,8 @@ func kiosk():
 	box(Vector3(0,.54,0),Vector3(.83,1.08,.62),BLUE)
 	box(Vector3(0,.92,.23),Vector3(.88,.065,.68),INK)
 	box(Vector3(0,1.41,0),Vector3(.92,.68,.6),INK)
-	print_face(Vector3(0,1.42,.305),Vector2(.8,.56),COVERS,Rect2(.006,.06,.32,.329))
+	box(Vector3(0,1.42,.301),Vector3(.8,.56,.006),Color("101c29"))
+	sign_text(Vector3(0,1.42,.305),"STANDBY",.052,METAL)
 	box(Vector3(0,1.88,0),Vector3(.91,.235,.64),BLUE)
 	sign_text(Vector3(0,1.88,.328),"GX   /   PLAY",.132,WHITE,true)
 	for x in [-.412,.412]:
@@ -260,17 +326,31 @@ func kiosk():
 		box(Vector3(0,y,.316),Vector3(.824,.026,.012),YELLOW)
 	sign_text(Vector3(0,.48,.317),"GX",.26,WHITE,true)
 	box(Vector3(0,.84,.554),Vector3(.86,.1,.027),BLUE)
-	sign_text(Vector3(0,.84,.57),"TRY   /   CURB CIRCUIT 02",.055,WHITE,true)
+	sign_text(Vector3(0,.84,.57),"PLAYER ONE",.055,WHITE,true)
 	for x in [-.315,.315]:
 		for i in 6:
 			box(Vector3(x,1.028+i*.011,.31),Vector3(.155,.005,.01),SHELF)
+
+
+# Only stamp these meshes into the dynamic stock batch while both units
+# are checked out to the booth. The wired pad belongs to this GX set.
+func install_demo(game: Dictionary):
+	at(DEMO,-PI/2)
+	print_face(Vector3(0,1.42,.308),Vector2(.8,.56),COVERS,Rect2(.006,.06,.32,.329))
+	box(Vector3(0,.999,.386),Vector3(.314,.087,.141),Color("33384a"))
+	box(Vector3(.053,1.012,.458),Vector3(.133,.005,.002),INK)
+	box(Vector3(-.121,1.012,.458),Vector3(.012,.008,.002),Color("63f79c"))
+	sign_text(Vector3(-.07,1.012,.459),"GX",.026,WHITE,true)
+	var copy := unit(game)
+	parent.add_child(copy)
+	copy.transform = local.translated_local(Vector3(.276,1.052,.393))
 	# A wired pad with grips, a D-pad and four buttons.
-	box(Vector3(0,.959,.324),Vector3(.009,.011,.155),SHELF)
-	box(Vector3(0,.986,.437),Vector3(.232,.056,.106),TRIM)
+	box(Vector3(0,1.045,.324),Vector3(.009,.011,.155),SHELF)
+	box(Vector3(0,1.077,.437),Vector3(.232,.056,.106),TRIM)
 	for side in [-1,1]:
-		box(Vector3(.104*side,.979,.483),Vector3(.054,.044,.103),TRIM,Basis(Vector3.UP,side*.22))
-	box(Vector3(-.072,1.02,.436),Vector3(.055,.013,.018),INK)
-	box(Vector3(-.072,1.02,.436),Vector3(.018,.013,.055),INK)
+		box(Vector3(.104*side,1.07,.483),Vector3(.054,.044,.103),TRIM,Basis(Vector3.UP,side*.22))
+	box(Vector3(-.072,1.111,.436),Vector3(.055,.013,.018),INK)
+	box(Vector3(-.072,1.111,.436),Vector3(.018,.013,.055),INK)
 	for i in 4:
-		var center = Vector3(.072,1.019,.436)+Vector3.RIGHT.rotated(Vector3.UP,PI*i/2)*.025
+		var center = Vector3(.072,1.11,.436)+Vector3.RIGHT.rotated(Vector3.UP,PI*i/2)*.025
 		box(center,Vector3(.017,.012,.017),[RED,TEAL,BLUE,YELLOW][i])

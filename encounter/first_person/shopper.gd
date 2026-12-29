@@ -17,6 +17,10 @@ const CREAM = Color("fff4e0")
 const HIP_HEIGHT = .844
 const LEG = .382
 var hand := Node3D.new()
+var two_hands := false
+var _browse := 0.0
+var _contact := 0.0
+var _playing := 0.0
 var _height: float
 var _time: float
 var _phase := 0.0
@@ -39,7 +43,7 @@ class Part:
 	var tool := SurfaceTool.new()
 	func _init():
 		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-		tool.set_smooth_group(-1)
+		tool.set_smooth_group(0)
 
 	func mount(parent: Node3D, material: Material):
 		tool.generate_normals()
@@ -140,7 +144,14 @@ func _face(look: int, skin: Color, hair: Color, top: Color, trim: Color, mat: Ma
 		eyes.bead(Color.WHITE, point+Vector3(-.004, .007, .013), Vector3(.004, .004, .003))
 		head.line(hair.darkened(.23), Vector3(.029*s, .021, .145), Vector3(.065*s, .029, .134), .006, .007)
 		head.line(hair.darkened(.23), Vector3(.065*s, .029, .134), Vector3(.088*s, .02, .115), .007, .002)
-		head.line(mouth, Vector3(0, -.093, .141), Vector3(.033*s, -.085, .137), .0038, .0028)
+		var grin := .035 if look in [0,1] else .026
+		head.line(mouth, Vector3(0, -.093, .141), Vector3(grin*s, -.085, .137), .0038, .0028)
+		# A warmer cheek plane and an upper eyelid keep the face readable at till distance.
+		eyes.line(hair.darkened(.25), point+Vector3(-.022,.01,.002), point+Vector3(0,.019,.006), .002, .003)
+		eyes.line(hair.darkened(.25), point+Vector3(0,.019,.006), point+Vector3(.022,.01,.002), .003, .002)
+		if look==2:
+			for j in 3:
+				head.bead(skin.darkened(.4), Vector3((.054+j*.011)*s,-.05-.007*(j%2),.134-j*.007),Vector3(.0028,.003,.003))
 		if look in [1, 2, 5]:
 			head.bead(trim, ear+Vector3(.011*s, -.026, .012), Vector3(.009, .01, .009))
 		if look == 3:
@@ -190,6 +201,9 @@ func _hair(head: Part, look: int, hair: Color, top: Color, trim: Color):
 			head.shape(top, [[.074, .15, .15], [.078, .182, .18], [.155, .173, .174], [.21, .123, .13], [.232, 0, 0]])
 			head.bead(top, Vector3(.0, .085, -.165), Vector3(.141, .013, .112))
 			head.line(trim, Vector3(-.064, .092, .173), Vector3(.064, .092, .173), .009)
+			head.bead(trim, Vector3(0,.232,0),Vector3(.014,.006,.014))
+			for i in 5:
+				head.bead(INK,Vector3((i-2)*.018,.092,.182),Vector3(.003,.003,.001))
 		elif look == 2:
 			head.bead(hair, Vector3(0, -.064, -.108), Vector3(.189, .228, .091))
 			for s in [-1, 1]:
@@ -284,8 +298,14 @@ func _limbs(side: int, look: int, skin: Color, top: Color, trim: Color, denim: C
 	elbow.add_child(grip)
 	grip.position.y = -.273
 	var fingers := Part.new()
-	fingers.bead(skin, Vector3.ZERO, Vector3(.039, .061, .044))
-	fingers.bead(skin, Vector3(-side*.03, .026, .031), Vector3(.023, .035, .018))
+	fingers.bead(skin, Vector3.ZERO, Vector3(.033, .053, .031))
+	for i in 4:
+		var start := Vector3(.009*side, .027-i*.018, .023)
+		var tip := Vector3(-.026*side, .024-i*.018, .042)
+		var tone := skin.darkened(i*.025)
+		fingers.line(tone,start,tip,.011,.008)
+		fingers.bead(tone,tip,Vector3(.009,.008,.008))
+	fingers.bead(skin, Vector3(-side*.03, .026, -.004), Vector3(.019, .034, .016))
 	fingers.mount(grip, mat)
 	var jeans := Part.new()
 	jeans.shape(denim, [
@@ -310,26 +330,43 @@ func _limbs(side: int, look: int, skin: Color, top: Color, trim: Color, denim: C
 	shoe.mount(foot, mat)
 
 
-func pose(delta: float, moving: bool, carrying: bool):
+func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact := false, playing := false):
 	_time += delta
 	_stride = move_toward(_stride, 1.0 if moving else 0.0, delta*8)
 	_phase += delta*TAU*1.06*_stride
 	_reach = move_toward(_reach, 1.0 if carrying else 0.0, delta*6)
+	_browse = move_toward(_browse, 1.0 if browsing else 0.0, delta*4)
+	_contact = move_toward(_contact, 1.0 if contact else 0.0, delta*5)
+	_playing = move_toward(_playing, 1.0 if playing else 0.0, delta*4)
 	hand.visible = carrying
+	hand.position = Vector3(-.161,.042,.002) if two_hands else Vector3(-.083,.048,.022)
 	var swing := sin(_phase)*_stride
 	_hips.position.y = _height*(HIP_HEIGHT - .015*_stride + .015*_stride*cos(_phase*2))
 	_body.rotation.y = swing*.11
 	_body.rotation.x = .035*_stride + .013*sin(_time*2)
 	_head.rotation = Vector3(.015*sin(_time*2.13), .096*sin(_time*1.2)-swing*.11, 0)
+	_head.rotation.x += (.45+.11*sin(_time*4))*_browse
+	_head.rotation.y += .27*cos(_time*3)*_browse
+	if _contact > 0.0 and get_viewport().get_camera_3d():
+		var aim := _body.to_local(get_viewport().get_camera_3d().global_position) - _head.position
+		_head.rotation.y = lerp_angle(_head.rotation.y, clampf(atan2(aim.x,aim.z),-.62,.62), _contact)
+		_head.rotation.x -= clampf(atan2(aim.y,aim.length()),-.32,.35)*_contact
 	_eyes.scale.y = clampf(absf(fmod(_time, 3.87)-2.1)*15, .09, 1)
 	for i in 2:
 		var sign_x := -1.0 if i == 0 else 1.0
-		var reach := _reach if i == 1 else 0.0
+		var reach := _reach if (i == 1 or two_hands) else 0.0
 		_arms[i].rotation.z = sign_x*lerpf(.105, .15, reach)
 		# Lift the box to chest height when presenting it at the register.
 		_arms[i].rotation.x = lerpf(sign_x*.37*swing+.11, -.54+.13*_stride, reach)
 		_forearms[i].rotation.x = lerpf(-.29, -1.78+.18*_stride, reach)
-		_forearms[i].rotation.y = -.39*reach
+		_forearms[i].rotation.y = -sign_x*(.32 if two_hands else .39)*reach
+		if two_hands:
+			_arms[i].rotation.z = sign_x*lerpf(.105,.1,reach)
+		if _playing>0:
+			_arms[i].rotation.x = lerpf(_arms[i].rotation.x, -.48+.08*sin(_time*8), _playing)
+			_arms[i].rotation.z = lerpf(_arms[i].rotation.z, -sign_x*.2, _playing)
+			_forearms[i].rotation.x = lerpf(_forearms[i].rotation.x, -1.21, _playing)
+			_forearms[i].rotation.y = lerpf(_forearms[i].rotation.y, -sign_x*.21, _playing)
 		# Place each ankle, then solve the two equal bone lengths up to the hips.
 		var forward := sign_x*(swing*.212+.038*(1-_stride))
 		var lift := maxf(0, sign_x*cos(_phase))*.096*_stride
