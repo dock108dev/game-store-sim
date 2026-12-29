@@ -1,6 +1,7 @@
 extends Control
 ## Curb Circuit 02, the in-store kiosk. Distance is in road-space units.
-## It only reports the number of cars passed, never changes the shop ledger.
+## Shop owns persistence. Report improvements while results are still visible.
+signal improved(ms: int)
 signal finished(score: int)
 
 const GOAL = 12
@@ -178,6 +179,7 @@ func _process(delta: float):
 				if not best_ms or ms < best_ms:
 					best_ms = ms
 					record = true
+					improved.emit(ms)
 	if race != Race.RUNNING:
 		start.text = "Race again"
 		start.show()
