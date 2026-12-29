@@ -148,7 +148,7 @@ func prepare_candidate() -> void:
 
 func trade() -> void:
 	var d: Dictionary = store.data
-	if route in ORIGINAL or route == "idle" or d.day == 7 or (d.day > 1 and route not in ["used", "cash_trades"]):
+	if route in ORIGINAL or route == "idle" or d.day >= 7 or (d.day > 1 and route not in ["used", "cash_trades"]):
 		check(store.refuse(), "pass")
 		return
 	check(store.inspect_trade(), "inspect")
@@ -198,12 +198,15 @@ func verify_receipts() -> int:
 	return used
 
 
-func serve() -> void:
+func serve(late_copy := "") -> void:
 	var visitors = Visitors.new(store)
 	var d: Dictionary = store.data
 	# Let every admitted shopper browse. Cap simulated time to flag stuck queues.
 	for tick in 1200:
 		visitors.step(0.25)
+		if late_copy and d.customers.values().any(func(c): return c.name == "Nell" and c.state == "arriving"):
+			display(late_copy)
+			late_copy = ""
 		if d.seller.status == "ready":
 			trade()
 		if not d.queue.is_empty():
@@ -234,6 +237,8 @@ func week() -> void:
 	var revenue := 0
 	var margin := 0
 	var used := 0
+	var unit_count := 0
+	var repeats := 0
 	for day in range(1, 8):
 		if route in ORIGINAL:
 			prepare_original()
@@ -241,8 +246,13 @@ func week() -> void:
 			prepare_candidate()
 			if not reload_shop():
 				return
+		if route not in ORIGINAL and day in [6, 7]:
+			check(("Nell" in store.forecast()) == (route == "used"), "Blair referral forecast")
 		if failed or not check(store.open(), "open"):
 			return
+		if route not in ORIGINAL and day == 7:
+			var referred = store.data.customers.values().filter(func(c): return c.name == "Nell")
+			check(referred.size() == int(route == "used"), "one referral only on advertised rack")
 		var available: int = store.data.items.values().filter(func(i): return i.location == "shelf").size()
 		serve()
 		if failed or not reload_shop():
@@ -258,6 +268,13 @@ func week() -> void:
 		check(d.rent == rent and d.cash == 7500 + revenue - spent - (0 if unpaid else rent), "unbalanced till")
 		if route not in ORIGINAL:
 			used += verify_receipts()
+			for receipt in d.receipts:
+				unit_count += receipt.lines.size()
+			check(d.total_sold == unit_count, "unit turnover")
+			check(d.regulars >= repeats, "repeat visits")
+			repeats = d.regulars
+			if day == 7 and route == "used":
+				check(d.history.get("Nell") in ["sold", "unavailable"], "Nell browsed at guide")
 		check(d.sold + d.missed == d.customers.size(), "unserved visitors")
 		var closing_cash: int = d.cash
 		check(not store.finalize() and store.data.cash == closing_cash, "second finalization")
@@ -302,21 +319,45 @@ func week() -> void:
 	print("WEEK ", JSON.stringify({
 		"strategy":label, "seed":run_seed, "sold":wanted - missed,
 		"wanted":wanted, "missed":missed, "spent":spent, "revenue":revenue,
-		"margin":margin, "rep":store.data.rep, "cash":store.data.cash, "day":store.data.day,
+		"margin":margin, "cost":revenue - margin, "rep":store.data.rep, "cash":store.data.cash, "day":store.data.day,
+		"units":unit_count if route not in ORIGINAL else wanted - missed, "repeat_sales":repeats,
+		"remaining":store.data.items.size(),
+		"referral":store.data.get("history", {}).get("Nell", ""),
 		"used_sold":used, "kept":store.data.get("kept", 0), "broken":store.data.get("broken", 0),
 	}))
 
+	if route == "used" and store.data.day == 8:
+		var missed_nell: bool = store.data.history.get("Nell") == "unavailable"
+		check(("Nell" in store.forecast()) == missed_nell, "forecast only a missed sale")
+		if missed_nell:
+			recover_referral()
+	if route == "idle":
+		check(store.data.phase == "bankrupt" and store.data.cash == 7500, "unpaid rent")
+		check(store.retry_week(path) and reload_shop(), "retry insolvent week")
+		check(store.data.day == 1 and store.data.cash == 7500 and store.data.seed == run_seed
+			and store.data.items.size() == 6 and store.receive(), "retry starter stock")
+
+
+func recover_referral() -> void:
+	# Do not change the matched week. Use its day-eight checkpoint to try
+	# the ordinary refill, then bring the new copy out when Nell arrives.
+	var copy_id := str(store.data.next_id)
+	check(store.order("tide", 1) and not store.pick(copy_id), "reorder for Thursday")
+	check(store.open() and store.close() and store.finalize() and store.advance(), "advance to Thursday")
+	if not reload_shop():
+		return
+	check("Nell" in store.forecast() and store.receive() and store.open(), "receive for Nell")
+	serve(copy_id)
+	if not reload_shop():
+		return
+	var sales: Array = store.data.receipts.filter(func(r): return r.name == "Nell")
+	check(sales.size() == 1 and sales[0].lines[0].id == copy_id
+		and sales[0].total == 2600 and sales[0].cost == 1200, "one referral sale after reorder")
+	print("RETURN ", JSON.stringify({"seed":run_seed, "day":store.data.day, "receipts":sales}))
+
 
 func extra_cases() -> void:
-	# Issue #22's control has two productive days. Also run a shop with
-	# zero service the entire week to exercise actual insolvency and recovery.
-	route = "idle"
 	run_seed = 7
-	week()
-	check(store.data.phase == "bankrupt" and store.data.cash == 7500, "unpaid rent")
-	check(store.retry_week(path) and reload_shop(), "retry insolvent week")
-	check(store.data.day == 1 and store.data.cash == 7500 and store.data.seed == run_seed
-		and store.data.items.size() == 6 and store.receive(), "retry starter stock")
 	# Same earned hardware route and booth cost. Only the allocation and
 	# number of extra display copies change on Tuesday.
 	route = "hardware"
@@ -327,24 +368,91 @@ func extra_cases() -> void:
 			return
 
 
+func restock() -> void:
+	# Only use today's supplier list, cash and inventory. Keep a slot for
+	# launch stock and stop ordering next-day refills three days before rent.
+	var d: Dictionary = store.data
+	for id in store.catalog:
+		var product: Dictionary = store.catalog[id]
+		if product.active and product.type == "Game" and product.release == d.day and d.cash >= product.cost:
+			check(store.order(id, 1), "launch " + id)
+	if d.day < 12:
+		var reserve := 1600 if d.day < 10 else 0
+		for id in ["tide", "curb", "fury", "rally", "signal", "street", "orbit"]:
+			if d.items.size() < 7 and not has_product(id) and d.cash >= reserve + store.catalog[id].cost:
+				check(store.order(id, 1), "refill " + id)
+	if d.items.values().any(func(i): return i.location == "box"):
+		check(store.receive(), "receive")
+	for id in d.items:
+		if d.items[id].location == "backroom" and store.free_slot() >= 0:
+			display(id)
+
+
+func recovery() -> void:
+	var start: Dictionary = store.data.duplicate(true)
+	if not check(start.day == 8, "first rent paid"):
+		return
+	# First let the empty shop fail. Use the game's protected replay to
+	# start serving again with exactly the same contents, cash and seed.
+	for active in [false, true]:
+		var first := 0
+		var margin := 0
+		for day in range(8, 15):
+			if active:
+				restock()
+			if failed or not check(store.open(), "open second week"):
+				return
+			serve()
+			if failed or not reload_shop():
+				return
+			var d: Dictionary = store.data
+			verify_receipts()
+			if not first and d.sold:
+				first = day
+			margin += d.margin
+			var unpaid: bool = d.phase == "bankrupt"
+			check(d.rent == (15000 if day == 14 else 0) and not store.finalize(), "second rent once")
+			check(d.cash == d.opening_cash + d.revenue - d.spent - (0 if unpaid else d.rent), "balance")
+			print("RECOVERY ", JSON.stringify({"seed":run_seed, "day":day, "active":active,
+				"cash":d.cash, "margin":d.margin, "sales":d.sold, "spent":d.spent, "rent":d.rent,
+				"receipts":d.receipts}))
+			if unpaid:
+				break
+			if not check(store.advance(), "advance") or not reload_shop():
+				return
+		var end: Dictionary = store.data
+		print("SECOND ", JSON.stringify({"seed":run_seed, "active":active, "start":start.cash, "first":first,
+			"day":end.day, "cash":end.cash, "margin":margin, "rep":end.rep}))
+		if not active:
+			check(not first and end.phase == "bankrupt" and end.cash == start.cash, "no passive income")
+		if end.phase == "bankrupt":
+			check(store.retry_week(path) and reload_shop() and store.data == start, "restore day eight")
+		else:
+			check(end.day == 15 and end.phase == "prep" and end.rent == 0, "reopen after rent")
+
+
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() != 1 or args[0] not in ["baseline", "candidate"]:
+	if args.size() != 1 or args[0] not in ["baseline", "candidate", "recovery"]:
 		push_error("Use simulate_weeks.py")
 		quit(1)
 		return
 	var historical := args[0] == "baseline"
-	var strategies := ORIGINAL.keys() if historical else ["hardware", "used", "small", "empty", "cash_trades"]
+	var strategies := ORIGINAL.keys() if historical else ["hardware", "used", "small", "empty", "cash_trades", "idle"]
+	if args[0] == "recovery":
+		strategies = ["empty"]
 	for strategy in strategies:
 		route = strategy
 		# No randomized decisions on the original model.
 		for number in ([0] if historical else range(1, 31)):
 			run_seed = number
 			week()
+			if not failed and args[0] == "recovery":
+				recovery()
 			if failed:
 				quit(1)
 				return
-	if not historical:
+	if args[0] == "candidate":
 		extra_cases()
 	if failed:
 		quit(1)

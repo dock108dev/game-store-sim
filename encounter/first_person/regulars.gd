@@ -14,6 +14,10 @@ const PROFILES = {
 	"Morgan": [5, 1200, "Which socket?", "GX to the yellow jack on my TV."],
 	"Jo": [4, 5000, "Got a second pad?", "Yes. We just need Fury for the Friday bracket."],
 	"Rae": [5, 2500, "Which system is at home?", "Arc. My niece wants a pet game."],
+	"Nell": [5, 2600, "Did someone send you?", "Blair got a great deal on Curb here. I’ve got $26 for Tidebound Atlas."],
+	"Chris": [4, 1600, "Another racer?", "We’re passing Curb around the dorm. Sixteen for a tested copy?"],
+	"Jamie": [5, 1600, "New or used?", "Used, please. I’m saving the rest for a second pad."],
+	"Drew": [4, 1600, "Local competition?", "Just a few friends. We all want to practice on the same track."],
 	"Leon": [4, 4300, "Can you get here before close?", "I'll come straight over after my shift."],
 }
 
@@ -46,6 +50,16 @@ static func _buyer(customer: String, product: String, limit: int, look: int,
 static func _regular(customer: String, product: String, used := false, addon := "") -> Dictionary:
 	var info: Array = PROFILES[customer]
 	return _buyer(customer, product, info[1], info[0], used, addon)
+
+
+# Blair shops on Sunday, then again on Tuesday. The last outcome on record
+# before Tuesday admission is Sunday's. The referral never consumes a hold.
+static func _referral(data: Dictionary) -> bool:
+	return "rack" in data.upgrades and data.history.get("Blair") == "sold"
+
+
+static func _second_chance(data: Dictionary) -> bool:
+	return data.history.get("Nell") in ["decline", "unavailable", "cancelled"]
 
 
 static func roster(store) -> Array:
@@ -86,11 +100,15 @@ static func roster(store) -> Array:
 		rows.append(_buyer(names[i], product, limit, 4 + i % 2))
 	var has_demo_trial := rng.randf() < 0.75
 	if advertised(store):
-		rows.append(_buyer("Chris", "curb", 1600, 4, true))
+		rows.append(_regular("Chris", "curb", true))
 		if rng.randf() < 0.75:
-			rows.append(_buyer("Jamie", "curb", 1600, 5, true))
+			rows.append(_regular("Jamie", "curb", true))
 		if day % 7 in [5, 6]:
-			rows.append(_buyer("Drew", "curb", 1600, 4, true))
+			rows.append(_regular("Drew", "curb", true))
+		if day == 7 and _referral(store.data):
+			rows.append(_regular("Nell", "tide"))
+	if day == 9 and _second_chance(store.data):
+		rows.append(_regular("Nell", "tide"))
 	if not store.data.demo.is_empty() and has_demo_trial:
 		rows.append(_buyer("Sid", "curb", 2000, 5, false, "", true))
 	return rows
@@ -105,4 +123,10 @@ static func forecast(store) -> String:
 		2:"Fury launch", 3:"two-player sets", 4:"puzzles", 5:"used racing",
 		6:"Rally launch", 7:"Street Five launch",
 	}.get(day, "GX games")
-	return "%s • %s%s" % [traffic, interest, " • Used sign up" if advertised(store) else ""]
+	var summary := "%s • %s%s" % [traffic, interest, " • Used sign up" if advertised(store) else ""]
+	if store.data.phase == "prep":
+		if day in [6, 7] and _referral(store.data):
+			summary += "\nBlair sent Nell for Tidebound ($26). Stock the used rack before opening Tuesday."
+		elif day in [8, 9] and _second_chance(store.data):
+			summary += "\nNell will try again Thursday for Tidebound ($26)."
+	return summary
