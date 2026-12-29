@@ -181,7 +181,13 @@ func refresh():
 		cancel_walk()
 		cancel_drag()
 	shop.show_league(d.booked if active else 0,d.demo.size()==4,d.event=="cup",0 if d.event_done else d.booked)
-	var physical = [d.items,d.carried,d.cups,d.stack,d.hold]
+	# Baskets leave the display on reservation. Paying for one changes
+	# the crowd and receipt, but cannot change any remaining shelf mesh.
+	var physical = [d.carried,d.cups,d.stack,d.hold,d.demo]
+	for id in d.items:
+		var item = d.items[id]
+		if item.location in ["shelf","backroom","box","demo"]:
+			physical.append([id,item])
 	if physical!=placed:
 		shop.sync(store.data)
 		placed = physical.duplicate(true)

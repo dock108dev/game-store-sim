@@ -20,9 +20,14 @@ func run():
 		if session.paused or not root.has_focus():
 			return fail("Lost focus before run")
 		var memory := OS.get_static_memory_usage()
+		var stock = session.shop.stock
 		var start := Time.get_ticks_usec()
 		if not start_cup(): return fail("Missing guests")
 		var built := Time.get_ticks_usec() - start
+		if session.shop.stock != stock: return fail("Rebuilt unchanged display during payment")
+		for id in session.store.data.items:
+			if (session.store.data.items[id].location == "shelf") != session.shop.slots.has(id):
+				return fail("Invalid floor stock after checkout")
 		session.save_progress()
 		await RenderingServer.frame_post_draw
 		var elapsed := Time.get_ticks_usec() - start
