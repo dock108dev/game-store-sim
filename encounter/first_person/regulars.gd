@@ -131,7 +131,12 @@ static func _appointments(store, rows: Array) -> void:
 			if d.history.get("Casey") == "sold":
 				rows.append(job(store, "card"))
 		9:
-			if d.history.get("Casey") in ["unavailable","decline","cancelled","declined"]:
+			# Sunday’s memory card visit can replace Friday’s outcome in history.
+			# Day three is still in the returns window. An exchange keeps the
+			# paid line under its new ID, and a refund removes it.
+			var owns_gx: bool = d.service.sales.values().any(func(line):
+				return line.buyer=="Casey" and line.product=="gx")
+			if not owns_gx and d.history.get("Casey") in ["unavailable","decline","cancelled","declined"]:
 				rows.append(_regular("Casey", "gx", false, "pad"))
 		10: rows.append(job(store, "zip"))
 		11: rows.append(_regular("Kit", "worm", false, "link"))
