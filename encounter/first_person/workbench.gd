@@ -105,7 +105,8 @@ static func register(h):
 	var scanner = h.button(keys,"Scan","scan",id,not complete)
 	scanner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scanner.disabled = complete
-	var charge = h.button(keys,"Charge "+h.money(buyer.offer),"sale",id,complete)
+	var credit = h.store.credit_tender(buyer)
+	var charge = h.button(keys,"Charge "+h.money(buyer.offer-credit),"sale",id,complete)
 	charge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	charge.disabled = not complete
 	h.button(col,"Talk to "+buyer.name,"page","Customer")
@@ -113,10 +114,10 @@ static func register(h):
 	for bill in [1,5,10,20]:
 		h.button(tender,"+$%d"%bill,"bill",str(bill)).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var calc = h.row(col)
-	var change = h.cash_note - buyer.offer
+	var change = h.cash_note - buyer.offer + credit
 	h.note(calc,"Cash %s   /   %s %s"%[h.money(h.cash_note),"Change" if change>=0 else "Short",h.money(absi(change))],ink)
 	h.button(calc,"Clear","bill","0")
-	h.note(col,"Optional change calculator. Charge always takes the exact total.",ink,13)
+	h.note(col,h.money(credit)+" credit applied" if credit else "Optional change calculator. Charge always takes the exact total.",ink,13)
 
 
 static func inspect(h):

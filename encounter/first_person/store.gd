@@ -1,6 +1,7 @@
 extends RefCounted
 ## Endless shop. Prices, costs, bills and payments are integer cents. Keep only
 ## live copies and today's visitors so the checkpoint stays bounded over time.
+const Service = preload("res://first_person/aftercare.gd")
 const Catalog = preload("res://first_person/catalog.gd")
 const Regulars = preload("res://first_person/regulars.gd")
 const Week = preload("res://week_content.gd")
@@ -44,6 +45,7 @@ var error := ""
 var data: Dictionary
 
 const NEW_DAY = {
+	"service":Service.EMPTY,
 	"version": 2, "seed": 1, "rush_day": 0, "demo": [], "best": 0,
 	"history": {}, "hold": {}, "kept": 0, "broken": 0, "regulars": 0,
 	"rep_gain": 0, "empty_days": 0, "receipts": [], "legacy_sales": 0,
@@ -79,6 +81,7 @@ const SELLER = {
 
 
 func _init():
+	upgrades.merge(Service.TOOLS)
 	data = NEW_DAY.duplicate(true)
 	data.seed = randi_range(1, 999999)
 
@@ -422,7 +425,7 @@ func _reserve_hold():
 		return
 	for id in data.items:
 		var i = data.items[id]
-		if i.product != data.hold.product or i.available_day > data.hold.day or i.location in ["customer","demo"]:
+		if i.product != data.hold.product or i.available_day > data.hold.day or i.location in ["customer","demo","quarantine"]:
 			continue
 		if data.hold.name == "Blair" and i.kind != "used":
 			continue
@@ -533,7 +536,14 @@ func open() -> bool:
 	if data.items.values().any(func(item): return item.location == "box"):
 		return _fail("Receive your delivery before opening.")
 	_reserve_hold()
-	for row in Regulars.roster(self):
+	var roster: Array = Regulars.roster(self)
+	# Bring one creditor back without displacing an appointment.
+	if data.day > 1 and roster.size() < 22:
+		for who in data.service.balances:
+			if data.service.balances[who] and not roster.any(func(c): return c.name == who):
+				roster.append({"name":who,"product":"orbit","budget":1400,"appearance":6 if who == "Sam" else 5})
+				break
+	for row in roster:
 		var i: int = data.customers.size()
 		var buyer := CUSTOMER.duplicate(true)
 		for field in ["name","appearance","product","budget","addon","used_only","demo"]:
@@ -550,7 +560,7 @@ func open() -> bool:
 		callback.arrival = 9.0 * data.customers.size()
 		data.customers["day%d-return" % data.day] = callback
 	data.extra_seller = Regulars.advertised(self)
-	data.seller = _seller("Sam")
+	data.seller = _seller("Pat" if roster.any(func(entry): return entry.name == "Sam") else "Sam")
 	data.phase = "open"
 	return true
 
@@ -876,6 +886,10 @@ func _basket_valid(d: Dictionary, c: Dictionary) -> bool:
 	return _compatible(c, units) and c.basket[0] == c.item and total == c.offer and total <= c.budget
 
 
+func credit_tender(buyer: Dictionary) -> int:
+	return mini(buyer.offer,data.service.balances.get(buyer.name,0))
+
+
 func sale(id: String) -> bool:
 	error = ""
 	if not _front(id):
@@ -894,7 +908,7 @@ func sale(id: String) -> bool:
 		used = used or unit.kind == "used"
 		data.items.erase(key)
 	data.receipts.append({"id":id, "name":buyer.name, "total":buyer.offer, "cost":cost, "lines":lines})
-	data.cash += buyer.offer
+	data.cash += buyer.offer - Service.book_sale(data,buyer.name,id,lines)
 	data.revenue += buyer.offer
 	data.margin += buyer.offer - cost
 	data.sold += 1
@@ -942,18 +956,28 @@ func offer(cents: int) -> bool:
 	return true
 
 
-func purchase_used() -> bool:
+func credit_bid() -> int:
+	return roundi(data.seller.accepted * 1.2)
+
+
+func purchase_used(credit := false) -> bool:
 	error = ""
 	var row: Dictionary = data.seller
 	if data.phase != "open" or row.status != "accepted":
 		return _fail("Agree on a price before paying.")
-	var total: int = row.accepted + row.parts
-	if row.unsafe or not row.floor or data.cash < total or data.items.size() >= MAX_COPIES:
+	var total: int = (credit_bid() if credit else row.accepted) + row.parts
+	var cash: int = row.parts if credit else total
+	if not catalog[row.product].trade or row.unsafe or not row.floor or data.cash < cash or data.items.size() >= MAX_COPIES:
 		return _fail("Not enough cash or storage for this trade.")
-	_pay(total)
+	_pay(cash)
 	_add_copy(row.product, total, row.condition)
 	row.unit = str(data.next_id - 1)
 	data.items[row.unit].seller = row.name
+	if credit:
+		var account = data.service
+		account.balances[row.name] = account.balances.get(row.name,0) + credit_bid()
+		account.credit_issued += credit_bid()
+		account.credit_units[row.unit] = credit_bid()
 	_reserve_hold()
 	row.status = "completed"
 	return true
@@ -1048,6 +1072,7 @@ func advance() -> bool:
 	if data.phase != "report":
 		return _fail("Finish the day first.")
 	data.day += 1
+	Service.advance(data)
 	for key in ["phase", "clock", "sold", "missed", "margin", "revenue", "rent", "spent",
 			"legacy_sales", "legacy_margin", "rep_gain","demo_wait","trials","conversions","demo_margin","stockouts"]:
 		data[key] = NEW_DAY[key]
@@ -1147,6 +1172,9 @@ func _valid_stock(d: Dictionary) -> bool:
 				if used_slots.has(index):
 					return false
 				used_slots[index] = true
+		elif item.location == "quarantine":
+			if item.slot != -1 or item.kind != "used" or item.price or item.available_day > d.day:
+				return false
 		elif item.location == "demo":
 			if id not in d.demo or item.slot != -1:
 				return false
@@ -1169,7 +1197,7 @@ func _valid_visits(d: Dictionary) -> bool:
 	var missed := 0
 	for id in d.customers:
 		var c = d.customers[id]
-		if not _fields(c, CUSTOMER) or not catalog.has(c.product) or not catalog[c.product].active or c.appearance >= Week.NAMES.size():
+		if not _fields(c, CUSTOMER) or not catalog.has(c.product) or not catalog[c.product].active or c.appearance >= Week.NAMES.size() + 1 or (c.appearance == 6 and c.name != "Sam"):
 			return false
 		if c.reason not in ["", "budget", "incompatible", "stock", "space", "held", "used", "absent"]:
 			return false
@@ -1239,7 +1267,10 @@ func _valid_visits(d: Dictionary) -> bool:
 	if row.status == "completed":
 		var item: Dictionary = d.items.get(row.unit, {})
 
-		if item.is_empty() or item.cost != row.accepted + row.parts or item.product != row.product \
+		var basis: int = d.service.credit_units.get(row.unit, row.accepted)
+		if d.service.credit_units.has(row.unit) and basis != roundi(row.accepted * 1.2):
+			return false
+		if item.is_empty() or item.cost != basis + row.parts or item.product != row.product \
 				or item.condition != row.condition or item.available_day != d.day + 1:
 			return false
 	return true
@@ -1268,7 +1299,7 @@ func _valid(d) -> bool:
 			return false
 	if "link" in d.upgrades and ("expand" not in d.upgrades or "demo" not in d.upgrades):
 		return false
-	if not _valid_receipts(d):
+	if not Service.valid(self,d) or not _valid_receipts(d):
 		return false
 	if d.phase not in ["prep", "open", "closing", "report", "bankrupt"]:
 		return false
@@ -1283,6 +1314,7 @@ func _valid(d) -> bool:
 		return false
 	var due := rent_due(d) if d.phase in ["report", "bankrupt"] and d.day % 7 == 0 else 0
 	var balance: int = d.opening_cash + d.revenue + d.event_income - d.spent
+	balance -= d.service.credit_used + d.service.refunds - d.service.credit_restored
 	if d.rent != due or (d.phase == "bankrupt") != (balance < due):
 		return false
 	if d.cash != (balance if balance < due else balance - due) or d.total_sold < d.sold:
@@ -1291,7 +1323,7 @@ func _valid(d) -> bool:
 		return false
 	if d.hold and d.hold.unit:
 		var held = d.items[d.hold.unit]
-		if held.product != d.hold.product or held.location == "demo" or held.available_day > d.hold.day:
+		if held.product != d.hold.product or held.location in ["demo","quarantine"] or held.available_day > d.hold.day:
 			return false
 	return _valid_visits(d) and _valid_event(d)
 
@@ -1506,6 +1538,8 @@ func _parse(encoded: String) -> Dictionary:
 				c.merge({"reason":"", "missing":""})
 	if json.data.version == 2 and not json.data.has("stack"):
 		json.data.stack = []
+	if not json.data.has("service"):
+		json.data.service = Service.EMPTY.duplicate(true)
 	return json.data if _valid(json.data) else {}
 
 
@@ -1732,16 +1766,21 @@ func can_earn(d: Dictionary) -> bool:
 		data.day = day
 		for buyer in Regulars.roster(self):
 			var cost := 0
-			for product in [buyer.product, buyer.addon]:
+			var claimed := []
+			for product in shopping_list(buyer):
 				if not product:
 					continue
 				var owned := false
-				for unit in d.items.values():
+				for id in d.items:
+					var unit = d.items[id]
+					if id in claimed or unit.location == "quarantine" or unit.available_day > day:
+						continue
 					if unit.product == product and (not buyer.used_only or unit.kind == "used"):
+						claimed.append(id)
 						owned = true
 						break
 				if not owned:
-					if buyer.used_only or catalog[product].release >= day:
+					if buyer.used_only or catalog[product].release > day or (day == first_day and catalog[product].release < day):
 						cost = d.cash + 1
 						break
 					cost += catalog[product].cost
