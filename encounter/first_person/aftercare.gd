@@ -1,7 +1,8 @@
 extends RefCounted
 ## Lines stay returnable for the following seven shifts. Preserve their actual
 ## split tender even if the account changes before the item comes back.
-const EMPTY = {"balances":{}, "sales":{}, "jobs":{}, "credit_units":{},
+const RETENTION_DAYS := 7
+const EMPTY = {"discarded":0, "balances":{}, "sales":{}, "jobs":{}, "credit_units":{},
 	"credit_issued":0, "credit_used":0, "credit_restored":0,
 	"refunds":0, "returned_cost":0, "opening_credit":0, "parts":0, "exchanges":0, "exchange_basis":0, "replaced_basis":0}
 const LINE = {"day":0,"buyer":"","receipt":"","product":"","cost":0,"price":0,"credit":0}
@@ -17,15 +18,22 @@ static func outstanding(s: Dictionary) -> int:
 	return total
 
 
-static func advance(d: Dictionary):
+static func advance(d: Dictionary, catalog: Dictionary):
 	var s: Dictionary = d.service
 	for key in ["refunds","returned_cost","credit_issued","credit_used","credit_restored","parts","exchanges","exchange_basis","replaced_basis"]:
 		s[key] = 0
 	s.opening_credit = outstanding(s)
 	s.credit_units = {}
 	for id in s.sales.keys():
-		if s.sales[id].day + 7 < d.day:
+		if s.sales[id].day + RETENTION_DAYS < d.day:
 			s.sales.erase(id)
+	# Opened supplies have no resale value. Retain the actual returned ID
+	# through seven shifts for review, then release storage without a sale.
+	for id in d.items.keys():
+		var item: Dictionary = d.items[id]
+		if item.location == "quarantine" and not catalog[item.product].trade and item.available_day + RETENTION_DAYS <= d.day:
+			d.items.erase(id)
+			s.discarded += 1
 
 
 static func book_sale(d: Dictionary, buyer: String, receipt: String, lines: Array) -> int:
@@ -61,7 +69,8 @@ static func refund(store, id: String, receipt: String) -> bool:
 		s.balances[line.buyer] = s.balances.get(line.buyer,0) + line.credit
 	s.credit_restored += line.credit
 	s.refunds += line.price
-	s.returned_cost += line.cost
+	if store.catalog[line.product].trade:
+		s.returned_cost += line.cost
 	s.sales.erase(id)
 	return true
 
@@ -93,7 +102,8 @@ static func exchange(store, id: String, receipt: String, substitute: String) -> 
 	d.items[id] = item
 	s.exchanges += 1
 	s.exchange_basis += basis
-	s.replaced_basis += line.cost
+	if store.catalog[line.product].trade:
+		s.replaced_basis += line.cost
 	s.sales.erase(id)
 	line.cost = basis
 	s.sales[substitute] = line
@@ -140,7 +150,7 @@ static func retest(store, id: String) -> bool:
 
 static func valid(store, d: Dictionary) -> bool:
 	var s: Dictionary = d.service
-	if not store._fields(s, EMPTY) or s.balances.size()>64 or s.sales.size()>8*24*3 or s.jobs.size()>store.MAX_COPIES:
+	if not store._fields(s, EMPTY) or s.balances.size()>64 or s.sales.size()>mini(d.total_sold,(RETENTION_DAYS+1)*24*3) or s.jobs.size()>store.MAX_COPIES:
 		return false
 	for name in s.balances:
 		var amount = s.balances[name]
@@ -165,13 +175,15 @@ static func valid(store, d: Dictionary) -> bool:
 		var line = s.sales[id]
 		if not id is String or not store._fields(line,LINE) or d.items.has(id) or id != str(int(id)) or int(id)<=0 or int(id)>=d.next_id:
 			return false
-		if not store.catalog.has(line.product) or not line.receipt or not line.buyer or line.day < maxi(1,d.day-7) or line.day>d.day or line.credit>line.price or line.price<100 or line.price>99999 or not line.cost:
+		if not store.catalog.has(line.product) or not line.receipt or not line.buyer or line.day < maxi(1,d.day-RETENTION_DAYS) or line.day>d.day or line.credit>line.price or line.price<100 or line.price>99999 or not line.cost:
 			return false
 	var waiting := 0
 	for id in s.jobs:
 		var job = s.jobs[id]
 		var item = d.items.get(id)
 		if not store._fields(job,JOB) or not item is Dictionary or item.get("location")!="quarantine" or "bench" not in d.upgrades:
+			return false
+		if not store.catalog.has(item.get("product")) or not store.catalog[item.product].trade:
 			return false
 		if not store.catalog.has(job.part) or job.part != part_for(item.get("product","")) or job.paid != store.catalog[job.part].cost or job.ready>d.day+1 or job.ready<1:
 			return false

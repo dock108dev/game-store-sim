@@ -881,6 +881,8 @@ func pages(which: String):
 				button(list,"Open empty shop","open","empty")
 		"Service desk":
 			note(list,"Trade credit • "+money(store.Service.outstanding(d.service)),GOLD,17)
+			if d.service.discarded:
+				note(list,"Opened returns discarded • %d" % d.service.discarded)
 			for who in d.service.balances:
 				note(list,who+" • "+money(d.service.balances[who]))
 			note(list,"Refund the original tender within seven days. Returned stock stays off sale until repaired and tested.")
@@ -898,7 +900,7 @@ func pages(which: String):
 					var part = store.Service.part_for(item.product)
 					button(list,"Repair tonight • "+money(store.catalog[part].cost),"repair",id).disabled = "bench" not in d.upgrades
 				else:
-					note(list,"Opened supplies cannot be resold.")
+					note(list,"Opened • no resale value. Discard on day %d." % (item.available_day + store.Service.RETENTION_DAYS))
 			for id in d.service.sales:
 				var line = d.service.sales[id]
 				note(list,"Day %d • %s • #%s %s"%[line.day,line.buyer,id,store.catalog[line.product].name])
