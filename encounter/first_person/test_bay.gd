@@ -88,12 +88,25 @@ func check_growth(floor_node: Floor):
 		floor_node.travel(target)
 		check(not floor_node.path.is_empty() and floor_node.path[-1]==floor_node.targets[target][0],
 			"Decorated shop route to "+target)
+	var day_energy = floor_node.overheads[0].light_energy
+	floor_node.show_league(0,true,true,12)
+	var reserved = floor_node._reserved
+	check(not floor_node.league and floor_node.guests.is_empty() and reserved._feeds.size()==2,
+		"Booked race has two idle screens without guests")
+	floor_node.show_league(0,true,true,12)
+	check(floor_node._reserved == reserved, "Refreshing a booking keeps both screens")
 	floor_node.show_league(12,true,true)
+	check(floor_node.league == reserved and reserved._spectators.visible,"Immediate close seats all guests on existing screens")
 	check(floor_node.guests.size()==12,"Two players and ten spectators at the cup")
 	for guest in floor_node.guests:
 		check(not floor_node.clear(guest.get_center()),"Cannot walk through spectators")
 	floor_node.travel("register")
 	check(not floor_node.path.is_empty(),"Cup keeps counter route clear")
+	floor_node.show_league(0,false,false)
+	check(not is_instance_valid(reserved) and floor_node.overheads[0].light_energy == day_energy,
+		"Finish releases feeds and restores lights")
+	floor_node.show_league(12,true,true)
+	check(floor_node.guests.size()==12, "Direct event resume needs no staging frames")
 	floor_node.show_league(0,false,false)
 	floor_node.travel("link")
 	check(floor_node.guests.is_empty() and not floor_node.path.is_empty(),"Second booth reachable after the cup")

@@ -161,7 +161,7 @@ func refresh():
 	if active and not shop.league:
 		cancel_walk()
 		cancel_drag()
-	shop.show_league(d.booked if active else 0,d.demo.size()==4,d.event=="cup")
+	shop.show_league(d.booked if active else 0,d.demo.size()==4,d.event=="cup",0 if d.event_done else d.booked)
 	var physical = [d.items,d.carried,d.cups,d.stack]
 	if physical!=placed:
 		shop.sync(store.data)
