@@ -10,6 +10,10 @@ const MINT = Color("72f4ba")
 const RED = Color("ff9569")
 const ICON = preload("res://first_person/shop_icon.svg")
 const Art = preload("res://first_person/fixtures.gd")
+const Workbench = preload("res://first_person/workbench.gd")
+var case_side := ""
+var cash_note := 0
+var fold_gap := 14.0
 var store
 var bold = FontVariation.new()
 var primary: Button
@@ -242,6 +246,8 @@ func prep(col: BoxContainer):
 		var place = row(col)
 		button(place,"Return","put")
 		button(place,"Flip","flip")
+		if info.type=="Game":
+			button(place,"Case","page","Case")
 		primary = button(place,"Place" if store.free_slot()>=0 else "Racks full","stock","",true)
 		primary.disabled = store.free_slot()<0
 		primary.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -302,6 +308,8 @@ func trading(col: BoxContainer, scanning: bool):
 		if first.basket.size()>1:
 			scan = "Scan %d / %d"%[first.scanned+1,first.basket.size()]
 		primary = button(actions,"Charge "+money(first.offer) if scanning else scan,"sale" if scanning else "scan",d.queue.front(),true)
+		if not narrow or (not large and first.offer<10000):
+			button(actions,"Till","table")
 		button(actions,"Talk","page","Customer")
 	elif store.can_finalize():
 		primary = button(actions,"Count the till","finalize","",true)
@@ -373,6 +381,7 @@ func _process(delta):
 
 func hide_page():
 	page = ""
+	main.show()
 	cleanup(overlay)
 
 
@@ -385,6 +394,22 @@ func show_page(which: String, keep := false):
 	overlay.color = Color("08122fab")
 	add_child(overlay)
 	overlay.size = size
+	main.visible = which not in ["Pocket","Case","Tabletop"]
+	if which=="Case" and store.data.carried:
+		if not keep: case_side = ""
+		overlay.color = Color("08122fee")
+		Workbench.inspect(self)
+		return
+	if which=="Tabletop":
+		if not keep: cash_note = 0
+		overlay.color = Color.TRANSPARENT
+		Workbench.register(self)
+		if keep: scroll.set_deferred("scroll_vertical",prior)
+		return
+	if which=="Pocket":
+		overlay.color = Color("08122f44")
+		Workbench.pocket(self)
+		return
 	var panel = card(overlay,16,Color("132039"))
 	var w = minf(size.x-20,534)
 	var h = minf(size.y-26,644)
@@ -542,6 +567,7 @@ func pages(which: String):
 			var date = Time.get_date_dict_from_unix_time(1041379200+86400*(d.day-1))
 			note(list,"%s  •  %d/%d/%d  •  %d sales"%[d.settings.sign,date.month,date.day,date.year,d.total_sold],WHITE)
 			note(list,"$150 rent due at close on day %d. Order before opening."%(d.day+(7-d.day%7)%7))
+			button(list,"Pocket summary","page","Pocket")
 			if no_checkpoint:
 				note(list,"Save failed. Progress is only in memory.",RED)
 				button(list,"Retry save","save","",true)

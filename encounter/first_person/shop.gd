@@ -22,6 +22,7 @@ var pending = []
 var scan_case: Node3D
 var failed_save = false
 var save_path = SAVE
+var simulated_insets := Vector4.ZERO
 var looking = {}
 var touch_origin = {}
 var cache = []
@@ -107,6 +108,8 @@ func resize():
 		var inset = Rect2(DisplayServer.get_display_safe_area())
 		if inset.has_area() and area.intersects(inset):
 			area = area.intersection(inset)
+	var cut = simulated_insets
+	area = area.grow_individual(-cut.x,-cut.y,-cut.z,-cut.w)
 	if not area.has_area():
 		return
 	var ratio = area.size.aspect()
@@ -428,10 +431,18 @@ func tap(p: Vector2):
 
 func act(cmd: String, arg: String):
 	var d = store.data
-	if demo: return
+	if demo or paused: return
+	if cmd=="bill" and hud.page=="Tabletop":
+		hud.cash_note = mini(999900,hud.cash_note+int(arg)*100) if arg!="0" else 0
+		hud.show_page("Tabletop",true)
+		return
 	if cmd=="walk":
 		cmd = "visit"
 		arg = walk_offer
+	if cmd=="case_side":
+		hud.case_side = arg
+		hud.show_page("Case",true)
+		return
 	if cmd=="flip":
 		shop.flip()
 		return
@@ -444,7 +455,7 @@ func act(cmd: String, arg: String):
 		hud.show_page(arg)
 		return
 	if cmd=="back":
-		if hud.page in ["Desk","Report","Close","Trade-in","Open","Walk"]:
+		if hud.page in ["Desk","Report","Close","Trade-in","Open","Walk","Case","Pocket","Tabletop"]:
 			hud.hide_page()
 		else:
 			hud.show_page("Desk")
@@ -475,7 +486,7 @@ func act(cmd: String, arg: String):
 			arg = str(slot)
 			if slot >= 0 and aimed < 0:
 				destination = "rack"+str(slot/8)
-		"scan","sale": destination = "register"
+		"scan","sale","table": destination = "register"
 		"trade": destination = "trade"
 		"demo": destination = "demo"
 		"visit": destination = arg
@@ -504,6 +515,10 @@ func dispatch(cmd: String, arg: String):
 	var keep = false
 	match cmd:
 		"visit": pass
+		"table":
+			cancel_drag()
+			hud.show_page("Tabletop")
+			return
 		"receive":
 			ok = store.receive()
 			msg = "Unpacked. Pick a case to set its price."
@@ -521,6 +536,7 @@ func dispatch(cmd: String, arg: String):
 				msg = "On display  ·  %d of %d spaces filled"%[hud.count_at("shelf"),store.capacity()]
 		"put": ok = store.pick("")
 		"adjust","suggest":
+			keep = hud.page=="Case"
 			var i = d.items[d.carried]
 			ok = store.price(i.price+int(arg)*100 if cmd=="adjust" else store.resale(i.product,i.condition))
 		"open":
@@ -529,6 +545,7 @@ func dispatch(cmd: String, arg: String):
 				shop.travel("register")
 				msg = "Open for business"
 		"scan":
+			keep = hud.page=="Tabletop"
 			ok = store.scan(arg)
 			if ok:
 				restore_scan()
