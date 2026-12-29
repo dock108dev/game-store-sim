@@ -47,6 +47,7 @@ var error := ""
 var data: Dictionary
 
 const NEW_DAY = {
+	"handheld":{"gear":[], "round":0, "best":0, "rival":6, "rematch":0},
 	"service":Service.EMPTY, "plan":{}, "walnut":false, "plaque":false,
 	"books":[], "invested":0, "kept_today":0,
 	"version": 2, "seed": 1, "rush_day": 0, "demo": [], "best": 0,
@@ -471,33 +472,131 @@ func _reserve_hold():
 		return
 
 
-func _available_pair() -> Array:
+# The order is part of the checkpoint. A handheld includes its own AA pair.
+const RACE_KIT = ["gx", "curb"]
+const FINCH_KIT = ["zip", "turbo"]
+const TOAST_KIT = ["zip", "toast", "zip", "toast", "link"]
+
+
+func _equipment(products: Array) -> Array:
 	var gear := []
-	for product in ["gx", "curb"]:
+	for product in products:
+		var found := false
 		for id in data.items:
 			var i = data.items[id]
 			if i.product == product and i.location in ["backroom","shelf"] and i.available_day <= data.day \
-					and id != data.carried and id not in data.stack and id != data.hold.get("unit",""):
+					and id != data.carried and id not in data.stack and id != data.hold.get("unit","") and id not in gear:
 				gear.append(id)
+				found = true
 				break
-	return gear if gear.size() == 2 else []
+		if not found:
+			return []
+	return gear
 
 
-func _install_pair(gear: Array):
+func _install(gear: Array, allocation: Array):
 	for id in gear:
-		data.demo.append(id)
+		allocation.append(id)
 		data.items[id].location = "demo"
 		data.items[id].slot = -1
+
+
+func _release(allocation: Array):
+	for id in allocation:
+		data.items[id].location = "backroom"
+	allocation.clear()
+
+
+func can_fly() -> bool:
+	return data.phase == "prep" and data.day >= catalog.turbo.release and not _equipment(FINCH_KIT).is_empty()
+
+
+func record_finch(score: int) -> bool:
+	if score < 0 or score > 12 or not can_fly():
+		return _fail("Use an available Zip Pocket and Turbo Finch before opening.")
+	var h: Dictionary = data.handheld
+	h.best = maxi(h.best,score)
+	if score > h.rival and not h.rematch:
+		h.rematch = data.day + 1
+	return true
+
+
+func reserve_toast() -> bool:
+	error = ""
+	var h: Dictionary = data.handheld
+	if data.phase != "prep" or data.day < catalog.toast.release or h.gear or h.round:
+		return _fail("One Toast Patrol session before opening, from January 24.")
+	var gear := _equipment(TOAST_KIT)
+	if not gear or "cells" not in catalog.zip.contents:
+		return _fail("Unpack two spare Zips, two Toast Patrol copies and one Zip Link Lead.")
+	_install(gear, h.gear)
+	return true
+
+
+func cancel_toast() -> bool:
+	if not data.handheld.gear or not _valid_handheld(data):
+		return _fail("No linked equipment to release.")
+	_release(data.handheld.gear)
+	return true
+
+
+# The first dollar is for participation. A perfect service earns $7.
+# A zero score is still a finished round and cannot be paid a second time.
+func toast_income(d: Dictionary) -> int:
+	return 100 * d.handheld.round
+
+
+func finish_toast(score: int) -> bool:
+	if score < 0 or score > 6 or not data.handheld.gear or not _valid_handheld(data):
+		return _fail("No active Toast Patrol session.")
+	_release(data.handheld.gear)
+	data.handheld.round = score + 1
+	data.cash += toast_income(data)
+	return true
+
+
+func _valid_gear(d: Dictionary, gear: Array, products: Array) -> bool:
+	if gear.size() != products.size():
+		return false
+	for idx in gear.size():
+		var id = gear[idx]
+		if not id is String or gear.count(id) != 1 or id == d.carried or id in d.stack or id == d.hold.get("unit",""):
+			return false
+		var unit = d.items.get(id, {})
+		if not unit is Dictionary or unit.get("location") != "demo" or unit.get("product") != products[idx]:
+			return false
+		if unit.slot != -1 or unit.available_day > d.day:
+			return false
+	return true
+
+
+func _valid_handheld(d: Dictionary) -> bool:
+	var h: Dictionary = d.handheld
+	if not _fields(h, NEW_DAY.handheld) or h.best > 12 or h.rival < 6 or h.rival > 12 or h.round > 7:
+		return false
+	if d.day < catalog.turbo.release and h != NEW_DAY.handheld:
+		return false
+	if h.rival > 6 and (d.day <= catalog.turbo.release or h.rival > h.best + 1):
+		return false
+	if h.rematch:
+		if h.rematch not in [d.day, d.day + 1] or h.rematch <= catalog.turbo.release or h.best <= 6:
+			return false
+		if h.rematch > d.day and h.best <= h.rival:
+			return false
+	if (h.gear or h.round) and d.day < catalog.toast.release:
+		return false
+	return h.gear.is_empty() or (d.phase == "prep" and not h.round and "cells" in catalog.zip.contents \
+			and _valid_gear(d,h.gear,TOAST_KIT))
 
 
 func assign_demo() -> bool:
 	error = ""
 	if data.phase != "prep" or "demo" not in data.upgrades or data.demo:
 		return _fail("Set up an empty booth before opening.")
-	var gear := _available_pair()
+	var gear := _equipment(RACE_KIT)
 	if not gear:
 		return _fail("Unpack one spare GX with its pad and one Curb first.")
-	_install_pair(gear)
+	_install(gear, data.demo)
 	return true
 
 
@@ -534,7 +633,7 @@ func event_price(id: String, count: int) -> int:
 
 func event_options() -> Array:
 	var rows := []
-	var spare := _available_pair()
+	var spare := _equipment(RACE_KIT)
 	for id in EVENTS:
 		var row: Dictionary = EVENTS[id].duplicate()
 		row.id = id
@@ -549,13 +648,13 @@ func schedule_event(id: String) -> bool:
 	error = ""
 	if not EVENTS.has(id):
 		return _fail("Choose an available event.")
-	var spare := _available_pair()
+	var spare := _equipment(RACE_KIT)
 	var reason := _event_blocker(id, spare)
 	if reason:
 		return _fail(reason)
 	# Commit the fee only after both stations and all unclaimed units check out.
 	if id != "qualifier":
-		_install_pair(spare)
+		_install(spare, data.demo)
 	_pay(EVENTS[id].cost)
 	data.event = id
 	data.booked = turnout(id)
@@ -569,6 +668,8 @@ func demand() -> Array:
 
 func open() -> bool:
 	error = ""
+	if data.handheld.gear:
+		return _fail("Finish or release Toast Patrol in Desk → Handhelds first.")
 	if data.phase != "prep" or data.carried != "":
 		return _fail("Finish stocking or put the case back.")
 	if data.items.values().any(func(item): return item.location == "box"):
@@ -1122,9 +1223,7 @@ func finalize() -> bool:
 			data.broken += 1
 			data.rep = maxi(0, data.rep - 2)
 		data.hold = {}
-	for id in data.demo:
-		data.items[id].location = "backroom"
-	data.demo = []
+	_release(data.demo)
 	data.rent = rent_due(data) if data.day % 7 == 0 else 0
 	if data.cash < data.rent:
 		data.phase = "bankrupt"
@@ -1140,6 +1239,12 @@ func advance() -> bool:
 	if data.phase != "report":
 		return _fail("Finish the day first.")
 	data.day += 1
+	var h: Dictionary = data.handheld
+	h.round = 0
+	if h.rematch == data.day:
+		h.rival = mini(12,h.best + 1)
+	else:
+		h.rematch = 0
 	Service.advance(data,catalog)
 	data.invested = 0
 	data.kept_today = 0
@@ -1248,7 +1353,7 @@ func _valid_stock(d: Dictionary) -> bool:
 			if item.slot != -1 or item.kind != "used" or item.price or item.available_day > d.day:
 				return false
 		elif item.location == "demo":
-			if id not in d.demo or item.slot != -1:
+			if (id in d.demo) == (id in d.handheld.gear) or item.slot != -1:
 				return false
 		elif item.location not in ["backroom", "box"] or item.slot != -1:
 			return false
@@ -1394,7 +1499,9 @@ func _valid(d) -> bool:
 	if (d.clerk and d.spent < WAGE) or (not d.clerk and d.restocked) or d.restocked > MAX_COPIES:
 		return false
 	var due := rent_due(d) if d.phase in ["report", "bankrupt"] and d.day % 7 == 0 else 0
-	var balance: int = d.opening_cash + d.revenue + d.event_income - d.spent
+	if not _fields(d.handheld, NEW_DAY.handheld):
+		return false
+	var balance: int = d.opening_cash + d.revenue + d.event_income + toast_income(d) - d.spent
 	balance -= d.service.credit_used + d.service.refunds - d.service.credit_restored
 	if d.rent != due or (d.phase == "bankrupt") != (balance < due):
 		return false
@@ -1406,7 +1513,7 @@ func _valid(d) -> bool:
 		var held = d.items[d.hold.unit]
 		if held.product != d.hold.product or held.location in ["demo","quarantine"] or held.available_day > d.hold.day:
 			return false
-	return _valid_visits(d) and _valid_event(d)
+	return _valid_visits(d) and _valid_event(d) and _valid_handheld(d)
 
 
 func _valid_event(d: Dictionary) -> bool:
@@ -1440,16 +1547,7 @@ func _valid_event(d: Dictionary) -> bool:
 	if not d.demo:
 		return d.event == ""
 	var linked: bool = d.event in ["lan", "cup"]
-	if "demo" not in d.upgrades or d.demo.size() != (4 if linked else 2):
-		return false
-	for idx in d.demo.size():
-		var id = d.demo[idx]
-		if not id is String or d.demo.count(id) != 1 or id == d.carried or id == d.hold.get("unit",""):
-			return false
-		var unit = d.items.get(id, {})
-		if unit.get("location") != "demo" or unit.product != ["gx", "curb"][idx % 2]:
-			return false
-	return true
+	return "demo" in d.upgrades and _valid_gear(d,d.demo,RACE_KIT + RACE_KIT if linked else RACE_KIT)
 
 
 func _valid_receipts(d: Dictionary) -> bool:
@@ -1635,6 +1733,8 @@ func _parse(encoded: String) -> Dictionary:
 		if json.data.has("invested") or json.data.has("kept_today"):
 			return {}
 		json.data.merge({"books":[], "invested":0, "kept_today":0})
+	if json.data.version == 2 and not json.data.has("handheld"):
+		json.data.handheld = NEW_DAY.handheld.duplicate(true)
 	if json.data.version == 2 and not json.data.has("stack"):
 		json.data.stack = []
 	if not json.data.has("plan"):

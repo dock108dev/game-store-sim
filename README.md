@@ -32,7 +32,14 @@ Begin with bare walls, one eight-slot rack, a register and two sealed starter pa
 
 At 16 reputation, buy the $95 demo booth. Unpack a spare GX and Curb and open **Desk → Race nights**. Set up the demo, then book Jo’s four-person time trial for $10. The fee is paid immediately. Close admission and serve the remaining shoppers. During the event, watch from the aisle, race a lap yourself or finish the night to collect ticket money. Counting the till returns the same equipment to your backroom.
 
-For linked play, buy the next unit and the $145 LAN booth with its crossover cable. You need two unreserved GX sets and two copies of Curb. The shop simulates local races between guests. At 52 reputation, host up to eight racers for $25 and collect up to $40 in tickets. At 85, spend $60 to run a twelve-person community cup, collect up to $84 and keep a trophy on the counter. You can stay small and skip every event.
+For Jo’s league, buy the next unit and the $145 LAN booth with its crossover cable. You need two unreserved GX sets and two copies of Curb. The crowd and race feeds are simulated. During an active LAN league, **Link a second player** lets you play Jo’s six-gate GX rally with a friend and collect the same tickets. You can also finish offline. At 52 reputation, host up to eight racers for $25 and collect up to $40 in tickets. At 85, spend $60 to run a twelve-person community cup, collect up to $84 and keep a trophy on the counter. You can stay small and skip every event.
+
+## Zip Pocket and local play
+
+- On January 19, order a Zip Pocket if you need one. Unpack **Turbo Finch** on the 20th and open **Desk → Handhelds** before admission. Boost through the rings with a tap or Space. Beat Kit’s six to earn a rematch. Put the cartridge on the shelf for the return visit or keep it for practice. Curb lap times have their own board.
+- For **Toast Patrol**, order two Zips and a Zip Link Lead by January 23. Receive two launch cartridges on the 24th. Use **Handhelds → Fit batteries & reserve all five**. The consoles come with AA pairs. Each correct pair earns $1 on top of $1 for completing the game, once per shift. After play, put the returned copies on sale. Both games stay available after their launches.
+- Use two native builds of the same version on trusted private Wi-Fi. In the host shop choose **Host Toast Patrol** or **Host Jo’s GX rally** and select the Wi-Fi address. The other player can join either game from **Desk → Handhelds** at any stage without spending shop money. Enter the host’s IPv4 address and temporary code. Tell each other which topping or lane to pick. The devices exchange game inputs in cleartext. There is no voice channel or account. Web builds retain solo play.
+- A guest can rejoin with the same code while the host is waiting. After the host exits or restarts, open the same booking and start a fresh round. The host can also release the handheld gear without pay or finish a league offline. See [save recovery](encounter/first_person/SAVES.md) and [local network permissions](encounter/first_person/APPLE.md).
 
 ## Play from source
 
@@ -44,7 +51,7 @@ zsh 'encounter/Launch Encounter.command'
 
 Alternatively, import `encounter/project.godot` in Godot. `encounter/` is the active game; `game/` and the root scripts contain earlier prototypes.
 
-See [first-person builds for desktop, iOS and web](encounter/first_person/BUILD.md) and [local development](docs/02-technical/local-development.md). The 3D shop uses fixed upgrade layouts and has no staff management. The [illustrated seven-day game](encounter/README.md) with hiring and rack placement is still available through `godot --path encounter res://main.tscn` and the [Personal Mac preset](encounter/MAC-BUILD.md).
+See [first-person builds for desktop, iOS and web](encounter/first_person/BUILD.md) and [local development](docs/02-technical/local-development.md). Before opening, you can move and rotate loaded displays and hire a restocking clerk for one shift. The [illustrated seven-day game](encounter/README.md) with hiring and rack placement is still available through `godot --path encounter res://main.tscn` and the [Personal Mac preset](encounter/MAC-BUILD.md).
 
 ## Validate
 

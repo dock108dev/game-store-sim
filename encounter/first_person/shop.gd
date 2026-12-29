@@ -653,6 +653,12 @@ func dispatch(cmd: String, arg: String):
 	var msg = ""
 	var keep = false
 	match cmd:
+		"handheld":
+			start_game(arg)
+			return
+		"reserve_toast","release_toast":
+			ok = store.reserve_toast() if cmd=="reserve_toast" else store.cancel_toast()
+			keep = true
 		"visit": pass
 		"table":
 			cancel_drag()
@@ -875,6 +881,57 @@ func dispatch(cmd: String, arg: String):
 	refresh()
 	if cmd=="finalize":
 		hud.show_page("Report")
+
+
+func start_game(mode: String):
+	if demo or failed_save or store.needs_load(save_path):
+		hud.toast("Retry the save at the desk first.",true)
+		return
+	var d = store.data
+	if mode == "finch":
+		if not store.can_fly(): return
+		demo = preload("res://first_person/turbo_finch.gd").new()
+		demo.best = d.handheld.best
+		demo.rival = d.handheld.rival
+	else:
+		if OS.has_feature("web") or mode not in ["toast","guest","rally","copilot"]: return
+		if mode == "toast" and (not d.handheld.gear or not store._valid_handheld(d)): return
+		if mode == "rally" and (not store.event_active() or d.event != "lan" or not store._valid_event(d)): return
+		demo = preload("res://first_person/toast_patrol.gd").new()
+		demo.hosting = mode in ["toast","rally"]
+		demo.rally = mode in ["rally","copilot"]
+	hud.hide_page()
+	cancel_drag()
+	demo.completed.connect(game_result.bind(mode,demo))
+	demo.finished.connect(leave_game.bind(mode,demo))
+	hud.add_child(demo)
+	hud.main.hide()
+
+
+func game_result(score: int, mode: String, source: Control):
+	if source != demo or store.needs_load(save_path): return
+	match mode:
+		"finch":
+			if not store.record_finch(score): return
+		"toast":
+			if not store.finish_toast(score): return
+		"rally":
+			if store.data.event != "lan" or not store.finish_event(): return
+		_: return
+	save_progress()
+
+
+func leave_game(mode: String, source: Control):
+	if source != demo: return
+	demo.queue_free()
+	demo = null
+	refresh()
+	if store.needs_load(save_path):
+		hud.show_page("Load shop")
+	elif failed_save:
+		hud.show_page("Desk")
+	else:
+		hud.show_page("Race nights" if mode == "rally" else "Handhelds")
 
 
 func record_lap(ms: int):
