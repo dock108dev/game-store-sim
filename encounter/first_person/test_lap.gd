@@ -87,7 +87,7 @@ func play_lap(game, boost: bool):
 
 
 func run():
-	if shots: RenderingServer.render_loop_enabled = false
+	if shots: await process_frame
 	Engine.max_fps = 60
 	Engine.time_scale = 2
 	root.size = Vector2i(390, 844)
@@ -125,18 +125,32 @@ func run():
 		return
 	var before = d.duplicate(true)
 	var normal = await play_lap(game, false)
+	var cold = shop.Store.new()
+	check(cold.load_from(shop.save_path) and cold.data.best == normal, "Durable before leaving first result")
 	var fast = await play_lap(game, true)
 	check(fast < normal and game.best_ms == fast and game.record, "Boost beats the original lap")
+	check(cold.load_from(shop.save_path) and cold.data.best == fast, "Improved record written before pause")
+	shop._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	root.size = Vector2i(1024,700)
+	await process_frame
+	check(cold.load_from(shop.save_path) and cold.data.best == fast and cold.data.demo == before.demo,
+			"Cold read during suspended results keeps best time and equipment")
+	shop._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	root.size = Vector2i(390,844)
+	await process_frame
 	await view("finish")
+	check(await play_lap(game,false) > fast and game.best_ms == fast and not game.record, "Slower finish keeps best")
 	click(game.start)
 	for i in 120:
 		if game.race == Demo.Race.CRASH:
 			break
 		await process_frame
 	check(game.race == Demo.Race.CRASH and game.best_ms == fast, "Crash keeps best time")
+	before.best = fast
 	check(d == before, "Owner lap cannot change the queue, clock, stock or money")
 	click(game.leave)
 	check(shop.demo == null and shop.hud.main.visible and d.best == fast, "Exit back to the shop")
+	shop.end_demo(0)
 	var saved = shop.Store.new()
 	check(saved.load_from(shop.save_path) and saved.data.best == fast and saved.data.queue == before.queue
 			and saved.data.customers["day6-00"].scanned == 1, "Reload best time and unpaid queue")

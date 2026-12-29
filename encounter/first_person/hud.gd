@@ -104,6 +104,47 @@ func card(node: Node, inset := 12, bg := HAZE) -> PanelContainer:
 	return c
 
 
+# A reflow can replace Scan or Accept under a second tap. Keep the
+# original pointer coordinate across rebuilds and reject follow-through.
+var pointer_origin := Vector2.INF
+var previous_point := Vector2.INF
+var repeat_until := 0
+var valid_press := false
+
+
+func cancel_press():
+	pointer_origin = Vector2.INF
+	valid_press = false
+
+
+func _input(event):
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			pointer_origin = event.position
+			valid_press = true
+		elif event.canceled or pointer_origin.distance_to(event.position) > 10:
+			valid_press = false
+	elif event is InputEventMouseMotion and pointer_origin.distance_to(event.position) > 10:
+		valid_press = false
+	elif event is InputEventKey and event.pressed:
+		pointer_origin = Vector2.INF
+		valid_press = not event.echo
+
+
+func activate(b: Button, cmd: String, arg: String):
+	if not b.is_visible_in_tree() or b.disabled:
+		return
+	if cmd in ["sale", "purchase", "refuse"]:
+		if not valid_press:
+			return
+		if pointer_origin.is_finite() and Time.get_ticks_msec() < repeat_until and pointer_origin.distance_to(previous_point) < 28:
+			return
+	if cmd in ["scan", "offer"]:
+		previous_point = pointer_origin
+		repeat_until = Time.get_ticks_msec() + 400
+	action.emit(cmd,arg)
+
+
 func button(node: Node, value: String, cmd: String, arg := "", highlight := false) -> Button:
 	var b = Button.new()
 	b.text = value
@@ -128,7 +169,7 @@ func button(node: Node, value: String, cmd: String, arg := "", highlight := fals
 	for key in ["font_color","font_focus_color","font_hover_color","font_pressed_color"]:
 		b.add_theme_color_override(key,INK if highlight else WHITE)
 	b.add_theme_color_override("font_disabled_color",Color("b2c0d3"))
-	b.pressed.connect(func(): action.emit(cmd,arg))
+	b.pressed.connect(activate.bind(b,cmd,arg))
 	node.add_child(b)
 	return b
 
@@ -322,10 +363,13 @@ func trading(col: BoxContainer, scanning: bool):
 		var scan = "Scan " + money(first.offer)
 		if first.basket.size()>1:
 			scan = "Scan %d / %d"%[first.scanned+1,first.basket.size()]
-		primary = button(actions,"Charge "+money(first.offer) if scanning else scan,"sale" if scanning else "scan",d.queue.front(),true)
+		if not scanning:
+			primary = button(actions,scan,"scan",d.queue.front(),true)
 		if not narrow or (not large and first.offer<10000):
 			button(actions,"Till","table")
 		button(actions,"Talk","page","Customer")
+		if scanning:
+			primary = button(actions,"Charge "+money(first.offer),"sale",d.queue.front(),true)
 	elif store.can_finalize():
 		primary = button(actions,"Count the till","finalize","",true)
 	elif d.phase=="open" and complete and not trade:
@@ -821,6 +865,8 @@ func pages(which: String):
 					note(list,"“Could you do %s?”"%money(seller.floor),GOLD,18)
 					button(list,"Accept "+money(seller.floor),"offer",str(seller.floor),true)
 				"accepted":
+					note(list,"Agreed with "+seller.name,GOLD,18)
+					button(list,"Accepted "+money(seller.accepted),"agreed").disabled = true
 					var total = seller.accepted + seller.parts
 					button(list,("Pay with parts " if seller.parts else "Pay ")+money(total),"purchase","",true)
 			button(list,"Pass on trade","refuse")

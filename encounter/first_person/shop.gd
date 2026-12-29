@@ -140,6 +140,7 @@ func resize():
 	layer.offset = area.position
 	hud.size = (area.size/scale_factor).floor()
 	hud.reset_stick()
+	hud.cancel_press()
 	looking.clear()
 	touch_origin.clear()
 	refresh_hud()
@@ -259,6 +260,7 @@ func cancel_walk():
 
 func cancel_drag():
 	hud.reset_stick()
+	hud.cancel_press()
 	looking.clear()
 	touch_origin.clear()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -325,7 +327,7 @@ func drag(id: int, p: Vector2, motion: Vector2):
 
 
 func release(id: int,p: Vector2):
-	if looking.has(id) and not looking[id]:
+	if looking.has(id) and not looking[id] and p.distance_to(touch_origin[id]) <= 6*layer.scale.x:
 		tap(p)
 	looking.erase(id)
 	touch_origin.erase(id)
@@ -454,7 +456,12 @@ func tap(p: Vector2):
 	elif target=="trade" and d.seller.get("status") in ["ready","counter","accepted"]:
 		act("trade","")
 	elif target=="register" and d.queue and d.customers[d.queue[0]].settled:
-		dispatch("sale" if scan_ready() else "scan",d.queue.front())
+		# The counter ray covers faces and held cases too. Only the explicit
+		# Charge action may settle a scanned basket.
+		if scan_ready():
+			hud.toast("Review the total, then choose Charge.")
+		else:
+			dispatch("scan",d.queue.front())
 	elif target=="link":
 		act("page","Race nights")
 	elif target=="demo":
@@ -727,6 +734,7 @@ func dispatch(cmd: String, arg: String):
 			demo.best_ms = d.best
 			hud.add_child(demo)
 			hud.main.hide()
+			demo.improved.connect(record_lap)
 			demo.finished.connect(end_demo)
 			return
 		"reset":
@@ -761,13 +769,23 @@ func dispatch(cmd: String, arg: String):
 		hud.show_page("Report")
 
 
-func end_demo(score: int):
-	store.data.best = demo.best_ms
+func record_lap(ms: int):
+	if not demo or demo.race != Demo.Race.WIN or ms <= 0 or (store.data.best and ms >= store.data.best):
+		return
+	store.data.best = ms
 	save_progress()
+
+
+func end_demo(score: int):
+	if not demo:
+		return
+	if failed_save:
+		save_progress()
 	demo.queue_free()
 	demo = null
 	refresh_hud()
-	hud.toast("Curb Circuit 02  /  %d passed"%score)
+	if not failed_save:
+		hud.toast("Curb Circuit 02  /  %d passed"%score)
 
 
 func clear_scan():
