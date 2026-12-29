@@ -280,6 +280,8 @@ func prep(col: BoxContainer):
 		var label = item.condition.capitalize()+"  ·  "+money(item.cost)+" cost"
 		if d.settings.hints and d.total_sold==0:
 			label = "Tap a free slot"
+		if d.stack:
+			label = "Tray · %d left"%(d.stack.size()+1)
 		var title = row(col)
 		note(title,info.name,WHITE,16)
 		text(title,label,13,SKY)
@@ -295,7 +297,8 @@ func prep(col: BoxContainer):
 		button(place,"Flip","flip")
 		if info.type=="Game":
 			button(place,"Case","page","Case")
-		primary = button(place,"Place" if store.free_slot()>=0 else "Racks full","stock","",true)
+		var place_label = "To bay" if d.stack else "Place"
+		primary = button(place,place_label if store.free_slot()>=0 else "Racks full","to_bay" if d.stack else "stock","",true)
 		primary.disabled = store.free_slot()<0
 		primary.size_flags_horizontal = SIZE_EXPAND_FILL
 		return
@@ -319,6 +322,8 @@ func prep(col: BoxContainer):
 	var recommend = ready and not (d.day==1 and starter_set)
 	var pick = button(actions,"Pick up case" if ready else "Stock","pick" if ready else "page","" if ready else "Stock",recommend)
 	pick.size_flags_horizontal = SIZE_EXPAND_FILL
+	if ready and remaining > 1:
+		button(actions,"Tray","stack")
 	var opening = button(actions,"Open shop","open","",not recommend)
 	opening.size_flags_horizontal = SIZE_EXPAND_FILL
 	primary = pick if recommend else opening
@@ -792,6 +797,7 @@ func pages(which: String):
 				for id in items:
 					var i = d.items[id]
 					var location = "In hand" if d.carried==id else ("Day %d"%i.available_day if i.available_day>d.day else i.location.capitalize())
+					if id in d.stack: location = "In tray"
 					if d.hold.get("unit","")==id: location = "Held"
 					var tag = money(i.price) if i.price else "Unpriced"
 					var b = button(box,"%s  ·  %s  ·  %s"%[location,i.condition.capitalize(),tag],"pick",id)
