@@ -67,6 +67,7 @@ func display(id: String, cents: int, slot: int) -> void:
 
 
 func friday() -> void:
+	path = "user://test_commerce.gd-%d.json" % Time.get_ticks_usec()
 	store = Store.new()
 	store.data.seed = 7
 	check(store.receive(), "Receive starter cartons")
@@ -93,6 +94,7 @@ func friday() -> void:
 
 func checkout() -> void:
 	friday()
+	check(store.occupied_spaces() == 4, "GX occupies two spaces beside pad and Tide")
 	check(store.open(), "Welcome Casey")
 	Visitors.new(store).step(4.5)
 	var casey: String = store.data.queue.front()
@@ -121,6 +123,25 @@ func checkout() -> void:
 	check(store.scan(next) and store.sale(next), "Serve next shopper during close")
 
 
+func casey_return() -> void:
+	# Continue the paid Friday fixture. Sunday brings an unrelated Save 8 visit.
+	Visitors.new(store).step(12)
+	check(store.finalize() and store.advance(), "Saturday after the set sale")
+	for day in range(4,9):
+		check(store.open() and store.close() and store.finalize() and store.advance(), "Skip day "+str(day))
+	resume()
+	var d = store.data
+	check(d.day==9 and d.history.get("Casey")=="cancelled", "Missed Sunday card after paid GX")
+	var wants_set = func(): return Regulars.roster(store).any(func(row): return row.name=="Casey" and row.product=="gx")
+	check(not wants_set.call(), "A failed card pickup cannot undo a paid console")
+	# Isolate ownership from refund liquidity after Tuesday rent.
+	d.cash += 11000
+	d.opening_cash += 11000
+	check(Store.Service.refund(store,"7","day3-00"), "Return the GX to the store")
+	resume()
+	check(wants_set.call(), "Unresolved GX need can return without a retained console")
+
+
 func conflicts() -> void:
 	friday()
 	check(store.open(), "Friday conflict setup")
@@ -141,6 +162,11 @@ func conflicts() -> void:
 		var before: Dictionary = store.data.items.duplicate(true)
 		check(not store.reserve(casey) and store.data.items == before and store.data.queue.is_empty(),
 			"Reject " + variant + " with no partial reservation")
+		check(buyer.reason == {"missing":"absent", "arc":"incompatible", "budget":"budget"}[variant], "Specific cause " + variant)
+		if variant == "missing":
+			store.data.items["8"] = start.items["8"].duplicate()
+			check(store.miss_text(buyer) == "Missing GX Twin Pad", "Later refill cannot rewrite Casey’s reason")
+			check(store._parse(JSON.stringify(store.data)).customers[casey].missing == "pad", "Missing line survives reload")
 	store.data = start.duplicate(true)
 	Visitors.new(store).step(7)
 	var rival: Dictionary = store.data.customers[ids[1]]
@@ -157,9 +183,149 @@ func conflicts() -> void:
 		"Both units returned to original slots")
 
 
+# Match a real seeded single-item buyer after release for every line. Isolate
+# each shelf with a funded synthetic prior day. No admission depends on stock.
+func restock_matrix() -> void:
+	var matches := {}
+	store = Store.new()
+	store.data.day = 28
+	store.data.rep = 40
+	for seed_value in range(1, 801):
+		store.data.seed = seed_value
+		store.data.day = 28 + seed_value % 14
+		for row in Regulars.roster(store):
+			if row.addon or row.used_only or row.product in matches or row.budget < store.catalog[row.product].reference:
+				continue
+			matches[row.product] = [store.data.day, seed_value, row.name]
+		if matches.size() == 48:
+			break
+	for product in store.catalog:
+		check(matches.has(product), "A real repeat buyer for " + product)
+		if product not in matches:
+			continue
+		store = Store.new()
+		var d: Dictionary = store.data
+		var match_row: Array = matches[product]
+		d.seed = match_row[1]
+		d.day = match_row[0] - 1
+		d.rep = 40
+		d.cash = 50000
+		d.opening_cash = d.cash
+		var title: Dictionary = store.catalog[product]
+		check(store.order(product, 1) and store.receive() and store.open(), "Reorder " + product)
+		check(store.close() and store.finalize() and store.advance() and store.receive(), "Truck arrives " + product)
+		display("7",title.reference,0)
+		check(store.open(), "Open for refill buyer")
+		var key := ""
+		for buyer in d.customers:
+			var c = d.customers[buyer]
+			if c.product == product and c.name == match_row[2] and not c.used_only and not c.addon:
+				key = buyer
+				break
+		check(not key.is_empty(), "Stable need " + product)
+		if not key:
+			continue
+		var customer = d.customers[key]
+		customer.state = "browsing"
+		check(store.reserve(key), "Reserve " + product)
+		customer.t = 1.0
+		customer.line = 0.0
+		customer.settled = true
+		check(store.scan(key) and store.sale(key) and not store.sale(key), "Pay " + product)
+		check(d.receipts.size() == 1 and d.receipts[0].lines[0].id == "7" and d.margin == title.reference-title.cost, "Reconcile " + product)
+		check(not store._parse(JSON.stringify(d)).is_empty(), "Reopen " + product)
+		print("REORDER ",[product, d.day, d.seed, customer.name, title.width, title.cost, title.reference])
+
+
+func january() -> void:
+	store = Store.new()
+	store.data.seed = 7
+	store.data.day = 10
+	check(not store.order("worm",1) and not store.order("arc",1), "Reject premature releases")
+	check(store.order("zip",1) and store.receive(), "Zip pocket launch")
+	store.data.day = 11
+	check(store.order("worm",2) and store.order("link",1) and store.receive(), "Two games and a lead")
+	display("8",2700,0)
+	display("10",1100,1)
+	var kit = Regulars.roster(store)[0]
+	check(kit.name == "Kit" and not store.selection(kit), "One cartridge cannot fill both requests")
+	display("9",2700,2)
+	check(store.open(), "Meet Kit")
+	Visitors.new(store).step(7)
+	check(store.data.queue == ["day11-00"], "Reach the till")
+	var buyer := "day11-00"
+	check(store.data.customers[buyer].basket == ["8","9","10"], "Three distinct IDs")
+	check(store.scan(buyer) and store.scan(buyer) and not store.sale(buyer), "Wait for the link lead")
+	check(not store._parse(JSON.stringify(store.data)).is_empty(), "Resume at the last item")
+	check(store.scan(buyer) and store.sale(buyer) and not store.sale(buyer), "One $65 sale")
+	check(store.data.revenue == 6500 and store.data.margin == 3400 and store.data.receipts[0].lines.size() == 3, "Kit receipt")
+	check(not store._parse(JSON.stringify(store.data)).is_empty(), "Save linked receipt")
+
+	store = Store.new()
+	store.data.day = 9
+	check(store.receive(), "Budget alternative")
+	display("1",2000,0)
+	check(store.open(), "Visit a second time")
+	var key: String = store.data.customers.keys().filter(func(k): return store.data.customers[k].name == "Harper")[0]
+	var visitor = store.data.customers[key]
+	check(visitor.name == "Harper" and visitor.product == "rally" and store.selection(visitor) == ["1"], "Cheaper GX racer")
+	Visitors.new(store).step(18)
+	check(store.scan(key) and store.sale(key) and store.data.receipts[0].lines[0].product=="curb","Accept Curb")
+	check(not store._parse(JSON.stringify(store.data)).is_empty(), "Reopen substitute receipt")
+	check(not store._compatible({"name":"Dale","product":"arc","addon":"pad","used_only":false},[{"product":"arc"},{"product":"pad"}]), "Arc rejects GX accessory")
+
+
+func second_choice() -> void:
+	store = Store.new()
+	var d: Dictionary = store.data
+	d.seed = 7
+	d.day = 18
+	d.cash = 50000
+	d.opening_cash = d.cash
+	d.rep = 40
+	check(store.upgrade("mat") and store.order("arc",1) and store.order("gx",1) and store.receive() and store.open(), "Open a test mat")
+	d.seller.status = "ready"
+	check(store.inspect_trade() and store.offer(d.seller.floor) and store.purchase_used(), "Test Sam’s GX")
+	check(store.close() and store.finalize() and store.advance(), "Next day")
+	check(store.receive(), "Two new alternatives")
+	display("9",8800,0)
+	display("7",9500,2)
+	display("8",8000,4)
+	check(store.open(), "Welcome Quinn")
+	var key := "day19-00"
+	var c = d.customers[key]
+	check(c.name=="Quinn" and store.selection(c)==["9"], "Only the used good GX qualifies")
+	check(not store._compatible(c,[d.items["8"]]), "Reject discounted new GX")
+	check(not store._compatible(c,[d.items["9"].merged({"condition":"fair"},true)]), "Reject worn set")
+	d.items["7"].price = 8900
+	check(store.selection(c)==["7"], "Affordable requested Arc wins")
+	d.items["7"].price = 9500
+	Visitors.new(store).step(7)
+	check(store.scan(key), "Scan substitute")
+	resume()
+	check(store.sale(key) and store.data.receipts[0].lines[0].id=="9", "Ring up the exact GX")
+	resume()
+	var invitations := []
+	for day in [29,31,33,35]:
+		store.data.day = day
+		invitations.append(Store.Campaign.poster(store))
+	check(invitations==["TIME TRIAL\nASK JO","LAN LEAGUE\nASK JO","MALL CUP\nASK JO","TIME TRIAL\nASK JO"] and not store.data.event, "Rotate invitations without booking")
+
+
 func _initialize() -> void:
+	second_choice()
+	restock_matrix()
+	january()
 	catalog()
+	for test in [["hardware",5800,"$32.00"],["both",12700,"$10.00"]]:
+		store = Store.new()
+		store.data.day = 2
+		store.data.cash = test[1]
+		store.data.rep = 4
+		var before = store.data.duplicate(true)
+		check(not store.invest(test[0]) and test[2] in store.error and store.data == before, "Whole cart shortfall " + test[2])
 	checkout()
+	casey_return()
 	conflicts()
 	print("Commerce: %d checks, %d failures" % [checks, failures])
 	quit(int(failures > 0))

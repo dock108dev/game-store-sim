@@ -18,6 +18,10 @@ var _heat := 0
 var _rest := 0.0
 var _time := 0.0
 var _frame := 0.0
+var _booked := 0
+var _live := false
+var _spectators := Node3D.new()
+var build_us := {"actors":0, "feeds":0, "other":0}
 
 
 # Use the actual racing game's course, vehicles and timing without routing
@@ -93,14 +97,19 @@ class Fan extends "res://first_person/shopper.gd":
 
 
 func build(attendance: int, linked: bool, final_round: bool):
+	_booked = attendance
+	_spectators.hide()
+	add_child(_spectators)
+	var start := Time.get_ticks_usec()
 	var art := Art.new(self)
 	var booths := [Interior.DEMO]
 	if linked:
 		booths.append(Interior.LINK)
 	for i in booths.size():
 		var origin: Vector3 = booths[i]
-		_spawn(4 if i==0 else 0, origin - Vector3.RIGHT*.96, origin, true)
+		var feed_start := Time.get_ticks_usec()
 		var texture := _race(i)
+		build_us.feeds += Time.get_ticks_usec() - feed_start
 		_screen(texture, origin + Vector3(-.317,1.42,0), Vector2(.8,.56))
 		if i==0:
 			_marquee(art,texture,linked,final_round)
@@ -109,7 +118,7 @@ func build(attendance: int, linked: bool, final_round: bool):
 		light.light_color = AQUA if i==0 else CORAL
 		light.light_energy = .52
 		light.omni_range = 1.95
-		add_child(light)
+		_spectators.add_child(light)
 	if linked:
 		_feeds[0].rival = _feeds[1]
 		_feeds[1].rival = _feeds[0]
@@ -118,22 +127,44 @@ func build(attendance: int, linked: bool, final_round: bool):
 	spill.position = Vector3(3.56,2.34,-1.72)
 	spill.light_energy = 1.35
 	spill.omni_range = 3.9
-	add_child(spill)
+	_spectators.add_child(spill)
 	art.finish()
-	for i in attendance - booths.size():
+	build_us.other = Time.get_ticks_usec() - start - build_us.feeds
+
+
+# Build one guest per frame while the paid booking is pending. The boards
+# show the starting grid, but visitors and their lights stay off the floor.
+func _seat_next():
+	var index := _actors.size()
+	if index < _feeds.size():
+		var origin := Interior.DEMO if index == 0 else Interior.LINK
+		_spawn(4 if index == 0 else 0, origin - Vector3.RIGHT*.96, origin, true)
+	else:
+		var i := index - _feeds.size()
 		var spot: Vector2 = FANS[i]
 		_spawn(LOOKS[i], Vector3(spot.x,0,spot.y), Vector3(4.04,0,-1.72))
 
 
+func admit():
+	# Cold resumption or closing immediately after booking can bypass prep.
+	while _actors.size() < _booked:
+		_seat_next()
+	_live = true
+	_spectators.show()
+	set_process(true)
+
+
 func _spawn(look: int, spot: Vector3, target: Vector3, playing := false):
+	var start := Time.get_ticks_usec()
 	var actor := Fan.new(look)
-	add_child(actor)
+	_spectators.add_child(actor)
 	actor.position = spot
 	actor.rotation.y = atan2(target.x-spot.x,target.z-spot.z)
 	actor.pose(.26,false,false,false,false,playing)
 	Art.shadow(actor,Vector3.ZERO,Vector2(.95,.66),.73)
 	positions.append(spot)
 	_actors.append(actor)
+	build_us.actors += Time.get_ticks_usec() - start
 
 
 func _race(driver: int) -> ViewportTexture:
@@ -186,6 +217,12 @@ func _marquee(art, feed: Texture2D, linked: bool, final_round: bool):
 
 
 func _process(delta: float):
+	if not _live:
+		if _actors.size() < _booked:
+			_seat_next()
+		else:
+			set_process(false)
+		return
 	_time += delta
 	_frame += delta
 	# Limit the offscreen CRTs to 15 Hz even on 120 Hz devices.

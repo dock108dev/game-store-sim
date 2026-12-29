@@ -1,0 +1,31 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="512" height="256" viewBox="0 0 200 100">
+  <defs>
+    <linearGradient id="metal"><stop stop-color="#364458"/><stop offset=".32" stop-color="#fdfffc"/><stop offset="1" stop-color="#657795"/></linearGradient>
+    <linearGradient id="disc" x2=".7" y2=".9"><stop stop-color="#fff"/><stop offset=".44" stop-color="#9bd3fe"/><stop offset=".56" stop-color="#f9afdd"/><stop offset="1" stop-color="#ffe980"/></linearGradient>
+  </defs>
+  <path fill="#f7b823" d="M0 0h100v100H0z"/>
+  <path fill="#fb7134" d="M0 86L50 0H36L0 58ZM49 100L100 14v25L64 100Z"/>
+  <g transform="rotate(12 50 44)">
+    <g id="cell">
+      <rect x="30" y="10" width="10" height="8" rx="2" fill="url(#metal)"/>
+      <rect x="23" y="15" width="24" height="56" rx="4" fill="url(#metal)" stroke="#18273b" stroke-width="2"/>
+      <path d="M23 32h24v32H23z" fill="#20345a"/>
+      <path d="M29 24h12M35 18v12" stroke="#102a4a" stroke-width="3"/>
+      <path fill="#f5c82f" d="M34 34l-7 16h7l-2 11 11-18h-8l6-9z"/>
+    </g>
+    <use xlink:href="#cell" x="30"/>
+  </g>
+  <path fill="#a83953" d="M100 0h100v100H100z"/>
+  <path fill="#dd5c48" d="M100 58l100-54v49l-100 42Z"/>
+  <g transform="rotate(-8 150 43)">
+    <rect x="105" y="15" width="90" height="58" rx="8" fill="#192339" stroke="#f5bb60" stroke-width="2"/>
+    <path d="M150 17v54" stroke="#758193" stroke-width="4"/>
+    <g id="sleeve">
+      <circle cx="127" cy="39" r="18" fill="url(#disc)"/>
+      <circle cx="127" cy="39" r="5" fill="#1e2947"/>
+      <path fill="#416896" d="M109 41q18 22 36 0v24h-36Z"/>
+      <path d="M111 62h32" stroke="#85d1d7" stroke-dasharray="3 2"/>
+    </g>
+    <use xlink:href="#sleeve" x="46"/>
+  </g>
+</svg>

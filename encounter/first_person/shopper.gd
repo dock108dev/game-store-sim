@@ -12,6 +12,16 @@ const LOOKS = [
 	["e7a379", "463329", "314161", "e46538", "446482"],
 	["ae6942", "392525", "74334e", "f8c48d", "343746"],
 ]
+# Keep the same silhouette and jacket across visits, including older saves
+# and the same person arriving on the other side of the trade counter.
+const WARDROBE = {
+	"Kit":[4, "236ba1", "f8dc62"], "Dale":[5, "763332", "f6b067"],
+	"Jo":[4, "245e56", "e9f7dc"], "Quinn":[5, "6d5493", "d4cdf2"],
+	"Morgan":[5, "385570", "f8b058"], "Nell":[5, "ad3155", "f2dfc8"],
+	"Chris":[4, "453472", "b9b5eb"], "Jamie":[5, "145465", "e7af3d"],
+	"Drew":[4, "773622", "edc28e"], "Leon":[4, "3b4658", "b4cfdf"],
+	"Rae":[5, "8c5425", "f8eeca"], "Charlie":[4, "345387", "e4edfa"]
+}
 const INK = Color("231e2a")
 const CREAM = Color("fff4e0")
 const HIP_HEIGHT = .844
@@ -21,6 +31,7 @@ var two_hands := false
 var _browse := 0.0
 var _contact := 0.0
 var _playing := 0.0
+var _look: int
 var _height: float
 var _time: float
 var _phase := 0.0
@@ -93,12 +104,15 @@ class Part:
 		shape(color, [[0, 0, 0], [0, width, width], [length, tip, tip], [length, 0, 0]], start, 6, basis)
 
 
-func _init(appearance: int):
+func _init(appearance: int, customer := ""):
+	var outfit: Array = WARDROBE.get(customer, [])
+	if outfit: appearance = outfit[0]
+	_look = appearance
 	var palette = LOOKS[appearance]
 	var skin := Color(palette[0])
 	var hair := Color(palette[1])
-	var top := Color(palette[2])
-	var trim := Color(palette[3])
+	var top := Color(outfit[1] if outfit else palette[2])
+	var trim := Color(outfit[2] if outfit else palette[3])
 	var denim := Color(palette[4])
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
@@ -112,6 +126,9 @@ func _init(appearance: int):
 	_hips.add_child(_body)
 	_body.add_child(_head)
 	_head.position = Vector3(0, .71, .013)
+	# Preserve each silhouette and posture even when the player returns on a later day.
+	_head.scale = [Vector3(.94,1.025,1),Vector3(1.025,.96,1),Vector3(.95,1,1),
+		Vector3.ONE,Vector3.ONE,Vector3.ONE,Vector3(1.065,1.015,1)][appearance]
 	_head.add_child(_eyes)
 	_eyes.position.y = -.016
 	_face(appearance, skin, hair, top, trim, mat)
@@ -154,7 +171,7 @@ func _face(look: int, skin: Color, hair: Color, top: Color, trim: Color, mat: Ma
 				head.bead(skin.darkened(.4), Vector3((.054+j*.011)*s,-.05-.007*(j%2),.134-j*.007),Vector3(.0028,.003,.003))
 		if look in [1, 2, 5]:
 			head.bead(trim, ear+Vector3(.011*s, -.026, .012), Vector3(.009, .01, .009))
-		if look == 3:
+		if look in [3,6]:
 			var center := Vector3(.061*s, -.014, .147)
 			for j in 10:
 				var a := TAU*j/10
@@ -180,6 +197,8 @@ func _hair(head: Part, look: int, hair: Color, top: Color, trim: Color):
 			var a := TAU*j/10
 			head.bead(shade if j%2 else hair, Vector3(cos(a)*.109, .133+cos(a*4)*.017, sin(a)*.108), Vector3(.08, .084, .078))
 		if look == 1:
+			# Blair's yellow hair band and high puff are visible above the shelf.
+			head.shape(trim, [[.078,.185,.183],[.104,.184,.187],[.121,.175,.177]],Vector3.ZERO,20)
 			head.bead(hair, Vector3(0, .21, -.086), Vector3(.131, .107, .118))
 		else:
 			for s in [-1, 1]:
@@ -237,6 +256,12 @@ func _shirt(look: int, skin: Color, top: Color, trim: Color, denim: Color, mat: 
 			part.line(top, Vector3(-.106, .337, .131), Vector3(-.062, .337, .131), .007)
 			part.line(top, Vector3(-.084, .316, .131), Vector3(-.084, .358, .131), .007)
 		else:
+			if look == 0:
+				# Embroidered racing checkerboard on Alex's zip hoodie.
+				for row in 3:
+					for col in 4:
+						var pos := Vector3(.052+.018*col,.348-.019*row,.123-.005*col)
+						part.bead(CREAM if (row+col)%2==0 else INK,pos,Vector3(.013,.013,.004))
 			part.bead(top.darkened(.14), Vector3(0, .445, -.097), Vector3(.165, .12, .086))
 			part.line(trim, Vector3(0, .454, .113), Vector3(0, .407, .122), .008)
 			for side in [-1, 1]:
@@ -244,6 +269,12 @@ func _shirt(look: int, skin: Color, top: Color, trim: Color, denim: Color, mat: 
 		for side in [-1, 1]:
 			part.line(top.darkened(.33), Vector3(.123*side, .067, .11), Vector3(.077*side, .15, .106), .008)
 	else:
+		if look == 2:
+			# Casey keeps a cross-body bag on during quick pickups.
+			part.line(INK,Vector3(.162,.462,.083),Vector3(-.151,.092,.136),.019)
+			part.line(trim,Vector3(.162,.462,.099),Vector3(-.151,.092,.152),.006)
+			part.bead(INK,Vector3(-.172,.08,.121),Vector3(.109,.097,.058))
+			part.line(trim,Vector3(-.24,.118,.17),Vector3(-.1,.118,.17),.008)
 		# Printed graphic tees.
 		match look:
 			1:
@@ -359,7 +390,7 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 	if hand.get_child_count():
 		depth = hand.get_child(0).get_meta("half_depth",depth)
 	var half := .145 if two_hands else .0725
-	var pad := hand.get_child(1) as Node3D if hand.get_child_count()>1 else null
+	var pad := hand.get_child(-1) as Node3D if hand.get_child_count()>1 else null
 	hand.position = Vector3(-half/_height-.017, .044, .031-depth/_height)
 	var swing := sin(_phase)*_stride
 	_hips.position.y = _height*(HIP_HEIGHT - .015*_stride + .015*_stride*cos(_phase*2))
@@ -369,6 +400,10 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 	_head.rotation.x += (.45+.11*sin(_time*4))*_browse
 	_head.rotation.y += .27*cos(_time*3)*_browse
 	_head.rotation.x += .18*_playing
+	var habit: float = [.06,-.11,-.05,0,0,0,.045][_look]
+	_head.rotation.z = habit*_contact + .027*sin(_time*2.1)*_browse
+	_body.rotation.x += .095*_browse + (.12 if _look==6 else .043)*_contact
+	_head.rotation.x -= .04*_contact
 	if _contact > 0.0 and get_viewport().get_camera_3d():
 		var aim := _body.to_local(get_viewport().get_camera_3d().global_position) - _head.position
 		_head.rotation.y = lerp_angle(_head.rotation.y, clampf(atan2(aim.x,aim.z),-.62,.62), _contact)
@@ -388,11 +423,15 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 				target.x = x + hand.position.x + (pad.position.x-.0725)/_height - .017
 				target.z += (pad.position.z+float(pad.get_meta("half_depth"))-depth)/_height
 			_reach_for(i,target,reach)
+		# At the aisle extend the free palm toward the shelf before taking
+		# the reserved copy. At the register relax as the clerk takes it.
+		if i==1 and _browse>0 and not playing:
+			_reach_for(i,Vector3(.087,.302,.483),_browse*(1.0-reach))
 		if _playing>0:
 			var controller := Vector3(sign_x*.113, 1.087, .462)/_height - Vector3.UP*HIP_HEIGHT
 			_reach_for(i,controller,_playing)
 		var upright := (_arms[i].basis*_forearms[i].basis).inverse()
-		var wrist := Basis.IDENTITY.slerp(upright, reach)
+		var wrist := Basis.IDENTITY.slerp(upright, maxf(reach,_browse if i==1 else 0.0))
 		if _playing>0:
 			var tap := .85+.11*sin(_time*13+i*2)
 			wrist = wrist.slerp(upright*Basis(Vector3.RIGHT,tap),_playing)

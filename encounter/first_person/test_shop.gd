@@ -41,7 +41,24 @@ func button(node, cmd: String):
 	return null
 
 
+func input_ready(cmd: String) -> bool:
+	# The OS can deliver focus after the first few rendered frames. The
+	# shop correctly ignores clicks while paused. Never repeat a sent tap.
+	if DisplayServer.get_name() != "headless":
+		var deadline := Time.get_ticks_msec() + 5000
+		while s.paused or not root.has_focus():
+			if Time.get_ticks_msec() >= deadline:
+				check(false,"Window unavailable before " + cmd)
+				quit(1)
+				return false
+			await process_frame
+			if not s.paused and root.has_focus():
+				await frames(3)
+	return true
+
+
 func click(cmd: String):
+	if not await input_ready(cmd): return
 	var b = button(s.hud,cmd)
 	check(b!=null and not b.disabled,"Button available: "+cmd)
 	if not b: return

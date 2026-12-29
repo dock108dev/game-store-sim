@@ -1,5 +1,5 @@
 extends SceneTree
-## Scripted seed 7 path through 54 days of the first-person store.
+## Scripted seed 7 path through 82 days of the first-person store.
 ## Review only. No grants, debug purchases or writes to the player's shop.
 ## godot --headless --path encounter --script res://first_person/test_growth.gd
 ## The printed directory holds snapshots and a daily ledger in integer cents.
@@ -9,6 +9,7 @@ var store := Store.new()
 var output: String
 var failed := false
 var firsts := {}
+var expanded_on := 0
 
 
 func check(ok: bool, label: String) -> bool:
@@ -52,21 +53,31 @@ func prepare_first_week():
 
 func prepare_growth():
 	var d := store.data
-	for id in ["rack", "posters", "plants", "signs", "demo", "expand", "link", "remodel"]:
+	if d.day % 7 == 4 and d.cash >= 8100:
+		for part in ["gx", "pad"]:
+			var reserve := int("demo" in d.upgrades) + int("link" in d.upgrades) if part == "gx" else 0
+			if d.items.values().filter(func(x): return x.product == part).size() <= reserve:
+				check(store.order(part, 1), "Sunday console set")
+	for id in ["rack", "demo", "expand", "link", "remodel", "posters", "plants", "signs"]:
 		if id in d.upgrades:
 			continue
-		var reserve := 17000 if d.day % 7 in [0, 6] else 9500
-		if d.cash - store.upgrades[id].cost >= reserve and d.rep >= store.upgrades[id].rep:
+		var reserve := 24000 if d.day % 7 in [0, 6] else 16000
+		if d.cash - store.upgrades[id].cost >= reserve and store.can_upgrade(id):
 			check(store.upgrade(id), "buy " + id)
+			if id == "expand": expanded_on = d.day
 	for p in store.catalog:
 		var title: Dictionary = store.catalog[p]
 		if not title.active or title.release > d.day or title.type != "Game":
 			continue
 		var stock: int = d.items.values().filter(func(x): return x.product == p and x.kind == "new").size()
+		# Avoid buying duplicates of idle games or filling the floor with
+		# back orders that will crowd out new launches.
+		if title.release < d.day and p != "curb" and d.items.size() >= store.capacity() - 2:
+			continue
 		var target := 1
 		if p == "curb":
 			target = 4 if "expand" in d.upgrades else (3 if "demo" in d.upgrades else 2)
-		if stock < target and d.cash >= title.cost + (9000 if d.day % 7 == 0 else 0):
+		if stock < target and d.cash >= title.cost + (18500 if d.day % 7 in [0,6] else 12500 if d.day % 7 == 5 else 0):
 			check(store.order(p, 1), "order " + p)
 	var consoles: int = d.items.values().filter(func(x): return x.product == "gx").size()
 	if "demo" in d.upgrades and d.cash >= 17500 and consoles < (2 if "expand" in d.upgrades else 1):
@@ -77,6 +88,16 @@ func stock_and_book():
 	var d := store.data
 	if d.items.values().any(func(x): return x.location == "box"):
 		check(store.receive(), "unpack")
+	if d.day > 7 and d.day % 7 == 5:
+		# Make room in the top row for a two-slot set and its spare pad.
+		for key in d.items:
+			if d.items[key].slot in [0,1,2]:
+				check(store.pick(key) and store.pick(""), "Clear shelf")
+		for part in ["gx","pad"]:
+			for key in d.items:
+				if d.items[key].location=="backroom" and d.items[key].product==part:
+					check(store.pick(key) and store.price(store.catalog[part].reference) and store.stock(), "Display set")
+					break
 	if "demo" in d.upgrades and store.assign_demo():
 		var options := store.event_options()
 		options.reverse()
@@ -90,7 +111,9 @@ func stock_and_book():
 		var x = d.items[id]
 		if x.location != "backroom" or x.available_day > d.day or store.free_slot() < 0:
 			continue
-		if (d.day == 1 and int(id) > 3) or (d.day > 7 and x.product == "gx"):
+		if x.product == "gx" and d.day > 7 and (d.day % 7 != 5 or not range(store.capacity()).any(func(n): return store.fits(n,2))):
+			continue
+		if d.day == 1 and int(id) > 3:
 			continue
 		var cents := store.resale(x.product, x.condition)
 		check(store.pick(id) and store.price(cents) and store.stock(), "display " + id)
@@ -104,7 +127,8 @@ func serve():
 		if d.seller.status == "ready":
 			if d.day == 1 or d.day > 7:
 				check(store.inspect_trade(), "inspect")
-				if d.cash >= d.seller.floor:
+				var total: int = d.seller.floor + d.seller.parts
+				if d.seller.floor and d.cash >= total and (d.day == 1 or (d.seller.product == "curb" and d.items.values().filter(func(u): return u.kind == "used").size() < 3)):
 					check(store.offer(d.seller.floor) and store.purchase_used(), "trade")
 				else:
 					check(store.refuse(), "pass")
@@ -151,7 +175,7 @@ func _initialize():
 	ledger.store_csv_line(["day", "opening", "rep_at_open", "sold", "sales", "gross", "spend_incl_fee",
 		"event", "fee", "racers", "tickets", "rent", "cash", "rep", "hosted", "cups", "gear_ids", "upgrades"])
 	store.data.seed = 7
-	for day in range(1, 55):
+	for day in range(1, 83):
 		if not resume():
 			break
 		var rep: int = store.data.rep
@@ -172,7 +196,7 @@ func _initialize():
 		for id in gear:
 			check(d.items[id].location == "backroom", "recover " + id)
 		var fee: int = Store.EVENTS[d.event].cost if d.event else 0
-		check(d.phase == "report" and d.rent == (15000 if day % 7 == 0 else 0), "solvent")
+		check(d.phase == "report" and d.rent == ((18500 if expanded_on and day - expanded_on >= 7 else 15000) if day % 7 == 0 else 0), "solvent")
 		check(d.cash == d.opening_cash + d.revenue + d.event_income - d.spent - d.rent, "balance")
 		var row := [day, d.opening_cash, rep, d.sold, d.revenue, d.margin, d.spent, d.event, fee,
 			d.attendance, d.event_income, d.rent, d.cash, d.rep, d.events_hosted, d.cups,
@@ -181,8 +205,9 @@ func _initialize():
 		if not check(store.advance(), "next morning"):
 			break
 	ledger.close()
-	check(resume() and store.data.day == 55 and store.data.cash == 24800, "reopen")
-	check(firsts == {"qualifier":35, "lan":47, "cup":48, "remodeled":54}, "milestones")
+	print("Ending ", store.data.cash, " on ", store.data.day)
+	check(resume() and store.data.day == 83 and store.data.cash == 63100, "reopen")
+	check(firsts == {"qualifier":35, "lan":67, "cup":68, "remodeled":75}, "milestones")
 	print("Firsts ", firsts)
 	if not failed:
 		print("PASS earned progression")

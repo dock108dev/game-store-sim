@@ -3,7 +3,7 @@ extends Node3D
 const Interior = preload("res://first_person/interior.gd")
 const Art = preload("res://first_person/fixtures.gd")
 const EYE = 1.59
-const HOME = Vector3(.06,EYE,3.24)
+const HOME = Vector3(-.10,EYE,4.05)
 var camera := Camera3D.new()
 var room: Node3D
 var stock: Node3D
@@ -21,7 +21,7 @@ var turn: Tween
 var lights := DirectionalLight3D.new()
 var obstacles: Array[Rect2] = []
 var bounds := Rect2()
-var initial_angle := Vector3(-.145,-.025,0)
+var initial_angle := Vector3(-.105,.018,0)
 var path := PackedVector3Array()
 var look_at_end: Vector3
 var carrying_key := ""
@@ -32,6 +32,8 @@ var targets := {}
 var nav: AStarGrid2D
 var guests: Array[Rect2] = []
 var league: Node3D
+var _reserved: Node3D
+var _booking := []
 var overheads: Array[OmniLight3D] = []
 
 
@@ -49,8 +51,14 @@ func _ready():
 	env.background_color = Color("ddedff")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("f4f3ff")
-	env.ambient_light_energy = .44
+	env.ambient_light_energy = .39
 	camera.environment = env
+	# A cool skylight from the mall separates skin and hair from the walls.
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-27,132,0)
+	rim.light_color = Color("b8d9ff")
+	rim.light_energy = .28
+	add_child(rim)
 	add_child(lights)
 	lights.rotation_degrees = Vector3(-55,-24,0)
 	lights.light_color = Color("fff3de")
@@ -60,13 +68,20 @@ func _ready():
 	lights.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 
 
-func rebuild(upgrades: Array):
+const Plan = preload("res://first_person/floor_plan.gd")
+var plan := {}
+var bays := []
+
+
+func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false):
+	plan = layout.duplicate(true)
+	bays = Plan.fixtures(upgrades)
 	if room:
 		room.queue_free()
 	room = Node3D.new()
 	add_child(room)
 	var interior = Interior.new(room)
-	interior.build(upgrades)
+	interior.build(upgrades,plan,wood,plaque)
 	var props = preload("res://first_person/props.gd").new()
 	room.add_child(props)
 	props.build(upgrades)
@@ -77,9 +92,10 @@ func rebuild(upgrades: Array):
 		var lamp = OmniLight3D.new()
 		lamp.position = p
 		lamp.light_color = Color("fff2dd") if p.z>1 else Color("e1efff")
+		if wood: lamp.light_color = Color("ffcb89")
 		lamp.omni_range = 5
 		lamp.light_energy = .75 if p.z>=0 else (.52 if "posters" in upgrades else .24)
-		lamp.shadow_enabled = is_equal_approx(p.z,.01)
+		lamp.shadow_enabled = is_equal_approx(p.z,.01) and not OS.has_feature("mobile")
 		room.add_child(lamp)
 		overheads.append(lamp)
 	terminal = interior.screen
@@ -98,13 +114,12 @@ func rebuild(upgrades: Array):
 		"trade": [Vector3(-3.65,EYE,2.48),Vector3(-1.5,1.37,2.52)],
 		"home": [HOME,HOME + Basis.from_euler(initial_angle)*Vector3.FORWARD]
 	}
-	var count = 4 if "expand" in upgrades else (2 if "rack" in upgrades else 1)
-	for i in count:
-		var body := Interior.rack_bounds(i)
+	for i in bays:
+		var frame := Plan.transform(i,plan)
+		var body := Plan.body(i,plan)
 		obstacles.append(Rect2(body.position.x,body.position.z,body.size.x,body.size.z).grow(.265))
-		var center := body.get_center()
-		var eye := Vector3(center.x,EYE,body.end.z+.84)
-		targets["rack"+str(i)] = [eye,Vector3(center.x,1.125,body.end.z)]
+		var local: Vector3 = Interior.BAYS[i]
+		targets["rack"+str(i)] = [frame*(local+Vector3(0,EYE,1.147)),frame*(local+Vector3(0,1.125,.307))]
 	if "demo" in upgrades:
 		obstacles.append(Rect2(3.21,-.72,1.3,1.44))
 		targets.demo = [Vector3(2.44,EYE,0),Interior.DEMO+Vector3.UP*1.42]
@@ -142,29 +157,44 @@ func clear(point: Vector2) -> bool:
 	return true
 
 
-func show_league(attendance: int, linked: bool, cup: bool):
-	if (attendance > 0) == is_instance_valid(league):
+func show_league(attendance: int, linked: bool, cup: bool, booked := 0):
+	# Exactly one set of screens per paid booking, including cold resumes.
+	var details := [maxi(booked,attendance), linked, cup]
+	var was_live := is_instance_valid(league)
+	if _booking != details:
+		if _reserved:
+			league = null
+			_reserved.free()
+			_reserved = null
+		_booking = details
+		if details[0]:
+			_reserved = preload("res://first_person/league.gd").new()
+			add_child(_reserved)
+			_reserved.build(details[0],linked,cup)
+	if (attendance and league == _reserved) or (not attendance and not was_live):
 		return
 	path.clear()
 	guests.clear()
-	# Switch off the sales floor lights for the CRTs and restore them after the last lap.
+	# Dim the sales floor lights for the CRTs and restore them after the last lap.
 	for lamp in overheads:
-		lamp.visible = not attendance
+		if attendance:
+			if not was_live:
+				lamp.set_meta("day_energy",lamp.light_energy)
+			lamp.light_energy = .015
+		else:
+			lamp.light_energy = lamp.get_meta("day_energy",lamp.light_energy)
 	lights.light_energy = .08 if attendance else .21
 	var env = camera.environment
 	env.ambient_light_color = Color("a3bafa") if attendance else Color("f4f3ff")
-	env.ambient_light_energy = .31 if attendance else .44
+	env.ambient_light_energy = .31 if attendance else .39
 	if attendance:
-		var night = preload("res://first_person/league.gd").new()
-		league = night
-		add_child(night)
-		night.build(attendance,linked,cup)
-		for point in night.positions:
+		league = _reserved
+		league.admit()
+		for point in league.positions:
 			guests.append(Rect2(point.x-.32,point.z-.32,.64,.64))
 		camera.position = Vector3(.83,EYE,-.55)
 		camera.look_at(Vector3(4.04,1.85,-1.5 if linked else -.78))
 	else:
-		league.queue_free()
 		league = null
 	_rebuild_routes()
 
@@ -249,11 +279,17 @@ func sync(data: Dictionary):
 			var game := Art.unit(item)
 			stock.add_child(game)
 			var width := Art.footprint(item.product)
-			game.position = Interior.slot_position(item.slot,width)
+			var frame := Plan.transform(item.slot/8,plan)
+			game.transform = frame*Transform3D(Basis.IDENTITY,Interior.slot_position(item.slot,width))
 			slots[id] = game.position
 			var price_pos := Interior.slot_position(item.slot)+Vector3(.012,-.114,Interior.RAIL+.018)
+			art.local = frame
 			art.sign_text(price_pos,"$%.2f"%(item.price*.01),.024,Art.INK)
-		if item.location=="backroom" and id!=data.carried and back<(3 if boxes else 9):
+			if data.get("hold",{}).get("unit")==id:
+				var tab := price_pos+Vector3(-.012,.043,.004)
+				art.box(tab,Vector3(.149,.036,.002),Art.YELLOW)
+				art.sign_text(tab+Vector3(0,0,.002),"%s #%s"%[data.hold.name,id],.017,Art.INK).name = "Pickup"
+		if item.location=="backroom" and id!=data.carried and id not in data.get("stack",[]) and back<(3 if boxes else 9):
 			var copy = Art.unit(item)
 			stock.add_child(copy)
 			copy.position = Interior.TABLE+Vector3(-.55+(back%3)*.325,1.068,.24-floorf(back/3.0)*.19)
@@ -282,7 +318,7 @@ func sync(data: Dictionary):
 			flipped = false
 			held = Art.unit(item)
 			camera.add_child(held)
-			add_hand(item.product=="gx")
+			add_hand(held.has_meta("console"))
 			for mesh in held.find_children("*","GeometryInstance3D",true,false):
 				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			frame_hand()
@@ -336,12 +372,24 @@ func flip():
 
 
 func scan(package: Node3D):
-	package.rotation = Vector3(-PI/2,-PI/2,0)
-	package.position = Interior.TILL+Vector3(.44,1.29,0)
+	# Take the front-facing copy from the customer's grip, then turn the
+	# reverse barcode down over the laser. Timing never drives the ledger.
+	package.rotation = Vector3(0,-PI/2,0)
+	package.position = Interior.TILL+Vector3(.54,1.246,-.079)
+	preload("res://first_person/hand.gd").attach(package,package.has_meta("console"),sleeve,true)
 	var level := 1.102 + float(package.get_meta("half_depth",.0095))
 	var pass_over := package.create_tween()
-	pass_over.tween_property(package,"position",Interior.TILL+Vector3(.12,level+.032,0),.16)
+	var grip := package.get_node("Grip")
+	# Rotate at the wrist so the sleeve extends back to the player through
+	# the turn, rather than swinging down into the checkout counter.
+	for hand in grip.get_children():
+		hand.rotation.x = -PI/2
+		pass_over.parallel().tween_property(hand,"rotation:x",0,.24).set_trans(Tween.TRANS_SINE)
+	pass_over.parallel().tween_property(package,"position",Interior.TILL+Vector3(.12,level+.054,0),.24)
+	pass_over.parallel().tween_property(package,"rotation:x",-PI/2,.24).set_trans(Tween.TRANS_SINE)
 	pass_over.tween_property(package,"position",Interior.TILL+Vector3(0,level,0),.14).set_trans(Tween.TRANS_SINE)
+	pass_over.tween_property(grip,"position",Vector3(.04,-.18,.032),.13)
+	pass_over.tween_callback(grip.hide)
 
 
 func highlight(slot: int, width := 1):
@@ -357,5 +405,5 @@ func highlight(slot: int, width := 1):
 	highlight_mesh.visible = slot >= 0
 	if slot >= 0:
 		var bounds := Interior.slot_bounds(slot,width)
-		highlight_mesh.position = bounds.get_center()+Vector3(0,-.137,Interior.RAIL+.019)
+		highlight_mesh.transform = Plan.transform(slot/8,plan)*Transform3D(Basis.IDENTITY,bounds.get_center()+Vector3(0,-.137,Interior.RAIL+.019))
 		highlight_mesh.scale = Vector3(bounds.size.x,.012,.009)

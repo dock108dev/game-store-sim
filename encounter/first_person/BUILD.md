@@ -17,6 +17,8 @@ python3 encounter/scripts/export_ios.py "$out" --bundle com.yourname.replayjunct
 open "$out/ReplayJunction.xcodeproj"
 ```
 
+The native app requires iOS 15.0 or later. The 27.2 device SDK requires at least 15.0, above the pinned Godot (14.0) and MoltenVK (13.0) device objects. The preset supplies the target and the exporter verifies it for both project and app configurations. Do not pass a deployment target override.
+
 The script uses **Shop iOS** with **Export Project Only** and Debug. It points the shared scheme at the generated app target, clears the placeholder team and sets your bundle ID in the local project. It checks the privacy resources and icons and launches the game pack in desktop Godot with a disposable save. Look for **Verified shop, starter save and app icons** followed by a PCK checksum. Keep the adjacent PCK, frameworks and resources together. Godot requires a placeholder to export. Leave the checked-in preset alone and keep signing information local. Do not use the generated `export_options.plist` to distribute an app.
 
 1. Connect and unlock your iPhone. Trust the Mac and finish pairing in Xcode’s **Devices and Simulators**. If prompted, enable **Settings → Privacy & Security → Developer Mode**, restart and confirm.
@@ -40,7 +42,7 @@ xcodebuild -project ReplayJunction.xcodeproj -scheme ReplayJunction \
   -derivedDataPath "$out/DerivedData" CODE_SIGNING_ALLOWED=NO build
 ```
 
-Expect the **ReplayJunction** scheme, **arm64** twice and **BUILD SUCCEEDED**. Record that result, the source revision, template and Xcode versions in [#20](https://github.com/dock108dev/game-store-sim/issues/20). An unsigned build cannot run on the phone. If export fails or the scheme is missing, close Xcode, check the engine and template versions and export to another new folder. Reuse the bundle ID and select your team again. Avoid overlaying an existing project or copying target IDs from another export.
+Expect the **ReplayJunction** scheme, **arm64** twice and **BUILD SUCCEEDED**. Record that result, the source revision, template and Xcode versions in [#58](https://github.com/dock108dev/game-store-sim/issues/58). An unsigned build cannot run on the phone. If export fails or the scheme is missing, close Xcode, check the engine and template versions and export to another new folder. Reuse the bundle ID and select your team again. Avoid overlaying an existing project or copying target IDs from another export.
 
 - **Wrong command line tools**. In Xcode’s **Settings → Locations** select the installed full Xcode and confirm `xcrun --sdk iphoneos --show-sdk-version` returns a version. If the phone appears as unavailable, check that Xcode supports its OS.
 - **No profile or team**. Confirm the Apple Account, Personal Team, automatic signing, connected device and unique bundle ID. If your account has reached a free provisioning limit, check the [membership comparison](https://developer.apple.com/support/compare-memberships/) before retrying. Changing the ID creates a separate app and save container.
@@ -73,6 +75,16 @@ xcrun simctl launch "$device" "$bundle"
 Select iPhone Duo in Device Hub. Use **Closed**, **Partially Open** and **Open** below the phone. Drag the stick to walk and drag the room to look. Try unpacking, picking up Curb, lowering its sticker to $19, placing it and opening. Scan Alex's case, close and reopen the Duo. Expect an unpaid $75 balance and **Charge $19**. Charge once and relaunch. Expect $94, one sale and five copies left.
 
 The simulator target packages the Shop Web export inside a local WKWebView. It loads bundled files at `replay://shop/index.html` without a server. WebKit storage belongs to this app and origin. Deleting the app can erase that save. The script runs the existing Shop iOS export for its checks and app icons. Its signing message applies only to the separate device project. Simulator play does not establish native iOS storage, device performance or signing.
+
+### Recover a stalled simulator
+
+Keep the app installed. The simulator withholds taps until the Web export has started, WebGL has a context and the view shows a nonuniform frame. A startup timeout (30 seconds), later display stall, context loss or WebKit process failure opens the native retry screen. Tap the main message to reopen the same local save. If audio startup repeatedly times out, **Reopen without sound** bypasses Web Audio for this session only. The next ordinary launch tries sound again. Recovery depends on the last successful save. A timeout alone cannot identify an audio fault.
+
+Compare the same simulator binary using the regular launch above and this diagnostic control. Capture the first visible frame, rotate and interrupt the game before and after payment. Confirm an unpaid $75 scan can resume or be rescanned, then reopen at $95 with one receipt for a $20 sale. Record normal and silent results separately. For a Duo screenshot select the active display listed by `xcrun simctl io "$device" enumerate`.
+
+```sh
+xcrun simctl launch --terminate-running-process "$device" "$bundle" --silent-diagnostic
+```
 
 ### Native arm64 simulator diagnosis
 

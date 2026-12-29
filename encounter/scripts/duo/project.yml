@@ -12,6 +12,13 @@ targets:
   Duo:
     type: application
     platform: iOS
+    # One persistent WebKit store and one window own the simulator save.
+    info:
+      path: Info.plist
+      properties:
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: {}
     sources:
       - Sources
       - path: web
@@ -20,6 +27,5 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(DUO_BUNDLE_ID)
         INFOPLIST_KEY_CFBundleDisplayName: Replay Junction
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

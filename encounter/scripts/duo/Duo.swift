@@ -21,30 +21,184 @@ final class App: UIResponder, UIApplicationDelegate {
     }
 }
 
-final class Shop: UIViewController {
+final class Shop: UIViewController, WKNavigationDelegate {
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
+    private var web: WKWebView?
+    private let curtain = UIButton(type: .system)
+    private let quiet = UIButton(type: .system)
+    private var checking = false
+    private var deadline = Date.distantPast
+    private var watchdog: Timer?
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        view.backgroundColor = .black
+        curtain.backgroundColor = UIColor(red: 0.06, green: 0.13, blue: 0.2, alpha: 1)
+        curtain.setTitleColor(.white, for: .normal)
+        curtain.titleLabel?.numberOfLines = 0
+        curtain.titleLabel?.textAlignment = .center
+        curtain.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        curtain.addTarget(self, action: #selector(start), for: .touchUpInside)
+        view.addSubview(curtain)
+        fit(curtain)
+        quiet.setTitle("Reopen without sound", for: .normal)
+        quiet.setTitleColor(.systemYellow, for: .normal)
+        quiet.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        quiet.addTarget(self, action: #selector(startQuietly), for: .touchUpInside)
+        quiet.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(quiet)
+        NSLayoutConstraint.activate([
+            quiet.centerXAnchor.constraint(equalTo: curtain.centerXAnchor),
+            quiet.bottomAnchor.constraint(equalTo: curtain.bottomAnchor, constant: -20),
+            quiet.heightAnchor.constraint(greaterThanOrEqualToConstant: 48)
+        ])
+        openShop(silent: ProcessInfo.processInfo.arguments.contains("--silent-diagnostic"))
+        watchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.inspect()
+        }
+    }
+
+    private func fit(_ child: UIView) {
+        child.translatesAutoresizingMaskIntoConstraints = false
+        let safe = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            child.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            child.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            child.topAnchor.constraint(equalTo: safe.topAnchor),
+            child.bottomAnchor.constraint(equalTo: safe.bottomAnchor)
+        ])
+    }
+
+    @objc private func start() { openShop(silent: false) }
+    @objc private func startQuietly() { openShop(silent: true) }
+
+    private func openShop(silent: Bool) {
+        guard web == nil else { return }
+        quiet.isHidden = true
+        curtain.isEnabled = false
+        curtain.setTitle("Opening Replay Junction…", for: .normal)
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(Assets(), forURLScheme: "replay")
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
-        let web = WKWebView(frame: .zero, configuration: config)
-        web.scrollView.isScrollEnabled = false
-        web.scrollView.contentInsetAdjustmentBehavior = .never
-        web.translatesAutoresizingMaskIntoConstraints = false
-        view.backgroundColor = .black
-        view.addSubview(web)
-        let safe = view.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([
-            web.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
-            web.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
-            web.topAnchor.constraint(equalTo: safe.topAnchor),
-            web.bottomAnchor.constraint(equalTo: safe.bottomAnchor)
-        ])
-        web.load(URLRequest(url: URL(string: "replay://shop/index.html")!))
+        // A diagnostic run can isolate the simulator audio path without touching host audio.
+        if silent {
+            config.userContentController.addUserScript(WKUserScript(
+                source: "window.AudioContext = window.webkitAudioContext = undefined;",
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        // Stop dispatch in the page immediately on a WebGL loss, even
+        // between native probes. A lost context is never reused.
+        config.userContentController.addUserScript(WKUserScript(source: """
+            window.addEventListener('webglcontextlost', () => {
+                window.replayDisplayLost = true;
+                const block = event => event.stopImmediatePropagation();
+                for (const name of ['pointerdown','pointerup','touchstart','touchend',
+                                    'mousedown','mouseup','click','keydown','keyup']) {
+                    window.addEventListener(name, block, true);
+                }
+            }, true);
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let shop = WKWebView(frame: .zero, configuration: config)
+        shop.scrollView.isScrollEnabled = false
+        shop.scrollView.contentInsetAdjustmentBehavior = .never
+        shop.navigationDelegate = self
+        shop.isUserInteractionEnabled = false
+        view.insertSubview(shop, belowSubview: curtain)
+        fit(shop)
+        web = shop
+        checking = false
+        deadline = Date().addingTimeInterval(30)
+        shop.load(URLRequest(url: URL(string: "replay://shop/index.html")!))
     }
+
+    // WebKit can keep dispatching taps after the GPU process goes away.
+    // Probe the displayed surface too, even when JavaScript is responsive.
+    private func inspect() {
+        guard let shop = web else { return }
+        guard view.window?.windowScene?.activationState == .foregroundActive else {
+            deadline = Date().addingTimeInterval(30)
+            shop.isUserInteractionEnabled = false
+            return
+        }
+        if Date() > deadline { return stop(shop, "Display timeout") }
+        // A GPU crash can leave a snapshot pending for several seconds.
+        // Stop accepting taps on the first missed probe, before the retry timeout.
+        guard !checking, !shop.isLoading else {
+            shop.isUserInteractionEnabled = false
+            return
+        }
+        checking = true
+        shop.evaluateJavaScript("""
+            (() => {
+                if (window.replayDisplayLost) return "lost";
+                if (document.getElementById("status")) return "starting";
+                const gl = document.getElementById("canvas")?.getContext("webgl2");
+                return gl && !gl.isContextLost() ? "ready" : "lost";
+            })()
+            """) { [weak self] value, error in
+            guard let self, shop === self.web else { return }
+            if error != nil || value as? String == "lost" { return self.stop(shop, "Renderer unavailable") }
+            guard value as? String == "ready" else { self.checking = false; return }
+            let settings = WKSnapshotConfiguration()
+            settings.snapshotWidth = 48
+            settings.afterScreenUpdates = false
+            shop.takeSnapshot(with: settings) { [weak self] image, _ in
+                guard let self, shop === self.web else { return }
+                self.checking = false
+                guard self.view.window?.windowScene?.activationState == .foregroundActive else { return }
+                guard let surface = image?.cgImage, self.visible(surface) else {
+                    shop.isUserInteractionEnabled = false
+                    if self.curtain.isHidden { self.stop(shop, "Display interrupted") }
+                    return
+                }
+                if !self.curtain.isHidden { NSLog("Replay Junction display ready") }
+                self.deadline = Date().addingTimeInterval(8)
+                shop.isUserInteractionEnabled = true
+                self.curtain.isHidden = true
+            }
+        }
+    }
+
+    private func visible(_ frame: CGImage) -> Bool {
+        var gray = [UInt8](repeating: 0, count: 16 * 16)
+        return gray.withUnsafeMutableBytes { pixels in
+            guard let context = CGContext(data: pixels.baseAddress, width: 16, height: 16,
+                bitsPerComponent: 8, bytesPerRow: 16, space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.draw(frame, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+            return Int(pixels.max() ?? 0) - Int(pixels.min() ?? 0) > 12
+        }
+    }
+
+    private func stop(_ shop: WKWebView, _ reason: String) {
+        guard shop === web else { return }
+        NSLog("Replay Junction stopped: %@", reason)
+        web = nil
+        shop.isUserInteractionEnabled = false
+        shop.navigationDelegate = nil
+        shop.stopLoading()
+        shop.removeFromSuperview()
+        curtain.setTitle(reason + "\nTap to reopen your saved shop", for: .normal)
+        quiet.isHidden = false
+        curtain.isEnabled = true
+        curtain.isHidden = false
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        stop(webView, "Web process stopped")
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        stop(webView, "Shop unavailable")
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        stop(webView, "Shop could not start")
+    }
+
+    deinit { watchdog?.invalidate() }
 }
 
 final class Assets: NSObject, WKURLSchemeHandler {

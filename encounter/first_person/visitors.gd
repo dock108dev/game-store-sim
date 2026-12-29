@@ -4,10 +4,10 @@ extends RefCounted
 const LINE_LIMIT = 3
 const LINE_STEP = 0.45
 # Seconds per leg on each of Crowd's four rack routes.
-const DEMO_BROWSE := [4.5, 3.6, 6.8, 5.8]
-const ENTRY = [2.65, 3.65, 5.2, 4.55]
-const TO_COUNTER = [1.05, 1.9, 2.05, 2.75]
-const FROM_RACK = [2.8, 4.0, 4.6, 5.3]
+const DEMO_BROWSE := [4.5, 3.6, 6.8, 5.8, 6.2, 6.1, 5.1]
+const ENTRY = [2.65, 3.65, 5.2, 4.55, 4.8, 4.2, 3.7]
+const TO_COUNTER = [1.05, 1.9, 2.05, 2.75, 1.4, 1.1, 1.25]
+const FROM_RACK = [2.8, 4.0, 4.6, 5.3, 4.7, 4.4, 3.8]
 var state
 
 
@@ -21,7 +21,10 @@ func step(delta: float) -> void:
 	while delta > 0.0:
 		var dt := minf(delta, 0.05)
 		delta -= dt
+		var prior_tick := floori(state.data.clock / 3.0)
 		state.data.clock += dt
+		if state.data.clerk and floori(state.data.clock / 3.0) != prior_tick:
+			state.clerk_stock()
 		for id in state.data.customers:
 			_buyer(id, state.data.customers[id], dt)
 		_seller(state.data.seller, dt)
@@ -102,24 +105,31 @@ func people() -> Array:
 			"browsing": route = "browse"
 			"queued": route = "queue" if c.t == 1.0 else "to_counter"
 			"leaving": route = "out"
-		var unit = state.data.items.get(c.item, {})
-		var extra = state.data.items[c.basket[1]] if c.basket.size() > 1 else {}
+		# Preserve basket order including repeated products. A paid buyer carries
+		# the receipt lines on the way out after Store retires the live IDs.
+		var lines := []
+		for key in c.basket:
+			var item: Dictionary = state.data.items[key].duplicate()
+			item.id = key
+			lines.append(item)
 		if c.decision == "sold":
 			for receipt in state.data.receipts:
 				if receipt.id == id:
-					unit = _sold_copy(receipt.lines[0])
-					if receipt.lines.size() == 2:
-						extra = _sold_copy(receipt.lines[1])
+					for line in receipt.lines:
+						lines.append(_sold_copy(line))
+					break
+		var unit = lines[0] if lines else {}
+		var extra = lines[1] if lines.size()>1 else {}
 		result.append({
-			"id": id, "appearance": c.appearance, "product": c.product,
+			"id": id, "name": c.name, "appearance": c.appearance, "product": c.product,
 			"fixture": c.fixture, "slot": state.data.queue.find(id), "line": c.line,
-			"demo":c.demo, "unit":unit, "extra":extra, "from_till":c.decision in ["sold","declined"],
+			"lines":lines, "scanned":c.scanned, "demo":c.demo, "unit":unit, "extra":extra, "from_till":c.decision in ["sold","declined"],
 			"carrying": c.decision in ["buy","sold"], "route": route, "t": c.t,
 		})
 	var row: Dictionary = state.data.seller
 	if not row.is_empty() and row.t > 0.0:
 		result.append({
-			"id": "seller-%d" % state.data.day, "appearance": 6 if row.name == "Sam" else 5, "product": row.product,
+			"id": "seller-%d" % state.data.day, "name": row.name, "appearance": 6 if row.name == "Sam" else 5, "product": row.product,
 			"unit":{"product":row.product,"kind":"used","condition":row.condition,"price":0},
 			"fixture": 0, "slot": -1, "line": -1.0, "carrying": row.status != "completed",
 			"route": "seller", "t": row.t,
