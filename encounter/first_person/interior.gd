@@ -97,6 +97,7 @@ func shell(back: float):
 	var polish := ShaderMaterial.new()
 	polish.shader = preload("res://first_person/vinyl.gdshader")
 	polish.set_shader_parameter("tiles", SURFACES)
+	polish.set_shader_parameter("glare", not OS.has_feature("mobile"))
 	polish.set_shader_parameter("refinished", remodeled)
 	polish.set_shader_parameter("rear", back)
 	# One small, repeatable texture per session. No sampling gameplay RNG.
@@ -203,6 +204,22 @@ func rear_wall():
 		stripe(9,0)
 	else:
 		bare_wall(9,0)
+	# Permanent fittings of the rented unit. Purchased decor stays optional.
+	if not signs:
+		box(Vector3(0,2.594,.028),Vector3(9,.133,.055),Color("23566b"))
+		box(Vector3(0,2.50,.026),Vector3(9,.022,.05),Color("d88030"))
+		box(Vector3(0,2.67,.034),Vector3(9,.016,.061),METAL)
+	# Fire-rated service door, outside the poster and fixture footprints.
+	var door := Vector3(3.80,1.112,.04)
+	box(door,Vector3(1.12,2.224,.076),INK)
+	box(door+Vector3.BACK*.048,Vector3(1.03,2.17,.038),Color("496075"))
+	box(door+Vector3(0,-.899,.071),Vector3(.972,.319,.01),METAL)
+	box(door+Vector3(0,.497,.071),Vector3(.594,.18,.012),INK)
+	sign_text(door+Vector3(0,.497,.079),"STAFF ONLY",.082,WHITE)
+	box(door+Vector3(.408,-.076,.076),Vector3(.087,.278,.033),METAL)
+	box(door+Vector3(.343,-.053,.128),Vector3(.165,.033,.067),TRIM)
+	for y in [.27,1.13,1.97]:
+		box(Vector3(3.278,y,.102),Vector3(.034,.138,.042),METAL)
 	if not signs and not remodeled:
 		# The return grille sits above the top of a purchased poster.
 		var grille := Vector3(-2.24,2.96,.03)
@@ -211,6 +228,29 @@ func rear_wall():
 		for n in range(-4,5):
 			face(surface(null),local*(grille+Vector3(0,n*.028,.031)),
 				local.basis.x*.84,Vector3.UP*.018,METAL)
+	if not posters:
+		# Square quartz clock and cork bulletin board in the starter lease.
+		var clock := Vector3(-1.62,1.984,.049)
+		box(clock,Vector3(.48,.48,.092),INK)
+		box(clock+Vector3.BACK*.046,Vector3(.424,.424,.011),WHITE)
+		for i in 12:
+			var turn := Basis(Vector3.BACK,i*PI/6)
+			box(clock+turn*Vector3(0,.173,.055),Vector3(.015,.051,.005),INK,turn)
+		box(clock+Vector3(-.042,.039,.066),Vector3(.022,.145,.009),INK,Basis(Vector3.BACK,.84))
+		box(clock+Vector3(.077,.033,.077),Vector3(.014,.181,.008),RED,Basis(Vector3.BACK,-1.17))
+		box(clock+Vector3.BACK*.084,Vector3(.028,.028,.018),INK)
+		var notice := Vector3(1.852,1.441,.046)
+		box(notice,Vector3(1.38,.945,.083),Color("654932"))
+		box(notice+Vector3.BACK*.039,Vector3(1.293,.854,.018),Color("bb8049"))
+		for i in 5:
+			var pin := notice+Vector3(-.428+(i%3)*.417,.181-floorf(i/3.0)*.392,.056)
+			var skew := Basis(Vector3.BACK,.12*sin(i*2.02))
+			box(pin,Vector3(.285,.333,.004),[WHITE,YELLOW,TRIM,Color("79c5da"),WHITE][i],skew)
+			box(pin+skew*Vector3(0,.139,.008),Vector3(.019,.019,.015),RED)
+			for j in 5:
+				box(pin+skew*Vector3(0,.077-j*.033,.003),Vector3(.195,.015 if j==0 else .005,.002),SHELF,skew)
+		sign_text(notice+Vector3(.412,-.112,.06),"JAN",.083,WHITE,true)
+		sign_text(notice+Vector3(.412,-.238,.06),"2003",.088,WHITE)
 	if posters:
 		for i in 3:
 			poster((i-1)*2.52,i,1.49,1.24)
@@ -228,6 +268,9 @@ func side_wall(back: float, left: bool, booth := false):
 		stripe(FRONT-back,middle)
 	else:
 		bare_wall(FRONT-back,middle)
+	if not signs:
+		box(Vector3(middle,2.594,.028),Vector3(FRONT-back,.133,.055),Color("23566b"))
+		box(Vector3(middle,2.50,.026),Vector3(FRONT-back,.022,.05),Color("d88030"))
 	if posters:
 		for i in [-1,1]:
 			poster(i*2.21,(4 if i==1 else 3) if left else (5 if i==1 else 0),1.41,1.04)
@@ -354,6 +397,12 @@ func rack(index: int, title: String, col: Color):
 	for y in [.243,.735]:
 		box(Vector3(0,y,.249),Vector3(width,.012,.042),METAL)
 		box(Vector3(0,y+.005,.272),Vector3(width,.002,.005),WHITE)
+	# Rear access panel and rolled edges are visible from the back aisle.
+	box(Vector3(0,1.082,-.184),Vector3(.743,.699,.018),SHELF)
+	for y in [.79,1.326]:
+		box(Vector3(0,y,-.198),Vector3(.72,.026,.011),METAL)
+		for x in [-.33,.33]:
+			box(Vector3(x,y,-.206),Vector3(.012,.012,.006),INK)
 	# Slotted steel upright and dark slatboard behind the actual inventory.
 	box(Vector3(0,1.083,-.08),Vector3(.74,.74,.192),INK)
 	for i in 15:
@@ -446,6 +495,13 @@ func counter():
 	for x in [-1.45,.6]:
 		shadow(parent,TILL+Vector3(0,1.011,x),Vector2(1,.86))
 	box(Vector3(0,.91,0),Vector3(3.85,.04,1.0),RED)
+	# Lane pole with a two-sided screen-printed checkout marker.
+	box(Vector3(-.465,1.503,.33),Vector3(.034,.99,.034),METAL)
+	box(Vector3(-.465,1.926,.33),Vector3(.061,.254,.569),INK)
+	for side in [-1,1]:
+		at(TILL+Vector3(.33,1.926,.465),0 if side == 1 else PI)
+		box(Vector3(0,0,.033),Vector3(.54,.217,.009),TEAL)
+		sign_text(Vector3(0,.001,.04),"CHECKOUT",.084,WHITE,true)
 	at(TILL,-PI/2)
 	screen = preload("res://first_person/register.gd").new().build(self)
 	# Standing date card beside the till. Its face changes with the launch window.

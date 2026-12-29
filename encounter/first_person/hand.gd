@@ -4,7 +4,7 @@ const Part = preload("res://first_person/shopper.gd").Part
 const SKIN = Color("d8905e")
 
 
-static func attach(package: Node3D, console: bool, sleeve := Color("243550")):
+static func attach(package: Node3D, console: bool, sleeve := Color("243550"), scanning := false):
 	var depth: float = package.get_meta("half_depth",.06 if console else .0095)
 	var hands := Node3D.new()
 	hands.name = "Grip"
@@ -18,7 +18,7 @@ static func attach(package: Node3D, console: bool, sleeve := Color("243550")):
 	# Forearm and ribbed staff jacket cuff.
 	part.shape(SKIN, [[-.067,.036,.032],[-.04,.032,.028],[-.014,.029,.026],
 		[.002,.03,.024],[.02,.022,.019],[.034,0,0]], heel, 12, wrist)
-	part.shape(sleeve, [[-.69,.074,.066],[-.43,.068,.061],[-.11,.05,.047],[-.097,.055,.053],
+	part.shape(sleeve, [[-1.26 if scanning else -.69,.082,.077],[-.43,.068,.061],[-.11,.05,.047],[-.097,.055,.053],
 		[-.083,.051,.049],[-.078,.056,.051],[-.062,.042,.04]], heel, 12, wrist)
 	part.shape(sleeve.darkened(.31), [[-.068,.044,.042],[-.042,.04,.038],[-.038,.036,.034],[-.038,0,0]], heel, 12, wrist)
 	part.shape(Color("e99739"), [[-.056,.043,.041],[-.051,.043,.041]], heel, 12, wrist)
