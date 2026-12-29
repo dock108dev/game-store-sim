@@ -37,6 +37,9 @@ def configure(project, scheme, bundle, release=False):
             project.count('PRODUCT_BUNDLE_IDENTIFIER = local.replayjunction.shop;') != 2 or
             project.count('= YOURTEAMID;') != 3):
         raise ValueError('Expected a fresh Shop iOS export with automatic signing')
+    # Project and app each have Debug and Release configurations.
+    if re.findall(r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*([^;]+);', project) != ['15.0'] * 4:
+        raise ValueError('Expected iOS 15.0 for both project and app in Debug and Release')
     root = ET.fromstring(scheme)
     launch = root.find('LaunchAction')
     if (root.find('BuildAction//BuildableReference') is None or
