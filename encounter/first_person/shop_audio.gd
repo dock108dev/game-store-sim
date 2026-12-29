@@ -18,6 +18,15 @@ func _ready():
 
 func update(quiet: bool, suspended: bool, walking: bool, delta: float):
 	var audible := not quiet and not suspended and DisplayServer.get_name()!="headless"
+	# The driver can exist even if the host refuses to start it. Avoid queuing
+	# sounds into a stale mixer. Check again after an output change or resume.
+	if AudioServer.get_driver_name()=="Dummy":
+		audible = false
+	if OS.has_feature("macos") and AudioServer.get_time_since_last_mix()>.5:
+		audible = false
+	_set_playback(audible,walking,delta)
+
+func _set_playback(audible: bool, walking: bool, delta: float):
 	if audible != enabled:
 		enabled = audible
 		if enabled:

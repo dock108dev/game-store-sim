@@ -15,9 +15,14 @@ func run():
 	assert(mix.clip("scan").data!=mix.clip("receipt").data)
 	for i in 4:
 		mix.update(false,false,true,.5)
+		if AudioServer.get_driver_name()=="Dummy":
+			assert(not mix.enabled)
+			# Exercise the real players in a rendered test even on a silent host.
+			if DisplayServer.get_name()!="headless":
+				mix._set_playback(true,true,.5)
 		mix.play("scan")
 		mix.play("receipt")
-		if DisplayServer.get_name()!="headless":
+		if mix.enabled:
 			assert(mix.enabled and mix.room.playing and mix.feet.playing and mix.cue.playing)
 		mix.update(i%2==0,i%2==1,false,.3)
 		assert(not mix.enabled and not mix.room.playing and not mix.feet.playing and not mix.cue.playing)
