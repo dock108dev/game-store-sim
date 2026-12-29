@@ -284,7 +284,10 @@ func sync(data: Dictionary):
 			slots[id] = game.position
 			var price_pos := Interior.slot_position(item.slot)+Vector3(.012,-.114,Interior.RAIL+.018)
 			art.local = frame
-			art.sign_text(price_pos,"$%.2f"%(item.price*.01),.024,Art.INK)
+			# Whole-dollar prices can use the full rail height. Keep every
+			# cent visible on fractional prices and the slot number clear.
+			var price := preload("res://first_person/hud.gd").money(item.price)
+			art.sign_text(price_pos,price,.034 if price.length()<=4 else .026,Art.INK)
 			if data.get("hold",{}).get("unit")==id:
 				var tab := price_pos+Vector3(-.012,.043,.004)
 				art.box(tab,Vector3(.149,.036,.002),Art.YELLOW)
@@ -371,13 +374,18 @@ func flip():
 	turn.tween_property(held,"rotation:y",held.rotation.y+(PI if flipped else -PI),.34).set_trans(Tween.TRANS_SINE)
 
 
-func scan(package: Node3D):
+func scan(package: Node3D, source: Node3D = null):
 	# Take the front-facing copy from the customer's grip, then turn the
 	# reverse barcode down over the laser. Timing never drives the ledger.
-	package.rotation = Vector3(0,-PI/2,0)
-	package.position = Interior.TILL+Vector3(.54,1.246,-.079)
-	preload("res://first_person/hand.gd").attach(package,package.has_meta("console"),sleeve,true)
 	var level := 1.102 + float(package.get_meta("half_depth",.0095))
+	var on_glass := Interior.TILL+Vector3(0,level,0)
+	var face_up := Basis.from_euler(Vector3(-PI/2,-PI/2,0))
+	if not source:
+		# A load restores the result without replaying the customer's release.
+		package.transform = Transform3D(face_up,on_glass)
+		return
+	package.global_transform = source.global_transform
+	preload("res://first_person/hand.gd").attach(package,package.has_meta("console"),sleeve,true)
 	var pass_over := package.create_tween()
 	var grip := package.get_node("Grip")
 	# Rotate at the wrist so the sleeve extends back to the player through
@@ -386,8 +394,8 @@ func scan(package: Node3D):
 		hand.rotation.x = -PI/2
 		pass_over.parallel().tween_property(hand,"rotation:x",0,.24).set_trans(Tween.TRANS_SINE)
 	pass_over.parallel().tween_property(package,"position",Interior.TILL+Vector3(.12,level+.054,0),.24)
-	pass_over.parallel().tween_property(package,"rotation:x",-PI/2,.24).set_trans(Tween.TRANS_SINE)
-	pass_over.tween_property(package,"position",Interior.TILL+Vector3(0,level,0),.14).set_trans(Tween.TRANS_SINE)
+	pass_over.parallel().tween_property(package,"quaternion",face_up.get_rotation_quaternion(),.24).set_trans(Tween.TRANS_SINE)
+	pass_over.tween_property(package,"position",on_glass,.14).set_trans(Tween.TRANS_SINE)
 	pass_over.tween_property(grip,"position",Vector3(.04,-.18,.032),.13)
 	pass_over.tween_callback(grip.hide)
 

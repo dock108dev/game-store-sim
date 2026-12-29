@@ -51,13 +51,20 @@ class IOSPreflightTests(unittest.TestCase):
         manifest.write_bytes(plistlib.dumps(baseline))
         info.write_bytes(plistlib.dumps({'NSCameraUsageDescription': '', 'CFBundleName': 'shop'}))
         check_privacy(self.output, project)
-        self.assertEqual(plistlib.loads(info.read_bytes()), {'CFBundleName': 'shop'})
+        self.assertEqual(plistlib.loads(info.read_bytes()), {
+            'CFBundleName': 'shop',
+            'NSLocalNetworkUsageDescription': (
+                'Connect to a nearby player on your Wi-Fi network for the optional Toast Patrol and GX Team Rally games.'
+            ),
+        })
         for destination, change in [
                 (manifest, {**baseline, 'NSPrivacyTracking': True}),
                 (manifest, {**baseline, 'NSPrivacyAccessedAPITypes': api[1:]}),
                 (manifest, {**baseline, 'NSPrivacyCollectedDataTypes': ['example']}),
                 (entitlements, {'com.apple.developer.game-center': True}),
                 (info, {'UIBackgroundModes': ['audio']}),
+                (info, {'NSBonjourServices': ['_dns._udp']}),
+                (info, {'NSLocalNetworkUsageDescription': 'Unexpected template purpose'}),
                 (info, {'NSCameraUsageDescription': 'Scan products'})]:
             with self.subTest(change=change):
                 before = destination.read_bytes()

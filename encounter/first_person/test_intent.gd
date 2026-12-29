@@ -56,7 +56,7 @@ func run():
 		var face = cam.unproject_position(s.crowd.TILL_LINE+Vector3.UP*1.53)
 		check(root.get_visible_rect().has_point(face),"Face is visible before the negative tap")
 		print(size," face ",face," charge ",center("sale_day1-00"))
-		for p in [face, cam.unproject_position(s.scan_case.global_position), Vector2(100,124)]:
+		for p in [face, cam.unproject_position(s.scan_case.get_child(-1).global_position), Vector2(100,124)]:
 			finger(1,p,true)
 			finger(1,p,false)
 			pointer(p,true)

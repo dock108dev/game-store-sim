@@ -19,6 +19,14 @@ final class App: UIResponder, UIApplicationDelegate {
         window.makeKeyAndVisible()
         self.window = window
     }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+        (window?.rootViewController as? Shop)?.suspendDisplay()
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        (window?.rootViewController as? Shop)?.resumeDisplay()
+    }
 }
 
 final class Shop: UIViewController, WKNavigationDelegate {
@@ -28,6 +36,7 @@ final class Shop: UIViewController, WKNavigationDelegate {
     private let curtain = UIButton(type: .system)
     private let quiet = UIButton(type: .system)
     private var checking = false
+    private var activation = 0
     private var deadline = Date.distantPast
     private var watchdog: Timer?
 
@@ -93,12 +102,17 @@ final class Shop: UIViewController, WKNavigationDelegate {
         config.userContentController.addUserScript(WKUserScript(source: """
             window.addEventListener('webglcontextlost', () => {
                 window.replayDisplayLost = true;
-                const block = event => event.stopImmediatePropagation();
-                for (const name of ['pointerdown','pointerup','touchstart','touchend',
-                                    'mousedown','mouseup','click','keydown','keyup']) {
-                    window.addEventListener(name, block, true);
-                }
             }, true);
+            // Register before the engine. A drag in progress can keep moving
+            // after context loss even if no further pointer goes down.
+            const guardInput = event => {
+                if (window.replayDisplayLost) event.stopImmediatePropagation();
+            };
+            for (const name of ['pointerdown','pointerup','pointermove','pointercancel',
+                                'touchstart','touchend','touchmove','touchcancel',
+                                'mousedown','mouseup','mousemove','wheel','click','keydown','keyup']) {
+                window.addEventListener(name, guardInput, true);
+            }
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let shop = WKWebView(frame: .zero, configuration: config)
         shop.scrollView.isScrollEnabled = false
@@ -111,6 +125,20 @@ final class Shop: UIViewController, WKNavigationDelegate {
         checking = false
         deadline = Date().addingTimeInterval(30)
         shop.load(URLRequest(url: URL(string: "replay://shop/index.html")!))
+    }
+
+    // The watchdog may not tick at all during a suspension. Never authorize
+    // new taps using a snapshot requested before the interruption.
+    func suspendDisplay() {
+        activation += 1
+        checking = false
+        web?.isUserInteractionEnabled = false
+    }
+
+    func resumeDisplay() {
+        guard web != nil else { return }
+        deadline = Date().addingTimeInterval(30)
+        inspect()
     }
 
     // WebKit can keep dispatching taps after the GPU process goes away.
@@ -130,6 +158,7 @@ final class Shop: UIViewController, WKNavigationDelegate {
             return
         }
         checking = true
+        let requestedDuring = activation
         shop.evaluateJavaScript("""
             (() => {
                 if (window.replayDisplayLost) return "lost";
@@ -138,14 +167,14 @@ final class Shop: UIViewController, WKNavigationDelegate {
                 return gl && !gl.isContextLost() ? "ready" : "lost";
             })()
             """) { [weak self] value, error in
-            guard let self, shop === self.web else { return }
+            guard let self, shop === self.web, self.activation == requestedDuring else { return }
             if error != nil || value as? String == "lost" { return self.stop(shop, "Renderer unavailable") }
             guard value as? String == "ready" else { self.checking = false; return }
             let settings = WKSnapshotConfiguration()
             settings.snapshotWidth = 48
             settings.afterScreenUpdates = false
             shop.takeSnapshot(with: settings) { [weak self] image, _ in
-                guard let self, shop === self.web else { return }
+                guard let self, shop === self.web, self.activation == requestedDuring else { return }
                 self.checking = false
                 guard self.view.window?.windowScene?.activationState == .foregroundActive else { return }
                 guard let surface = image?.cgImage, self.visible(surface) else {

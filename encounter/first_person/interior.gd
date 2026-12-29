@@ -480,7 +480,7 @@ func rack(index: int, title: String, col: Color):
 			box(Vector3(x,y+.032,z-.012),Vector3(.116,.005,.005),METAL)
 			box(Vector3(x,y-.006,z+.007),Vector3(.153,.042,.012),INK)
 			box(Vector3(x,y-.006,z+.014),Vector3(.147,.036,.005),WHITE)
-			sign_text(Vector3(x-.056,y-.006,z+.017),str(row*4+n+1),.016,INK)
+			sign_text(Vector3(x-.056,y-.006,z+.017),str(row*4+n+1),.025,INK)
 		for dy in [-.029,.018]:
 			box(Vector3(0,y+dy,z+.006),Vector3(width,.006,.02),METAL)
 		box(Vector3(0,y-.038,z+.003),Vector3(width,.01,.008),col)

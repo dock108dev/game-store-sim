@@ -56,7 +56,7 @@ def configure(project, scheme, bundle, release=False):
             raise ValueError('Missing Release archive action')
         archive.set('buildConfiguration', 'Release')
     launch.set('buildConfiguration', 'Release' if release else 'Debug')
-    # Let Xcode set the local Personal Team after the unsigned build.
+    # Let Xcode set the authorized development team after the unsigned build.
     project = project.replace('= YOURTEAMID;', '= "";').replace(
         'PRODUCT_BUNDLE_IDENTIFIER = local.replayjunction.shop;',
         f'PRODUCT_BUNDLE_IDENTIFIER = "{bundle}";'
@@ -65,7 +65,7 @@ def configure(project, scheme, bundle, release=False):
 
 
 def check_privacy(output, project):
-    """Check the local-only baseline. Revisit declarations when capabilities change."""
+    """Check the template baseline before adding the one reviewed LAN purpose."""
     manifest = plistlib.loads((output / 'PrivacyInfo.xcprivacy').read_bytes())
     if (project.count('PrivacyInfo.xcprivacy in Resources') != 2 or
             manifest.get('NSPrivacyTracking') is not False or
@@ -82,7 +82,8 @@ def check_privacy(output, project):
     info = app / 'ReplayJunction-Info.plist'
     settings = plistlib.loads(info.read_bytes())
     if (plistlib.loads((app / 'ReplayJunction.entitlements').read_bytes()) or
-            settings.get('UIBackgroundModes') or settings.get('UIFileSharingEnabled')):
+            settings.get('UIBackgroundModes') or settings.get('UIFileSharingEnabled') or
+            'NSBonjourServices' in settings):
         raise ValueError('Review new capabilities before exporting')
     # The template adds three empty purpose strings. The shop uses none of these APIs.
     for key in ('NSCameraUsageDescription', 'NSMicrophoneUsageDescription',
@@ -91,6 +92,9 @@ def check_privacy(output, project):
             del settings[key]
     if any(key.endswith('UsageDescription') for key in settings):
         raise ValueError('Review permissions and purpose strings before exporting')
+    settings['NSLocalNetworkUsageDescription'] = (
+        'Connect to a nearby player on your Wi-Fi network for the optional Toast Patrol and GX Team Rally games.'
+    )
     info.write_bytes(plistlib.dumps(settings, sort_keys=False))
 
 
@@ -155,7 +159,7 @@ def main():
     if args.release_rehearsal:
         print(f'Unsigned Release project for local checks only.\n{xcode}')
     else:
-        print(f'Debug project prepared. Select your Personal Team in Xcode.\n{xcode}')
+        print(f'Debug project prepared. Select the authorized development team in Xcode. Keep the same team and bundle ID for updates.\n{xcode}')
 
 
 if __name__ == '__main__':

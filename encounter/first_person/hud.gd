@@ -13,6 +13,7 @@ const Art = preload("res://first_person/fixtures.gd")
 const Workbench = preload("res://first_person/workbench.gd")
 var case_side := ""
 var allocation := ""
+var supplier_filter := "All"
 var cash_note := 0
 var fold_gap := 14.0
 const DOCK_WIDTH = 534
@@ -110,6 +111,7 @@ func card(node: Node, inset := 12, bg := HAZE) -> PanelContainer:
 var pointer_origin := Vector2.INF
 var previous_point := Vector2.INF
 var repeat_until := 0
+var order_scroll := -1
 var valid_press := false
 
 
@@ -135,12 +137,21 @@ func _input(event):
 func activate(b: Button, cmd: String, arg: String):
 	if not b.is_visible_in_tree() or b.disabled:
 		return
-	if cmd in ["sale", "purchase", "refuse", "credit", "refund", "exchange", "repair", "retest"]:
+	if cmd == "filter" and page == "Supplier":
+		if supplier_filter != arg:
+			supplier_filter = arg
+			show_page(page)
+		return
+	var ordering := cmd in ["order","rush","invest"]
+	if ordering or cmd in ["sale", "purchase", "refuse", "credit", "refund", "exchange", "repair", "retest"]:
 		if not valid_press:
 			return
-		if pointer_origin.is_finite() and Time.get_ticks_msec() < repeat_until and pointer_origin.distance_to(previous_point) < 28:
+		# A deliberate scroll can bring the next title under the same thumb.
+		var scrolled = ordering and page=="Supplier" and order_scroll >= 0 and abs(scroll.scroll_vertical-order_scroll) >= 28
+		if not scrolled and pointer_origin.is_finite() and Time.get_ticks_msec() < repeat_until and pointer_origin.distance_to(previous_point) < 28:
 			return
-	if cmd in ["scan", "offer"]:
+	if ordering or cmd in ["scan", "offer", "review_delivery"]:
+		order_scroll = scroll.scroll_vertical if ordering and page=="Supplier" else -1
 		previous_point = pointer_origin
 		repeat_until = Time.get_ticks_msec() + 400
 	action.emit(cmd,arg)
@@ -338,6 +349,8 @@ func trading(col: BoxContainer, scanning: bool):
 	if store.event_active():
 		var meet = store.EVENTS[d.event]
 		note(col,"%s  •  %d racers"%[meet.name,d.booked],GOLD,17)
+		if d.event=="lan" and not OS.has_feature("web"):
+			button(col,"Link a second player","page","Race nights")
 		var race = row(col)
 		primary = button(race,"Race a lap","demo","",true)
 		primary.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -471,6 +484,8 @@ func hide_page():
 
 
 func show_page(which: String, keep := false):
+	if which == "Supplier" and page != which:
+		supplier_filter = "All"
 	# A resize can rebuild twice before either panel has its scroll range.
 	# Carry the original offset until the last panel has finished layout.
 	if not keep or page != which or not is_instance_valid(scroll):
@@ -532,6 +547,13 @@ func _build_page(which: String, keep: bool):
 	var quoting = which=="Trade-in" and not store.data.seller.unsafe
 	if quoting: button(title,"Pass","refuse")
 	if which != "Load shop": button(title,"Back","back")
+	if which == "Supplier":
+		var tabs = row(layout,false,4)
+		for group in ["All","GX","Zip","Arc","Gear"]:
+			var tab = button(tabs,group,"filter",group,group==supplier_filter)
+			tab.size_flags_horizontal = SIZE_EXPAND_FILL
+			if group == supplier_filter:
+				tab.text = "• " + group
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
@@ -677,11 +699,14 @@ func cart_preview(route: String, caption: String):
 	note(list,money(left)+" left" if left>=0 else "Short by "+money(-left), MINT if left>=0 else RED)
 
 
-func supplier_page():
+func supplier_news():
 	var d = store.data
-	note(list,"%s available  •  Order before opening"%money(d.cash),MINT,16)
 	note(list,store.forecast(),WHITE)
 	button(list,"Release calendar","page","Calendar")
+	if d.day == store.catalog.turbo.release - 1:
+		note(list,"Finch tomorrow • Order a Zip (%s) today. Save %s for the cartridge."%[money(store.catalog.zip.cost),money(store.catalog.turbo.cost)],GOLD)
+	if d.day == store.catalog.toast.release - 1 and not OS.has_feature("web"):
+		note(list,"Toast tomorrow • Two Zips and a lead (%s). Save %s for two cartridges."%[money(store.catalog.zip.cost*2+store.catalog.link.cost),money(store.catalog.toast.cost*2)],GOLD)
 	if d.reorder and d.phase=="prep":
 		var missing = store.catalog[d.reorder]
 		note(list,"Missed yesterday • "+missing.name,GOLD)
@@ -700,12 +725,31 @@ func supplier_page():
 		cart_preview("used","Used rack + Fury")
 		note(list,"GX + rack + Fury costs $137 before a second pad. You can also stay small and buy just Fury below.")
 	note(list,"Launch stock arrives today. Refills arrive tomorrow. Rush one older game each day for $4 extra.")
-	var products = store.catalog.keys().filter(func(id): return store.catalog[id].active)
+
+
+func supplier_page():
+	var d = store.data
+	note(list,"%s  •  Order before opening"%money(d.cash),MINT,16)
+	if supplier_filter == "All":
+		supplier_news()
+	var products = store.catalog.keys().filter(func(id):
+		var p = store.catalog[id]
+		if not p.active: return false
+		if supplier_filter == "Gear": return p.type in ["Console","Accessory"]
+		return supplier_filter == "All" or supplier_filter in p.platform.split(" + "))
+
+	var priority = ["Console","Accessory","Game","Print","Care"]
 	products.sort_custom(func(a,b):
 		var date_a = store.catalog[a].release
 		var date_b = store.catalog[b].release
+		if date_a != date_b and (date_a == d.day or date_b == d.day): return date_a == d.day
+		if supplier_filter != "All":
+			# Keep launch titles first, then group the matching kit together.
+			var a_rank = priority.find(store.catalog[a].type)
+			var b_rank = priority.find(store.catalog[b].type)
+			if a_rank != b_rank: return a_rank < b_rank
+			if date_a != date_b and date_a < d.day and date_b < d.day: return date_a > date_b
 		if date_a==date_b: return store.catalog[a].name < store.catalog[b].name
-		if date_a==d.day or date_b==d.day: return date_a==d.day
 		return date_a < date_b)
 	for id in products:
 		var title = store.catalog[id]
@@ -722,6 +766,43 @@ func supplier_page():
 		buy.disabled = d.phase!="prep" or d.day<unlock or title.cost>d.cash or (title.type=="Console" and d.day<=title.release and available+arriving>0)
 		if title.type=="Game" and title.release<d.day and d.rush_day!=d.day:
 			button(box,"Rush today  •  "+money(title.cost+400),"rush",id).disabled = d.phase!="prep" or d.cash<title.cost+400
+
+
+func handhelds():
+	var d = store.data
+	var h = d.handheld
+	note(list,"Turbo Finch    /    Jan 20",GOLD,18)
+	note(list,"You   %d/12       Kit   %d/12"%[h.best,h.rival],MINT,18)
+	if h.rival == 12 and not h.rematch:
+		note(list,"Kit flew a perfect twelve! Can you match it?" if h.best < 12 else "Tied for a perfect flight!",GOLD)
+	elif h.rematch:
+		note(list,"Kit’s back! Put out Turbo Finch for up to $25." if h.rematch == d.day else "Kit wants a rematch tomorrow. Save a Turbo Finch for the shelf.",GOLD)
+	else:
+		note(list,"Beat Kit’s score to earn a return visit and a chance to sell a cartridge.")
+	if store.can_fly():
+		button(list,"Fly Turbo Finch","handheld","finch",true)
+	else:
+		note(list,"Before opening, unpack a spare Zip Pocket and Turbo Finch.")
+	note(list,"Toast Patrol    /    Jan 24",GOLD,18)
+	if h.round:
+		note(list,"Served %d/6  •  Earned %s. Gear returned to stock."%[h.round-1,money(store.toast_income(d))],MINT)
+	elif h.gear:
+		note(list,"Charged Zips #%s and #%s  •  Toast #%s and #%s  •  Lead #%s"%[h.gear[0],h.gear[2],h.gear[1],h.gear[3],h.gear[4]],MINT)
+		if not OS.has_feature("web"):
+			button(list,"Host Toast Patrol","handheld","toast",true).disabled = no_checkpoint
+		button(list,"Release gear without playing","release_toast")
+	else:
+		note(list,"Two Zip Pockets with included batteries, two cartridges and a Zip Link Lead. Host before opening for $1 plus $1 per perfect pair.")
+		if d.day >= store.catalog.toast.release and d.phase == "prep" and not OS.has_feature("web"):
+			button(list,"Fit batteries & reserve all five","reserve_toast").disabled = no_checkpoint
+	if OS.has_feature("web"):
+		note(list,"Linked games require the native app on both devices.")
+	else:
+		note(list,"Guest on the same trusted Wi-Fi? Your own stock and cash stay untouched.")
+		button(list,"Join Toast Patrol","handheld","guest")
+		button(list,"Join Jo’s GX rally","handheld","copilot")
+	if d.phase == "prep":
+		button(list,"Supplier","page","Supplier")
 
 
 func demo_buttons():
@@ -745,6 +826,9 @@ func race_nights():
 		if d.event_done:
 			note(list,"Jo collected %s from %d racers. See you next week!"%[money(d.event_income),d.attendance])
 		elif store.event_active():
+			if d.event=="lan" and not OS.has_feature("web"):
+				note(list,"Play six gates with a friend on local Wi-Fi to finish the league and collect tickets. Exit to resume offline.")
+				button(list,"Host Jo’s GX rally","handheld","rally",true)
 			note(list,"The crowd is here. Race a lap or finish the night to collect entry fees.")
 		else:
 			note(list,"Booked for tonight. Close admission and serve the last shopper to start. Gear returns after counting the till.")
@@ -791,6 +875,9 @@ func pages(which: String):
 			var date = Time.get_date_dict_from_unix_time(1041379200+86400*(d.day-1))
 			note(list,"%s  •  %d/%d/%d  •  %d sold"%[d.settings.sign,date.month,date.day,date.year,d.total_sold],WHITE)
 			note(list,"Rent %s due day %d. Order before opening."%[money(store.rent_due(d)),d.day+(7-d.day%7)%7])
+			var featured = d.handheld.gear or d.day in [19,20,23,24] or d.handheld.rematch
+			if featured:
+				button(list,"Handhelds  •  Zip Pocket","page","Handhelds",true)
 			button(list,"Pocket summary","page","Pocket")
 			if no_checkpoint:
 				note(list,"Save failed. Progress is only in memory.",RED)
@@ -799,6 +886,8 @@ func pages(which: String):
 				button(list,"Call Kit about a used racer","invite")
 			for target in ["Requests","Stock","Supplier","Upgrades","Settings","Calendar","Weekly books","How to play"]:
 				button(list,target,"page",target)
+			if not featured:
+				button(list,"Handhelds & linked play","page","Handhelds")
 			button(list,"Service desk","page","Service desk")
 			button(list,"Race nights","page","Race nights")
 			demo_buttons()
@@ -807,6 +896,7 @@ func pages(which: String):
 				button(places,{"home":"Floor","box":"Delivery","register":"Till"}[target],"visit",target).size_flags_horizontal = SIZE_EXPAND_FILL
 			if not no_checkpoint: button(list,"Save shop","save")
 			button(list,"Start over…","page","Restart")
+		"Handhelds": handhelds()
 		"Race nights": race_nights()
 		"Settings": settings_page()
 		"Customer": customer_page()
@@ -986,6 +1076,8 @@ func calendar_page():
 	var name_day = cal.DATES[day-1] if day <= cal.DATES.size() else "Regulars’ club"
 	note(list,"Day %d  /  %s"%[day,name_day],GOLD,18)
 	note(list,cal.goal(d))
+	if day in [19,20,23,24] or d.handheld.rematch:
+		button(list,"Handhelds","page","Handhelds")
 	if d.hold:
 		note(list,"%s • Day %d • %s"%[d.hold.name,d.hold.day,store.catalog[d.hold.product].name],MINT)
 	elif store.request_name() and d.phase in ["prep","open"]:
@@ -1052,6 +1144,10 @@ func report():
 		note(list,"Rent unpaid. You needed %s more."%money(d.rent-d.cash),RED,17)
 	else:
 		note(list,"Rep %d  •  %d earned  •  %d repeat visits"%[d.rep,d.rep_gain,d.regulars],MINT,16)
+	if d.handheld.rematch and d.handheld.best > d.handheld.rival:
+		note(list,"Kit’s coming for a rematch. Put out Turbo Finch for $25 tomorrow.",GOLD)
+	if d.handheld.round:
+		note(list,"Toast Patrol  •  %d/6  •  Tickets %s"%[d.handheld.round-1,money(store.toast_income(d))],MINT)
 	var fee = 0
 	if d.event_done:
 		var meet = store.EVENTS[d.event]

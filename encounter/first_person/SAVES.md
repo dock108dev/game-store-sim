@@ -15,7 +15,7 @@ A seller's inspected condition, boot result, parts cost, counteroffer and accept
 
 [Aftercare](aftercare.gd) records credit by regular. A credit trade issues 120% of the cash bid, rounded to cents. The shop still pays for required parts in cash. The copy's cost includes the amount paid or issued and the parts. A buyer spends available credit line by line, leaving the remainder on account or paying the difference in cash.
 
-A sale line retains its receipt, unit, buyer, cost and tender split through the following seven shifts. A refund restores the original cash and credit once. An even exchange transfers the return right and tender to the named replacement. Both bring the original ID into quarantine. Repairable stock needs a paid overnight job and a successful retest before rejoining the backroom. At most two jobs can be booked for the evening. Opened print, care items and AA batteries have no recoverable value. They stay off sale for seven shifts including the return day. On the next morning the game frees the space and increments `service.discarded`, with no sale or payout. The service desk shows the date and cumulative count.
+A sale line retains its receipt, unit, buyer, cost and tender split through the following seven shifts. While today's receipt is available, each recorded return right must match its buyer, receipt, unit, product, price and cost. Credit portions must sum to today's redemption. Historical receipts without a recorded tender grant no new return rights. A refund restores the original cash and credit once. An even exchange transfers the return right and tender to the named replacement. Both bring the original ID into quarantine. Repairable stock needs a paid overnight job and a successful retest before rejoining the backroom. At most two jobs can be booked for the evening. Opened print, care items and AA batteries have no recoverable value. They stay off sale for seven shifts including the return day. On the next morning the game frees the space and increments `service.discarded`, with no sale or payout. The service desk shows the date and cumulative count.
 
 ## Cash, weekly books and rent
 
@@ -24,6 +24,14 @@ All amounts use integer cents. Closing cash equals opening cash plus sales and t
 - Hiring the clerk spends $12 once for that shift. The hire and restock count persist until the next morning. A booked race retains the expected attendance, equipment IDs, fee and settlement state. A resumed race restarts its animation. Ticket payment can happen once. Best lap and hosted cups persist.
 - The ordinary Tuesday rent is $150. A new adjoining lease raises it to $185 from the end of the next full week. The first higher payment is stored in `lease_day`. Earlier expansions without that field keep the original rent. Unpaid rent leaves the till unchanged.
 - [Campaign](campaign.gd) retains up to four weekly summaries of paid closes. The books distinguish purchases and investments from operating profit. Profit deducts sold and replacement costs, refunds, wages, event fees and rent, and adds ticket income and the cost recovered from salvageable returns. Replaying rolls back the whole business including books, commitments, service records and balances.
+
+## Handhelds and linked games
+
+Earlier v2 shops acquire an empty handheld record. The reader rejects partial records. The Finch board retains a personal best, Kit’s challenge and a return date independently of the racing record. Flight attempts have no price or settlement.
+
+Toast Patrol reserves five distinct available units in order (Zip, Toast, Zip, Toast, lead). Each Zip includes batteries. The host fits them on reservation. A reservation survives restart and blocks admission until played or released. A completed round stores the number of correct pairs plus one, leaving zero for an unpaid day. This determines ticket income in cents and the same operation releases the five units into the backroom. Check the board before hosting again. A linked GX rally uses the existing paid league and returns its gear at the daily report.
+
+The guest cannot issue business commands. Only the host settles. Addresses, pairing codes and unfinished turns stay out of the save. Disconnecting leaves completed turns on the live host. Restarting the host restarts play on the original reservation. If saving fails after a result, keep the shop open and retry saving. Use the original backup group for rollback.
 
 ## Upgrade and recovery
 

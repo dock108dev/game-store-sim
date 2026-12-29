@@ -14,13 +14,33 @@ const LOOKS = [
 ]
 # Keep the same silhouette and jacket across visits, including older saves
 # and the same person arriving on the other side of the trade counter.
+# Base look, jacket, trim and optional stature / jacket width. These are
+# visual choices only. Saved appearance remains the fallback for walk-ins.
 const WARDROBE = {
+	"Devon":[4, "c4812a", "2a3444", 1.043, 1.09],
+	"Frankie":[5, "314161", "e46538", .965, .93],
+	"Taylor":[3, "3b4868", "e3c05b", .962, 1.04],
+	"Kai":[2, "175b68", "a5dfd2", 1.026, 1.09],
+	"Lee":[0, "725885", "fedbb2", .984, .94],
+	"Sunny":[1, "e17032", "fff2a3", .957, .96],
+	"Robin":[5, "3a6364", "dae4b4", 1.05, 1.07],
+	"Pat":[3, "6c3b71", "f0b590", 1.013, 1.1],
+	"River":[0, "225bab", "eef3ff", 1.036, 1.06],
+	"Lou":[4, "683e38", "efaf67", .97, .96],
+	"Jules":[2, "ab3452", "ffe68f", 1.02, .94],
+	"Ty":[3, "336676", "e2adb3", 1.05, .98],
+	"Harper":[1, "407649", "efe9bd", 1.034, 1.08],
+	"Sid":[5, "b04b25", "faf0b3", .954, 1.07],
+	"Pip":[3, "374186", "b6f6ed", .96, .93],
+	"Em":[1, "914853", "f4a378", .99, 1.08],
+	"Jax":[0, "245344", "c7dc55", 1.042, 1.1],
+	"Nico":[2, "93612b", "b2e4fc", 1.012, .93],
 	"Kit":[4, "236ba1", "f8dc62"], "Dale":[5, "763332", "f6b067"],
-	"Jo":[4, "245e56", "e9f7dc"], "Quinn":[5, "6d5493", "d4cdf2"],
+	"Jo":[4, "245e56", "e9f7dc", .965, .94], "Quinn":[5, "6d5493", "d4cdf2", 1.045, 1.1],
 	"Morgan":[5, "385570", "f8b058"], "Nell":[5, "ad3155", "f2dfc8"],
 	"Chris":[4, "453472", "b9b5eb"], "Jamie":[5, "145465", "e7af3d"],
 	"Drew":[4, "773622", "edc28e"], "Leon":[4, "3b4658", "b4cfdf"],
-	"Rae":[5, "8c5425", "f8eeca"], "Charlie":[4, "345387", "e4edfa"]
+	"Rae":[5, "8c5425", "f8eeca"], "Charlie":[4, "345387", "e4edfa", 1.021, 1.035]
 }
 const INK = Color("231e2a")
 const CREAM = Color("fff4e0")
@@ -56,12 +76,13 @@ class Part:
 		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 		tool.set_smooth_group(0)
 
-	func mount(parent: Node3D, material: Material):
+	func mount(parent: Node3D, material: Material, width := 1.0):
 		tool.generate_normals()
 		tool.index()
 		var mesh := MeshInstance3D.new()
 		mesh.mesh = tool.commit()
 		mesh.material_override = material
+		mesh.scale.x = width
 		parent.add_child(mesh)
 
 	# Each cross-section gives height, X/Z radii and optional forward offset.
@@ -120,7 +141,10 @@ func _init(appearance: int, customer := ""):
 	mat.roughness = .79
 	_time = appearance*.731
 	_phase = appearance*1.87
-	_height = [1.0, 1.025, .975, 1.04, .99, .986, 1.018][appearance]
+	_height = outfit[3] if outfit.size()>3 else [1.0, 1.025, .975, 1.04, .99, .986, 1.018][appearance]
+	# Widen just the shirt mesh. Scaling the skeleton here would stretch
+	# merchandise and move the wrists off the edges of the console.
+	var width: float = outfit[4] if outfit.size()>4 else 1.0
 	add_child(_hips)
 	_hips.scale = Vector3.ONE*_height
 	_hips.add_child(_body)
@@ -132,7 +156,7 @@ func _init(appearance: int, customer := ""):
 	_head.add_child(_eyes)
 	_eyes.position.y = -.016
 	_face(appearance, skin, hair, top, trim, mat)
-	_shirt(appearance, skin, top, trim, denim, mat)
+	_shirt(appearance, skin, top, trim, denim, mat, width)
 	for side in [-1, 1]:
 		_limbs(side, appearance, skin, top, trim, denim, mat)
 	_grips[1].add_child(hand)
@@ -235,7 +259,7 @@ func _hair(head: Part, look: int, hair: Color, top: Color, trim: Color):
 				head.bead(trim, Vector3(s*.203, -.025, 0), Vector3(.021, .058, .048))
 
 
-func _shirt(look: int, skin: Color, top: Color, trim: Color, denim: Color, mat: Material):
+func _shirt(look: int, skin: Color, top: Color, trim: Color, denim: Color, mat: Material, width: float):
 	var part := Part.new()
 	part.bead(denim, Vector3(0, .01, 0), Vector3(.178, .087, .114))
 	part.line(skin.darkened(.13), Vector3(0, .461, 0), Vector3(0, .619, .012), .068)
@@ -292,7 +316,7 @@ func _shirt(look: int, skin: Color, top: Color, trim: Color, denim: Color, mat: 
 					var h: float = [.044, .072, .051, .096, .034][i]
 					part.line(trim, Vector3(.028*(i-2), .293, .126), Vector3(.028*(i-2), .293+h, .126), .01)
 		part.shape(trim, [[-.018, .218, .152], [.009, .214, .149]], Vector3.ZERO, 12)
-	part.mount(_body, mat)
+	part.mount(_body, mat, width)
 
 
 func _joint(parent: Node3D, joints: Array[Node3D], offset: Vector3) -> Node3D:
@@ -376,13 +400,17 @@ func _reach_for(i: int, target: Vector3, weight: float):
 	elbow.basis = elbow.basis.slerp(Basis(Vector3.RIGHT,-bend),weight)
 
 
-func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact := false, playing := false):
+func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact := false, playing := false, restored := false):
 	_time += delta
 	_stride = move_toward(_stride, 1.0 if moving else 0.0, delta*8)
 	_phase += delta*TAU*1.06*_stride
+	# A resumed basket starts in the shopper's hand, never down by their feet.
+	if restored:
+		_reach = float(carrying)
+		_contact = float(contact)
 	_reach = move_toward(_reach, 1.0 if carrying else 0.0, delta*4.5)
 	_browse = move_toward(_browse, 1.0 if browsing else 0.0, delta*4)
-	_contact = move_toward(_contact, 1.0 if contact else 0.0, delta*5)
+	_contact = move_toward(_contact, 1.0 if contact else 0.0, delta*2.75)
 	_playing = move_toward(_playing, 1.0 if playing else 0.0, delta*4)
 	hand.visible = carrying
 	# Wrap the fingers over the front edge while the palm supports the side.
@@ -391,7 +419,7 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 		depth = hand.get_child(0).get_meta("half_depth",depth)
 	var half := .145 if two_hands else .0725
 	var pad := hand.get_child(-1) as Node3D if hand.get_child_count()>1 else null
-	hand.position = Vector3(-half/_height-.017, .044, .031-depth/_height)
+	hand.position = Vector3(-half/_height-.017, .032, .031-depth/_height)
 	var swing := sin(_phase)*_stride
 	_hips.position.y = _height*(HIP_HEIGHT - .015*_stride + .015*_stride*cos(_phase*2))
 	_body.rotation.y = swing*.11
@@ -408,6 +436,9 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 		var aim := _body.to_local(get_viewport().get_camera_3d().global_position) - _head.position
 		_head.rotation.y = lerp_angle(_head.rotation.y, clampf(atan2(aim.x,aim.z),-.62,.62), _contact)
 		_head.rotation.x -= clampf(atan2(aim.y,aim.length()),-.32,.35)*_contact
+	# Glance down as the parcel comes forward, then meet the owner's eyes.
+	var offer := sin(PI*_contact)*_reach if contact else 0.0
+	_head.rotation.x += .23*offer
 	_eyes.scale.y = clampf(absf(fmod(_time, 3.87)-2.1)*15, .09, 1)
 	for i in 2:
 		var sign_x := -1.0 if i == 0 else 1.0
@@ -417,11 +448,12 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 		if reach>0:
 			# Extend the elbows for the handoff. Reach around the second pad
 			# when it is stacked on the front of the purchase.
-			var x := -hand.position.x if two_hands else .168
-			var target := Vector3(sign_x*x,.354-.07*_stride,.337+.07*_contact-.04*_stride)
+			var x := -hand.position.x if two_hands else .168-.055*_contact
+			var target := Vector3(sign_x*x,.354-.07*_stride+.026*offer,.337+.094*_contact-.04*_stride)
 			if i==0 and pad:
 				target.x = x + hand.position.x + (pad.position.x-.0725)/_height - .017
 				target.z += (pad.position.z+float(pad.get_meta("half_depth"))-depth)/_height
+				target.y += pad.position.y/_height
 			_reach_for(i,target,reach)
 		# At the aisle extend the free palm toward the shelf before taking
 		# the reserved copy. At the register relax as the clerk takes it.

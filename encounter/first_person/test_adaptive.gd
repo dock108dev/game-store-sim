@@ -78,7 +78,7 @@ func run():
 	for preset in [0,2,3,4]:
 		await change(preset)
 		var camera = root.get_camera_3d()
-		var point_on_till = camera.unproject_position(s.scan_case.global_position)
+		var point_on_till = camera.unproject_position(s.scan_case.get_child(-1).global_position)
 		var seam = s.hud.get_global_transform_with_canvas()*Vector2(0,(s.hud.size.y-s.hud.fold_gap)*.5)
 		check(point_on_till.y>0 and point_on_till.y<seam.y,"Scanned copy above split")
 	await view("scanned")
