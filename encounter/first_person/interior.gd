@@ -448,6 +448,14 @@ func counter():
 	box(Vector3(0,.91,0),Vector3(3.85,.04,1.0),RED)
 	at(TILL,-PI/2)
 	screen = preload("res://first_person/register.gd").new().build(self)
+	# Standing date card beside the till. Its face changes with the launch window.
+	box(Vector3(1.56,1.18,.01),Vector3(.55,.34,.035),INK)
+	box(Vector3(1.56,1.18,.03),Vector3(.51,.30,.009),YELLOW)
+	box(Vector3(1.56,1.022,.01),Vector3(.57,.028,.20),INK)
+	var date_card = sign_text(Vector3(1.56,1.18,.039),"",.062,INK)
+	date_card.name = "Calendar"
+	date_card.transform = screen.transform.affine_inverse() * date_card.transform
+	date_card.reparent(screen, false)
 	badge = sign_text(Vector3(.54,1.069,.258),"OWNER",.021,WHITE)
 	box(Vector3(-1.45,1.17,0),Vector3(.57,.32,.1),RED if signs else INK)
 	at(TILL,PI/2)
