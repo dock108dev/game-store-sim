@@ -67,7 +67,7 @@ def summarize(lines, baseline):
         controls = {w["seed"]: w for w in weeks if w["strategy"] == "cash_trades"}
         used = [w for w in weeks if w["strategy"] == "used"]
         extra = [w["used_sold"] - controls[w["seed"]]["used_sold"] for w in used]
-        print(f"Seven or more extra $8 resales versus cash trades without rack · {sum(n >= 7 for n in extra)}/30")
+        print(f"Seven or more extra used sales (varied spreads) versus cash trades without rack · {sum(n >= 7 for n in extra)}/30")
         for key in ("cash", "margin"):
             diffs = [w[key] - controls[w["seed"]][key] for w in used
                      if w["day"] == controls[w["seed"]]["day"] == 8]

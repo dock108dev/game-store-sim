@@ -58,7 +58,7 @@ static func products() -> Dictionary:
 		var p: Dictionary = result[id]
 		p.type = p.get("type", "Game")
 		p.platform = p.get("platform", "GX")
-		p.active = p.release <= 7 or id in ["glass","skate","bug","nova","reef"]
+		p.active = true # All January lines have a customer path. Store enforces dates.
 		p.width = 2 if id in ["gx","arc"] else 1
 		p.contents = ["pad","power","av"] if id == "gx" else ["apad","power supply","aav"] if id == "arc" else ["cells"] if id == "zip" else []
 		p.trade = p.type in ["Game","Console","Accessory"] and id != "cells"
