@@ -16,6 +16,9 @@ func center(cmd: String) -> Vector2:
 
 
 func walk_in():
+	if not await input_ready("resume register walk"): return
+	if s.shop.path.is_empty() and s.store.data.queue:
+		s.act("visit","register")
 	for i in 120:
 		if s.shop.path.is_empty(): break
 		await process_frame
@@ -51,6 +54,7 @@ func run():
 		var d = s.store.data
 		var cam = s.shop.camera
 		var face = cam.unproject_position(s.crowd.TILL_LINE+Vector3.UP*1.53)
+		check(root.get_visible_rect().has_point(face),"Face is visible before the negative tap")
 		print(size," face ",face," charge ",center("sale_day1-00"))
 		for p in [face, cam.unproject_position(s.scan_case.global_position), Vector2(100,124)]:
 			finger(1,p,true)
@@ -72,6 +76,7 @@ func run():
 		root.size = size
 		await frames()
 		check(d.cash==7500 and s.scan_ready(),"Face, case, drag and fold cannot charge")
+		if not await input_ready("charge key"): return
 		var e = InputEventKey.new()
 		e.keycode = KEY_E
 		e.pressed = true
@@ -117,6 +122,8 @@ func run():
 			await casey()
 		s.queue_free()
 		await frames()
+	for display in [Vector2i(382,644),Vector2i(390,844),Vector2i(1024,700)]:
+		await direct_offer(display,display.x==382)
 	print("INTENT ",checks," failures ",failures)
 	quit(int(failures>0))
 
@@ -156,3 +163,49 @@ func casey():
 	await click("scan_"+id)
 	await click("sale_"+id)
 	check(d.receipts.size()==2,"Serve next customer")
+
+
+func direct_offer(size: Vector2i, credit: bool):
+	root.size = size
+	s = Shop.instantiate()
+	s.save_path = "user://direct-offer-%d.json"%Time.get_ticks_usec()
+	root.add_child(s)
+	var st = s.store
+	var d = st.data
+	d.seed = 7
+	check(st.receive() and st.pick("1") and st.price(2000) and st.stock(0) and st.open(),"Direct offer fixture")
+	s.visitors.step(11)
+	check(st.scan("day1-00") and st.sale("day1-00"),"One paid sale before Sam")
+	s.refresh()
+	await frames()
+	await click("trade_")
+	var offer = button(s.hud,"offer_800")
+	if not offer:
+		check(false,"Visible offer")
+		return
+	s.hud.scroll.ensure_control_visible(offer)
+	await frames(5)
+	var pt = center("offer_800")
+	# An old offer may have been anywhere inside this scrolling panel.
+	var prior = s.hud.scroll.get_global_rect()
+	check(prior.has_point(pt),"Offer visible in panel")
+	await view("direct-offer-"+str(size.x))
+	await click("offer_800")
+	check(d.seller.status=="accepted","Direct $8 quote")
+	for control in ["purchase_","credit_","refuse_"]:
+		var b = button(s.hud,control)
+		check(b and not b.disabled and not b.get_global_rect().intersects(prior),"No overlap with previous offers "+control)
+	# Expire the rapid-tap guard to reproduce a 4.81-second delayed repeat.
+	s.hud.repeat_until = 0
+	for pos in [pt, pt+Vector2(0,20), Vector2(size)*Vector2(.42,.78)]:
+		if not prior.has_point(pos): continue
+		pointer(pos,true)
+		pointer(pos,false)
+		await frames()
+	check(d.seller.status=="accepted" and d.cash==9500 and d.items.size()==5 and not d.service.balances,"No delayed commitment")
+	await view("direct-agreed-"+str(size.x))
+	await click("credit_" if credit else "purchase_")
+	check(d.items.size()==6 and d.seller.unit=="7" and d.cash==(9500 if credit else 8700),"Intentional tender only")
+	check(d.service.balances.get("Sam",0)==(960 if credit else 0),"One liability")
+	s.queue_free()
+	await frames()
