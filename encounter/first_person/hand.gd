@@ -4,7 +4,7 @@ const Part = preload("res://first_person/shopper.gd").Part
 const SKIN = Color("d8905e")
 
 
-static func attach(package: Node3D, console: bool, sleeve := Color("243550"), scanning := false, left := false):
+static func attach(package: Node3D, console: bool, sleeve := Color("243550"), scanning := false, left := false, paired := true):
 	var depth: float = package.get_meta("half_depth",.06 if console else .0095)
 	var hands := Node3D.new()
 	hands.name = "Grip"
@@ -81,12 +81,24 @@ static func attach(package: Node3D, console: bool, sleeve := Color("243550"), sc
 	part.mount(hand, mat)
 	if scanning:
 		_upper_arm(hand, heel, wrist, sleeve, mat)
-	if console:
+	if console and paired:
 		# Mirror the same mesh on the other short end of the heavy GX set.
 		var support := hand.duplicate() as Node3D
 		support.position.x = -hand.position.x
 		support.scale.x = -1
 		hands.add_child(support)
+
+
+# Take the order off the glass, then withdraw towards the till. Use the
+# live tilt so even an immediate charge starts at the current scan pose.
+static func pass_back(package: Node3D, sleeve: Color, left: bool, single: bool, t: float):
+	if not package.has_node("Grip"):
+		attach(package,package.has_meta("console"),sleeve,true,left,single)
+	var grip := package.get_node("Grip") as Node3D
+	var release := 1.0-smoothstep(0,.15,t)+smoothstep(.64,1,t)
+	grip.position = Vector3(0,-.44,.32)*release
+	for palm in grip.get_children():
+		palm.rotation.x = -acos(clampf(package.global_basis.z.y,0,1))
 
 
 # The scan already turns the hand through a quarter turn over the glass.

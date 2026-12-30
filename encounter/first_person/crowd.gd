@@ -289,6 +289,9 @@ func _return_order(actor: Shopper, v: Dictionary):
 			for model in actor.hand.get_children():
 				if model.has_meta("grip"):
 					model.transform = model.get_meta("grip")
+					model.remove_meta("grip")
+					if model.has_node("Grip"):
+						model.get_node("Grip").free()
 			_paid.erase(v.id)
 		else:
 			var origins: Array = _paid[v.id]
@@ -297,9 +300,19 @@ func _return_order(actor: Shopper, v: Dictionary):
 				if not model.has_meta("grip"):
 					model.set_meta("grip",model.transform)
 				var goal: Transform3D = actor.hand.global_transform*model.get_meta("grip")
-				var t := smoothstep(0,PAID_RETURN,v.t)
+				var progress: float = v.t/PAID_RETURN
+				var t := smoothstep(.15,.85,progress)
 				model.global_transform = origins[i].interpolate_with(goal,t)
 				model.global_position.y += sin(PI*t)*.12
+				if actor.two_hands and origins.size()>1:
+					# Clear the glass with the GX before the smaller pad crosses its face.
+					var arc := Vector3(.125,0,.086) if i==0 else Vector3(-.16,.112,-.086)
+					model.global_position += arc*sin(PI*t)
+				# One palm per parcel for the two-stop GX checkout.
+				if _floor and (i==0 or i==origins.size()-1):
+					var single := origins.size()==1
+					var left: bool = _floor.left_grip if single else i>0
+					preload("res://first_person/hand.gd").pass_back(model,_floor.sleeve,left,single,progress)
 
 
 func _direction(v: Dictionary, moving: bool, shift: Vector3, playing: bool,

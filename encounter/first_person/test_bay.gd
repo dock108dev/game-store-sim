@@ -311,6 +311,26 @@ func _run():
 	crowd.people([buyer],.2)
 	check(not hand.visible,"No duplicates on scan")
 	crowd.reduced_motion = false
+	var tray := Node3D.new()
+	root.add_child(tray)
+	for unit in buyer.lines:
+		var parcel := Art.unit(unit)
+		tray.add_child(parcel)
+		floor_node.scan(parcel)
+	crowd.paid_order("casey",tray)
+	tray.free()
+	var paid := buyer.duplicate()
+	paid.merge({"route":"out","scanned":0,"t":.07},true)
+	crowd.people([paid],.07)
+	for parcel in hand.get_children():
+		check(parcel.has_node("Grip") and parcel.get_node("Grip").get_child_count()==1,
+			"Clerk supports each paid parcel with one hand")
+	crowd.reduced_motion = true
+	crowd.people([paid],0)
+	check(hand.get_child_count()==2 and not hand.get_child(0).has_node("Grip")
+		and not hand.get_child(1).has_node("Grip") and hand.get_child(0).position==Vector3.ZERO,
+		"Interrupted return clears both sleeves and restores the paid basket")
+	crowd.reduced_motion = false
 	# Kit has two separate copies of the same cartridge and a link lead.
 	buyer.lines = [
 		{"id":"21","product":"worm","price":2700},
