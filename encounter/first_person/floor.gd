@@ -203,6 +203,10 @@ func travel(key: String):
 	var start = Vector2(camera.position.x,camera.position.z)
 	var to: Vector3 = targets[key][0]
 	look_at_end = targets[key][1]
+	# On portrait screens the case sits below the shelf. Aim a little lower
+	# on guided approaches so that even the bottom price rail clears it.
+	if key.begins_with("rack") and get_viewport().get_visible_rect().size.aspect()<.8:
+		look_at_end.y -= .14
 	path.clear()
 	var nearest = Vector2i((start*10).round())
 	if nav.is_point_solid(nearest):
@@ -366,7 +370,7 @@ func frame_hand():
 			var projection := 2.0 * tan(deg_to_rad(camera.fov*.5)) * aspect
 			distance = maxf(distance,(1.0 if console else .72)/projection)
 			offset = projection*distance*(.234 if console else .29)
-			carry_height = -.016 if aspect>1.75 else -.045
+			carry_height = -.005 if aspect>1.75 else -.015
 		held.position = Vector3(offset,carry_height,-distance)
 		held.rotation = Vector3(-.15,-.33 if aspect>=.8 else -.1,-.11)
 		held.rotation.y += PI if flipped else 0.0
