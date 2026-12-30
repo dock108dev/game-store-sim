@@ -35,6 +35,8 @@ Use Godot 4.6.2 Standard. The optional Linux release template uses the same driv
 
 The scripted seed 7 growth route matched the old ledger through day 29. The revised route skips unavailable stock and serves regular club shoppers without appointments. It sold 160 units on days 29–82, up from 149. Gross profit rose $39.60. Earlier event access mattered more. Qualifier, LAN, cup and remodeled floor first appeared on days 35, 65, 66 and 76, previously 40, 73, 74 and 82. Net event receipts increased $168. Closing cash changed from $240.10 to $446.10. This regression uses scripted seller knowledge and is excluded from the fair comparison.
 
+With Morgan’s sealed spare in #130 the same route still matches through day 29. Day 30 costs $14 instead of $8.40. Day 31 brings in $69 instead of $65. That $1.60 reduction in cash matters on day 63. At booking, the shop has $194.70 against $185 rent and a $10 qualifier. The previous $196.30 covered both. Skipping the race forgoes $16 tickets less $10 fee. The shop reaches the same milestones and reopens on day 83 with $438.50, down $7.60. The first failed comparison and revised checks are recorded in [#130](https://github.com/dock108dev/game-store-sim/pull/130).
+
 ## Historical reservation experiment · 79db00cc
 
 The following records describe the previous build, including its retired commands. They preserve the comparison behind the simplification.

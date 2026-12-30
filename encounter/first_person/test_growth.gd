@@ -104,6 +104,8 @@ func stock_and_book():
 					check(store.pick(key) and store.price(store.catalog[part].reference) and store.stock(), "Display set")
 					break
 	if "demo" in d.upgrades and store.assign_demo():
+		if d.day == 63:
+			check(d.cash == 19470 and store.rent_due(d) == 18500, "thirty cents short of the qualifier")
 		var options := store.event_options()
 		options.reverse()
 		for option in options:
@@ -203,6 +205,14 @@ func _initialize():
 		var fee: int = Store.EVENTS[d.event].cost if d.event else 0
 		check(d.phase == "report" and d.rent == ((18500 if expanded_on and day - expanded_on >= 7 else 15000) if day % 7 == 0 else 0), "solvent")
 		check(d.cash == d.opening_cash + d.revenue + d.event_income - d.spent - d.rent, "balance")
+		# The spare costs $5.60 more than the ordinary trade and sells for
+		# $4 more. That $1.60 difference matters on a later rent morning.
+		if day == 30:
+			check(d.spent == 1400 and d.cash == 21060 and d.history.get(Store.MORGAN_TRADE) == "shown", "sealed trade")
+		elif day == 31:
+			check(d.revenue == 6900 and d.margin == 3100 and d.cash == 24340, "sealed resale")
+		elif day == 63:
+			check(d.opening_cash == 28990 and d.spent == 10080 and not d.event and d.cash == 4810, "protect rent before booking")
 		var row := [day, d.opening_cash, rep, d.sold, d.revenue, d.margin, d.spent, d.event, fee,
 			d.attendance, d.event_income, d.rent, d.cash, d.rep, d.events_hosted, d.cups,
 			" ".join(gear), " ".join(d.upgrades)]
@@ -211,7 +221,8 @@ func _initialize():
 			break
 	ledger.close()
 	print("Ending ", store.data.cash, " on ", store.data.day)
-	check(resume() and store.data.day == 83 and store.data.cash == 44610, "reopen")
+	check(resume() and store.data.day == 83, "reopen")
+	check(store.data.cash == 43850 and store.data.events_hosted == 46 and store.data.cups == 17, "cash and attendance history")
 	check(firsts == {"qualifier":35, "lan":65, "cup":66, "remodeled":76}, "milestones")
 	print("Firsts ", firsts)
 	if not failed:
