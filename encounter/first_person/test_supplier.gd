@@ -37,7 +37,20 @@ func run():
 		print("Supplier ",id," pixels below fold ",remaining)
 		check(remaining<=0,"Find "+id+" without scrolling")
 	hud.scroll.scroll_vertical = 240
-	await rotate("Supplier","zip")
+	var camera = s.shop.camera.transform
+	for dim in [Vector2i(1024,700),Vector2i(390,844)]:
+		root.size = dim
+		await frames(5)
+		var overflow = int(hud.list.size.y - hud.scroll.size.y)
+		check(hud.page=="Supplier" and hud.supplier_filter=="Zip" and d==original,"Category and order unchanged")
+		check(hud.list.size.x<=hud.scroll.size.x,"Supplier fits "+str(dim))
+		check(s.shop.camera.transform==camera,"Preserve shop view during order")
+		check(hud.scroll.scroll_vertical==clampi(240,0,maxi(overflow,0)),"Clamp only for real overflow")
+	check(hud.scroll.scroll_vertical==240,"Exact accessory offset returns on rotation")
+	s._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	s._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	await frames(5)
+	check(hud.scroll.scroll_vertical==240 and hud.supplier_filter=="Zip","Resume category and offset")
 	check(not button(hud,"order_gx"),"Keep Zip after resize")
 	hud.scroll.scroll_vertical = 0
 	await frames()
@@ -52,6 +65,15 @@ func run():
 	await click("order_zip")
 	await click("order_link")
 	check(d.cash == 11100 and d.items["8"].product == "zip" and d.items["9"].product == "link","Second Zip and lead")
+	await click("filter_Gear")
+	var pad = button(hud,"order_pad")
+	hud.scroll.ensure_control_visible(pad)
+	await frames(4)
+	var offset = hud.scroll.scroll_vertical
+	check(offset>0,"Find a scrolled accessory")
+	await click("order_pad")
+	check(d.cash==10300 and d.items["10"].product=="pad","Scrolled order paid once")
+	check(hud.supplier_filter=="Gear" and hud.scroll.scroll_vertical==offset,"Keep the ordering context")
 	await click("filter_All")
 	check(button(hud,"order_gx") and button(hud,"order_toast"),"Return to full catalog")
 	var cold = s.Store.new()
