@@ -112,10 +112,38 @@ func check_growth(floor_node: Floor):
 	check(floor_node.guests.is_empty() and not floor_node.path.is_empty(),"Second booth reachable after the cup")
 
 
+func check_tickets(floor_node: Floor):
+	var copy := {"product":"curb","price":1675,"location":"collection"}
+	var box := {"product":"gx","price":11000,"location":"shelf","slot":0}
+	var data := {"items":{"1":copy,"2":box},"carried":""}
+	floor_node.sync(data)
+	var cabinet = floor_node.stock.get_node("Ticket2")
+	check(cabinet.text=="$110" and is_equal_approx(cabinet.position.x,Interior.slot_position(0,2).x),
+		"One ticket centred under the two-slot box")
+	var ledge = floor_node.stock.get_children().filter(func(child): return child.has_meta("display_id"))
+	check(ledge.size()==1 and not ledge[0].has_node("Price") and not floor_node.stock.has_node("Ticket1"),
+		"Protected copy has neither a sale sticker nor a shelf ticket")
+	copy.location = "shelf"
+	copy.slot = 3
+	data.hold = {"name":"Blair","unit":"1"}
+	floor_node.sync(data)
+	check(floor_node.stock.get_node("Pickup").text=="For Blair" and floor_node.stock.get_node("Ticket1").text=="$16.75"
+		and copy.price==1675,"Returning a personal copy restores every cent and the pickup name")
+
+	var calendar := floor_node.terminal.get_node("Calendar") as Label3D
+	var eye: Vector3 = floor_node.targets.trade[0]
+	# The old launch card blocked the seller's copy from the guided trade view.
+	var crossed = Plane(Vector3.BACK,0).intersects_segment(calendar.to_local(eye),
+		calendar.to_local(Crowd.INTAKE+Vector3(-.4,1.18,0)))
+	check(crossed==null or absf(crossed.x)>.32 or absf(crossed.y)>.23,
+		"Calendar clears the trade handoff")
+
+
 func _run():
 	var floor_node := Floor.new()
 	root.add_child(floor_node)
 	check_growth(floor_node)
+	check_tickets(floor_node)
 	var crowd := Crowd.new()
 	root.add_child(crowd)
 	check(Art.footprint("gx")==2 and Art.footprint("pad")==1,"Carton footprints")

@@ -180,9 +180,9 @@ static func footprint(product: String) -> int:
 	return products[product].width
 
 
-static func unit(item: Dictionary) -> Node3D:
+static func unit(item: Dictionary, for_sale := true) -> Node3D:
 	var price: int = item.get("price",0)
-	var tag := "$%.2f"%(price*.01) if price else ""
+	var tag := "$%.2f"%(price*.01) if price and for_sale else ""
 	return make_case(item.product,tag,item.get("kind","new")=="used",item.get("condition","good"),item.get("variant",{}))
 
 
@@ -319,7 +319,7 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 	if tag:
 		# Keep the sticker inboard of the shopper's fingers, clear of
 		# the accessory title above it and the wear along the left edge.
-		var pos := Vector3(.076 if wide else .021,-.078,0)
+		var pos := Vector3(.076,-.059,0) if wide else Vector3(.021,-.078,0)
 		var sticker := Basis(Vector3.BACK,.085)
 		art.box(pos,Vector3(.079,.029,.001),Color("ffdb70"),sticker)
 		for side in [-1,1]:
