@@ -134,25 +134,26 @@ static func page(h):
 		if product in SET and product not in found: found.append(product)
 	h.note(h.list,"Behind the counter  •  %d / %d"%[ids.size(),LIMIT],h.GOLD,18)
 	h.note(h.list,"Opening lineup  •  %d/3   Curb, Tidebound, Orbit"%found.size(),h.MINT)
-	h.note(h.list,"Displayed copies stay off sale. Moving one leaves cash and cost unchanged. Rearrange before opening.")
+	h.note(h.list,"Off sale while displayed. Rearrange before opening.")
 	for id in d.archive:
 		var r: Dictionary = d.archive[id]
 		if r.owner:
-			h.note(h.list,"#%s  •  With %s  /  %s"%[id,r.owner,store.catalog[r.product].name],h.GOLD)
+			h.note(h.list,"%s · With %s"%[store.catalog[r.product].name,r.owner],h.GOLD)
 			var quote := P.buyback_quote(d,id)
 			if quote and d.phase == "prep":
-				h.button(h.list,"Buy back #%s for %s"%[id,h.money(quote)],"buyback",id+"|"+str(quote))
+				h.button(h.list,"Buy back for "+h.money(quote),"buyback",id+"|"+str(quote))
 	var rest: Array = d.items.keys().filter(func(key): return key not in ids)
 	rest.sort_custom(func(a,b): return int(d.archive.has(a)) > int(d.archive.has(b)))
 	for id in ids + rest:
 		var item: Dictionary = d.items[id]
 		if not fits_display(store,item.product): continue
-		var box = h.item_card(item.product,"#%s  •  %s  /  %s basis  /  %s"%[id,item.location.capitalize(),h.money(item.cost),"Day %d"%item.acquired if item.acquired else "Date unknown"])
+		var story := clue(d,item)
+		var box = h.item_card(item.product,story)
+		var place = "On display" if id in ids else item.location.capitalize()
+		h.note(box,"%s · Cost %s · %s"%[place,h.money(item.cost),"Day %d"%item.acquired if item.acquired else "Date unknown"])
 		h.note(box,P.describe(item.variant) if item.product != "tap" else "GX • Four controller sockets",h.WHITE)
 		if id in ids and item.product in SET and found.size() == SET.size() and item.product == "curb":
 			h.note(box,"Blair • You kept the whole opening lineup! We used to pass that shortcut map around at lunch.",h.MINT)
-		var story := clue(d,item)
-		if story: h.note(box,story,h.GOLD)
 		if eligible(d,id):
 			h.button(box,"Return to backroom" if id in ids else "Display behind counter","release_copy" if id in ids else "collect",id)
 			if can_offer(d,id):
@@ -161,4 +162,4 @@ static func page(h):
 				h.button(box,"Pass on Rory’s offer for good","decline_rory",id)
 		if d.archive.has(id):
 			for entry in d.archive[id].history:
-				h.note(box,"Day %s  •  %s %s  /  %s basis"%[str(entry.day) if entry.day else "?",entry.action,entry.party,h.money(entry.basis)])
+				h.note(box,"Day %s · %s %s · Cost %s"%[str(entry.day) if entry.day else "?",entry.action,entry.party,h.money(entry.basis)])

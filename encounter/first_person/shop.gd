@@ -590,7 +590,11 @@ func act(cmd: String, arg: String):
 		hud.show_page(arg)
 		return
 	if cmd=="back":
-		if hud.page=="Floor plan":
+		if hud.page=="Shift details":
+			hud.show_page("Report")
+		elif hud.page=="Bundles":
+			hud.show_page("Supplier")
+		elif hud.page=="Floor plan":
 			hud.show_page("Upgrades")
 		elif hud.page=="Break the seal?":
 			hud.show_page("Trade-in")
@@ -682,7 +686,7 @@ func dispatch(cmd: String, arg: String):
 			ok = store.receive()
 		"stack":
 			ok = store.load_stack()
-			if ok: msg = "Tray loaded · Walk to a bay and tap each spot."
+			if ok: msg = "Tray ready · Tap a spot for each item"
 		"pick":
 			ok = store.pick(arg)
 			if ok:
@@ -694,7 +698,6 @@ func dispatch(cmd: String, arg: String):
 			ok = store.stock(int(arg) if arg else -1)
 			if ok:
 				feedback("stock")
-
 		"put": ok = store.pick("")
 		"adjust","suggest":
 			keep = hud.page=="Case"
@@ -704,7 +707,6 @@ func dispatch(cmd: String, arg: String):
 			ok = store.open()
 			if ok:
 				shop.travel("register")
-
 		"scan":
 			keep = hud.page=="Tabletop"
 			ok = store.scan(arg)
@@ -734,7 +736,7 @@ func dispatch(cmd: String, arg: String):
 		"collect","release_copy":
 			ok = Store.Collection.move(store,arg,cmd == "collect")
 			keep = true
-			msg = "Display updated • No cash moved"
+			msg = "Off sale · On display" if cmd=="collect" else "Back in stock"
 		"invite_rory":
 			ok = Store.Collection.invite(store,arg)
 			msg = "Reserved • Open up and serve Rory"
@@ -765,11 +767,11 @@ func dispatch(cmd: String, arg: String):
 		"exchange":
 			var fields = arg.split("|")
 			ok = fields.size() == 3 and Store.Service.exchange(store,fields[0],fields[1],fields[2])
-			msg = "Exchanged • Original held for service"
+			msg = "Exchanged · Returned item off sale"
 		"refund":
 			var fields = arg.split("|")
 			ok = fields.size() == 2 and Store.Service.refund(store,fields[0],fields[1])
-			msg = "Refunded • Copy held for service"
+			msg = "Refunded · Returned item off sale"
 		"repair":
 			ok = Store.Service.repair(store,arg)
 			msg = "Parts bought • Retest tomorrow"

@@ -20,9 +20,11 @@ static func describe(v: Dictionary) -> String:
 		return "Printing unverified"
 	if v.printing == 0:
 		return "1/1 First tournament, day %d • Printing unverified" % v.inaugural
-	var mark := "%s • %s • print %d rev %d" % [v.region,v.edition,v.printing,v.revision]
+	var printing := "First print" if v.printing==1 else "Reissue"
+	var mark := "%s · %s · %s" % [printing,v.edition,v.region]
+	if v.revision != v.printing: mark += " · Revision %d"%v.revision
 	if v.serial:
-		mark += " • #%d/%d" % [v.serial,v.run]
+		mark += " • #%02d/%d" % [v.serial,v.run]
 	if v.inaugural:
 		mark += " • 1/1 First tournament, day %d" % v.inaugural
 	return "%s\n%s • %s • %s • %s • %s" % [mark,v.packaging,"Manual" if v.manual else "No manual",

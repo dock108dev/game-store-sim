@@ -63,7 +63,7 @@ func join(address: String, pin: String) -> bool:
 	if hosting or peer or served == ORDERS:
 		return false
 	if not local_address(address) or pin.length() != 6 or not pin.is_valid_int() or int(pin) < 100000:
-		message = "Check the private IPv4 address and six-digit code."
+		message = "Check the host’s address and six-digit code."
 		return false
 	peer = StreamPeerTCP.new()
 	if peer.connect_to_host(address,PORT) != OK:
