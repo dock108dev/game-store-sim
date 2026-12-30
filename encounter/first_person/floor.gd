@@ -265,6 +265,19 @@ func sync(data: Dictionary):
 	var boxes = data.items.values().filter(func(i): return i.location=="box").size()
 	var back = 0
 	var art = Interior.new(stock)
+	var display := preload("res://first_person/collection.gd").displayed(data)
+	if display:
+		# A small wooden ledge on the back wall, visible from the mall side.
+		art.at(Vector3(-4.26,1.44,1.18),PI/2)
+		art.box(Vector3.ZERO,Vector3(1.12,.045,.23),Color("8e573c"))
+		art.box(Vector3(0,.16,-.096),Vector3(1.12,.32,.025),Color("315158"))
+		art.sign_text(Vector3(0,.268,-.08),"OWNER’S COPIES   /   NOT FOR SALE",.043,Art.WHITE)
+		for n in display.size():
+			var copy := Art.unit(data.items[display[n]])
+			copy.set_meta("display_id",display[n])
+			stock.add_child(copy)
+			copy.transform = art.local * Transform3D(Basis.IDENTITY,Vector3((n-1.5)*.244,.123,.02))
+		art.at()
 	if data.get("demo",[]):
 		art.install_demo(data.items[data.demo[1]],Interior.DEMO)
 		if data.demo.size()==4:
@@ -277,6 +290,7 @@ func sync(data: Dictionary):
 		var item = data.items[id]
 		if item.location=="shelf":
 			var game := Art.unit(item)
+			game.set_meta("unit_id",id)
 			stock.add_child(game)
 			var width := Art.footprint(item.product)
 			var frame := Plan.transform(item.slot/8,plan)
@@ -309,7 +323,8 @@ func sync(data: Dictionary):
 		art.finish()
 	var key = data.carried
 	if key != "":
-		key += ":" + str(data.items[key].price)
+		var copy = data.items[key]
+		key += str([copy.price,copy.get("condition",""),copy.get("variant",{})])
 	if key != carrying_key:
 		var pickup = carrying_key==""
 		carrying_key = key
@@ -320,6 +335,7 @@ func sync(data: Dictionary):
 			var item = data.items[data.carried]
 			flipped = false
 			held = Art.unit(item)
+			held.set_meta("unit_id",data.carried)
 			camera.add_child(held)
 			add_hand(held.has_meta("console"))
 			for mesh in held.find_children("*","GeometryInstance3D",true,false):

@@ -186,7 +186,7 @@ func refresh():
 	var physical = [d.carried,d.cups,d.stack,d.hold,d.demo]
 	for id in d.items:
 		var item = d.items[id]
-		if item.location in ["shelf","backroom","box","demo"]:
+		if item.location in ["shelf","backroom","box","demo","collection"]:
 			physical.append([id,item])
 	if physical!=placed:
 		shop.sync(store.data)
@@ -573,7 +573,13 @@ func act(cmd: String, arg: String):
 	if cmd=="plan" and hud.page=="Floor plan":
 		hud.edit_plan(arg)
 		return
+	if cmd == "research" and arg in store.catalog:
+		hud.research_id = arg
+		hud.show_page("Market notes")
+		hud.scroll.scroll_vertical = 0
+		return
 	if cmd=="page":
+		hud.research_id = ""
 		if arg=="Floor plan":
 			if d.phase!="prep": return
 			hud.arrangement = d.plan.duplicate(true)
@@ -586,6 +592,8 @@ func act(cmd: String, arg: String):
 	if cmd=="back":
 		if hud.page=="Floor plan":
 			hud.show_page("Upgrades")
+		elif hud.page=="Break the seal?":
+			hud.show_page("Trade-in")
 		elif hud.page in ["Desk","Report","Close","Trade-in","Open","Walk","Case","Pocket","Tabletop"]:
 			hud.hide_page()
 		else:
@@ -709,7 +717,7 @@ func dispatch(cmd: String, arg: String):
 			var received = d.customers[arg].offer - store.credit_tender(d.customers[arg])
 			ok = store.sale(arg)
 			if ok:
-				receipt = "PAID\n"+HUD.money(d.customers[arg].offer)
+				receipt = "PAID %s\n%s" % [d.customers[arg].name,HUD.money(d.customers[arg].offer)]
 				msg = "+"+HUD.money(received)+"   /   "+str(d.sold)+" sold"
 				clear_scan()
 				feedback("receipt")
@@ -722,10 +730,37 @@ func dispatch(cmd: String, arg: String):
 			hud.show_page("Trade-in")
 			refresh_hud()
 			return
+		"collect","release_copy":
+			ok = Store.Collection.move(store,arg,cmd == "collect")
+			keep = true
+			msg = "Display updated • No cash moved"
+		"invite_rory":
+			ok = Store.Collection.invite(store,arg)
+			msg = "Reserved • Open up and serve Rory"
+		"decline_rory":
+			ok = Store.Collection.decline(store,arg)
+			msg = "Rory’s offer passed • You kept the disc"
+		"buyback":
+			var offer = arg.split("|")
+			ok = offer.size() == 2 and Store.Provenance.buyback(store,offer[0],int(offer[1]))
+			msg = "Bought back • Ready tomorrow"
+		"advise_sam":
+			ok = store.advise_sam()
+			msg = "Sam • Thanks! I’ll send June over tomorrow."
+		"compare":
+			ok = store.compare_trade(arg == "first")
+			keep = true
+		"open_wrap":
+			if hud.page != "Break the seal?": return
+			ok = store.open_trade_wrap()
+			if ok: hud.show_page("Trade-in")
+			keep = true
+			msg = "Boot passed • Open copy"
 		"offer":
 			ok = store.offer(int(arg))
 			keep = d.seller.status!="refused"
-			if not keep: msg = "Offer declined"
+			if not keep:
+				msg = "Morgan • I’ll take it to Second Spin." if d.seller.name == "Morgan" and d.day > 28 else "Offer declined"
 		"exchange":
 			var fields = arg.split("|")
 			ok = fields.size() == 3 and Store.Service.exchange(store,fields[0],fields[1],fields[2])
@@ -743,6 +778,8 @@ func dispatch(cmd: String, arg: String):
 		"purchase","credit":
 			ok = store.purchase_used(cmd == "credit")
 			msg = "Purchased. Ready to sell tomorrow."
+			if d.seller.name == "Morgan" and d.history.get(Store.MORGAN_TRADE) == "trusted":
+				msg = "Morgan • Fair deal. I’ll bring my sealed copy next time."
 		"refuse": ok = store.refuse()
 		"close": ok = store.close()
 		"finalize": ok = store.finalize()
@@ -782,7 +819,7 @@ func dispatch(cmd: String, arg: String):
 			keep = true
 		"invite":
 			ok = store.invite_seller()
-			msg = "Kit is bringing a disc to the trade counter."
+			msg = "Kit’s next at the trade counter."
 		"offer_extra","drop_extra":
 			ok = store.offer_extra(arg) if cmd=="offer_extra" else store.drop_extra(arg)
 			keep = true
@@ -810,15 +847,12 @@ func dispatch(cmd: String, arg: String):
 				rebuild_floor()
 				apply_owner()
 				msg = "Order confirmed · "+HUD.money(d.cash)+" left"
-		"rush":
-			ok = store.rush(arg)
-			keep = true
-			msg = "Express delivery at receiving"
 		"order":
 			ok = store.order(arg,1)
 			if ok and hud.page=="Review delivery": hud.show_page("Calendar")
 			keep = true
-			msg = "Ordered "+store.catalog[arg].name+"  ·  "+HUD.money(d.cash)+" left"
+			var arrival = "At receiving" if store.catalog[arg].release == d.day else "Arrives tomorrow"
+			msg = arrival+"  ·  "+HUD.money(d.cash)+" left"
 		"arrange":
 			ok = hud.page=="Floor plan" and store.arrange(hud.arrangement)
 			if ok:

@@ -7,6 +7,24 @@ func _initialize():
 	call_deferred("verify")
 
 
+# Exercise the shipped Store in the disposable export directory only.
+func check_sale(path: String) -> bool:
+	var store_script = load("res://first_person/store.gd")
+	var shop = store_script.new()
+	shop.data.seed = 7
+	if shop.has_save(path) or not (shop.receive() and shop.pick("1") and shop.price(2000) and shop.stock(0) and shop.open()):
+		return false
+	load("res://first_person/visitors.gd").new(shop).step(7)
+	var id := "day1-00"
+	if not (shop.scan(id) and shop.data.cash == 7500 and shop.save_to(path)):
+		return false
+	var pending = store_script.new()
+	if not (pending.load_from(path) and pending.data.cash == 7500 and pending.sale(id) and not pending.sale(id) and pending.save_to(path)):
+		return false
+	var paid = store_script.new()
+	return paid.load_from(path) and paid.data.cash == 9500 and paid.data.items.size() == 5 and not paid.data.items.has("1") and paid.data.receipts.size() == 1
+
+
 func verify():
 	var args := OS.get_cmdline_user_args()
 	var entry = ProjectSettings.get_setting("application/run/main_scene")
@@ -31,6 +49,9 @@ func verify():
 	if not ready:
 		return reject("Failed to open the $75 shop and save six units.")
 
+	if not check_sale(args[0].path_join("sale.json")):
+		return reject("Unable to restore and settle one interrupted scan.")
+
 	# The SVG is opaque but Godot 4.6.2 still exports four-channel PNGs.
 	# Strip only redundant alpha, never flatten artwork with transparency.
 	var marketing := false
@@ -48,7 +69,7 @@ func verify():
 			return reject("Cannot encode app icon: " + file)
 	if not marketing:
 		return reject("Missing the 1024-pixel marketing icon.")
-	print("Verified shop scene, six-unit checkpoint and opaque marketing icon")
+	print("Verified shop scene, six-unit checkpoint, single payment and opaque marketing icon")
 	quit(0)
 
 

@@ -15,7 +15,7 @@ const PROFILES = {
 	"Jo": [4, 5000, "Got a second pad?", "One works. If you have a spare, I can spend $50 for both."],
 	"Rae": [5, 2500, "Which system is at home?", "Arc. My niece wants a pet game."],
 	"Nell": [5, 2600, "Did someone send you?", "Blair got a great deal on Curb here. I’ve got $26 for Tidebound Atlas."],
-	"Chris": [4, 1600, "Another racer?", "We’re passing Curb around the dorm. Sixteen for a tested copy?"],
+	"Chris": [4, 1600, "Another racer?", "We’re passing Curb around the dorm. I’m after a tested copy."],
 	"Jamie": [5, 1600, "New or used?", "Used, please. I’m saving the rest for a second pad."],
 	"Drew": [4, 1600, "Local competition?", "Just a few friends. We all want to practice on the same track."],
 	"Leon": [4, 4300, "Can you get here before close?", "I'll come straight over after my shift."],
@@ -27,7 +27,7 @@ static func profile(customer: String, previous := "") -> Dictionary:
 	var reply: String = info[3]
 	match previous:
 		"sold": reply = "You came through last time! " + reply
-		"decline": reply = "Is it any cheaper today? " + reply
+		"decline": reply = "I’m checking the sticker again. " + reply
 		"unavailable", "cancelled": reply = "Any luck this time? " + reply
 	return {"ask":info[2], "reply":reply, "limit":info[1]}
 
@@ -95,14 +95,40 @@ const JOBS = {
 static func conversation(store, c: Dictionary) -> Dictionary:
 	var profile_row: Dictionary = store.profile(c.name)
 	var reason := ""
-	if c.name == "Quinn":
+	if c.name in store.Market.WALK_INS:
+		var interest = {
+			"Lena":"I check Second Spin first. I’ll take a cheaper game for the same system.",
+			"Hal":"I collect first runs. Does this one still have the original manual?",
+			"Vida":"Only an intact factory seal on the first printing. I can wait.",
+			"Gus":"I sell at the flea market. There has to be room for my cut.",
+			"Mari":"I’ve been following this one in Joystick Monthly.",
+			"Belle":"It’s for a birthday. I check Big Box for the price of a new copy.",
+			"Max":"Can I keep playing with friends after I finish it?"
+		}
+		reason = store.catalog[c.product].name+"? "+interest[c.name]
+	elif c.name == "Rory":
+		reason = "I was at your first tournament. That’s the very disc we raced on!"
+	elif c.name == "June":
+		reason = "I saved up for the original track notes. Look for the first run with the booklet."
+		if store.data.history.get("Sam referral") == "June":
+			reason = "Sam said you know the good ones! Got another Curb with the original booklet?"
+	elif c.name in store.Campaign.CLUB and store.data.day > 29 and not store.data.hold:
+		reason = {
+			"Pip":"We need another Orbit for the club’s co-op night.",
+			"Em":"Someone in our map club still needs Tidebound.",
+			"Jax":"Curb is the prize at our next race night.",
+			"Nico":"I’m picking up Rally for a new driver in the club."
+		}[c.name]
+	elif c.name == "Pip":
+		reason = "I just want something cheap for my GX. Orbit works too."
+	elif c.name == "Quinn":
 		reason = "I’ve got $90 for an Arc. A used GX in good shape works too. I only need one pad."
 	elif c.name == "Charlie":
 		reason = "We play Orbit together at a friend’s. We need a GX with two pads at home."
 	elif c.name == "Kit" and c.product == "turbo":
 		reason = "I hit %d rings this morning! Got a copy for my Zip? I want to practice on the bus." % store.data.handheld.rival
 	elif c.name == "Kit" and c.product == "worm":
-		reason = "Two Zips at home. Two copies and a lead for $65?" if c.addon else "Only one Zip. One solo copy is plenty."
+		reason = "Two Zips at home. I need two copies and a lead." if c.addon else "Only one Zip. One solo copy is plenty."
 	elif c.product in JOBS and not c.addon:
 		reason = JOBS[c.product][1]
 	elif c.name == "Casey" and c.product == "gx" and store.data.day > 3:
@@ -153,6 +179,15 @@ static func _appointments(store, rows: Array) -> void:
 			if "mat" in d.upgrades:
 				rows.append(_buyer("Quinn", "arc", 9000, 5))
 		27: rows.append(_regular("Leon", "vector"))
+	# After January the club shops off the rack. A saved commitment takes
+	# priority and Store.open still admits its owner with the agreed terms.
+	if d.day > 29 and d.day % 2 == 0 and not d.hold:
+		var regulars := RandomNumberGenerator.new()
+		regulars.seed = hash([d.seed, d.day, "club shoppers"])
+		var name: String = store.Campaign.CLUB[regulars.randi_range(0, store.Campaign.CLUB.size() - 1)]
+		var game: String = store.Campaign.PICKS[name]
+		var limit := regulars.randi_range(9, 11)
+		rows.append(_buyer(name, game, roundi(store.catalog[game].reference * limit / 10.0), 4))
 	if d.handheld.rematch == d.day:
 		rows.append(_buyer("Kit", "turbo", store.catalog.turbo.reference, 4))
 	if d.day >= 8:
@@ -207,7 +242,7 @@ static func roster(store) -> Array:
 				rows.append(_buyer("Jules" if not rows.any(func(c): return c.name == "Jules") else "Ty", product, title.reference, 5))
 			count -= 1
 	var names := ["Devon", "Frankie", "Taylor", "Kai", "Lee"]
-	for i in count:
+	for i in (count if day <= 28 else 0):
 		var product: String = pool[rng.randi_range(0, pool.size() - 1)]
 		var percent: int = [85, 100, 100, 110][rng.randi_range(0, 3)]
 		var limit := roundi(store.catalog[product].reference * percent / 100.0)

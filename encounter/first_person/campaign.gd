@@ -1,7 +1,9 @@
 extends RefCounted
 ## One bounded, read-only summary of receipts and daily close figures per week.
 ## Money only changes hands in Store. A checkpoint replay rolls these back too.
+const Finance = preload("res://first_person/finance.gd")
 const WEEK = {
+	"detail":{},
 	"first":0, "last":0, "opening":0, "closing":0, "sales":0, "cost":0, "tickets":0,
 	"fees":0, "rent":0, "wages":0, "investment":0, "purchases":0, "refunds":0,
 	"returned_cost":0, "issued":0, "redeemed":0, "restored":0, "outstanding":0,
@@ -15,7 +17,7 @@ static func number(day: int) -> int:
 
 
 static func profit(w: Dictionary) -> int:
-	return w.sales - w.cost + w.tickets - w.fees - w.rent - w.wages - w.refunds + w.returned_cost
+	return Finance.gross(w) + w.tickets - w.fees - w.rent - w.wages
 
 
 static func valid(store, d: Dictionary) -> bool:
@@ -23,6 +25,8 @@ static func valid(store, d: Dictionary) -> bool:
 		return false
 	var previous := 0
 	for w in d.books:
+		if w is Dictionary and not w.has("detail"):
+			w["detail"] = {}
 		if not store._fields(w, WEEK) or w.first <= previous or w.last < w.first or w.last > d.day:
 			return false
 		if number(w.first) != number(w.last) or w.returning.size() > 64:
@@ -32,7 +36,7 @@ static func valid(store, d: Dictionary) -> bool:
 				return false
 		var cash: int = w.opening + w.sales + w.tickets - w.fees - w.rent - w.wages
 		cash -= w.investment + w.purchases + w.refunds + w.redeemed - w.restored
-		if cash != w.closing:
+		if cash != w.closing or not Finance.valid(store,w):
 			return false
 		previous = w.last
 	return true
@@ -85,6 +89,7 @@ static func close_day(store, repeats: Array) -> void:
 	w.outstanding = 0
 	for balance in service.get("balances", {}).values():
 		w.outstanding += balance
+	Finance.close(store,w)
 
 
 static func goal(d: Dictionary) -> String:
@@ -98,11 +103,13 @@ static func goal(d: Dictionary) -> String:
 		3:
 			var last: String = str(d.books[-2].weekend) if d.books.size() >= 2 and w.first else str(d.books.back().weekend) if d.books else "?"
 			return "Weekend sales %d vs %s last week. Try a race night at 16 rep or hire help at 30. Staying solo? Beat last weekend." % [w.weekend, last]
+		4:
+			return "%d events or %d/3 pickups • %d/3 returning buyers. Finish in profit. Next week, focus on regulars." % [w.events, w.promises, w.returning.size()]
 		_:
-			return "%d events or %d/3 pickups • %d/3 returning buyers. Finish in profit. Missed it? Try again next week." % [w.events, w.promises, w.returning.size()]
+			return "%d/3 returning buyers • Keep the racks moving and finish the week in profit." % w.returning.size()
 
 
-# Returning owners can run an affordable reservation shop past January.
+# Named January requests include a handoff into the next month.
 # The dates below are pickup days; the request is posted the day before.
 const INQUIRIES = {
 	2:"Blair", 3:"Casey", 4:"Dee", 8:"Ellis", 10:"Sunny", 11:"Kit",
@@ -110,6 +117,7 @@ const INQUIRIES = {
 }
 const CLUB = ["Pip", "Em", "Jax", "Nico"]
 const PICKS = {
+	"Rory":"curb",
 	"Blair":"curb", "Casey":"gx", "Dee":"signal", "Sid":"curb", "Ellis":"glass",
 	"Sunny":"zip", "Kit":"worm", "Dale":"arc", "Rae":"pet", "Alex":"wheel",
 	"Leon":"vector", "Pip":"orbit", "Em":"tide", "Jax":"curb", "Nico":"rally"
@@ -117,7 +125,7 @@ const PICKS = {
 const RELEASES = {"gx":"GX", "zip":"ZIP POCKET", "arc":"ARC DISC", "vector":"VECTOR"}
 const DATES = [
 	"Grand opening", "Two offers, one till", "Friday shipment", "First Saturday",
-	"Sunday rush", "After school", "First rent", "Collector call", "Skate night",
+	"Sunday rush", "After school", "First rent", "Collector visit", "Skate night",
 	"Handheld launch", "Two-player test", "Space weekend", "Late bus", "Second rent",
 	"Arc arrival", "Cable mix-up", "Gift list", "Wheel trial", "RPG weekend",
 	"Time trials", "Third rent", "League night", "Slow Thursday", "Linked play",
@@ -128,7 +136,7 @@ const DATES = [
 static func appointment(day: int) -> String:
 	if INQUIRIES.has(day):
 		return INQUIRIES[day]
-	if day >= 22 and day % 2 == 0:
+	if day >= 22 and day <= 28 and day % 2 == 0:
 		return CLUB[floori((day - 22) * .5) % CLUB.size()]
 	return ""
 

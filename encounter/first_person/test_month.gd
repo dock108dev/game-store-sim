@@ -7,7 +7,7 @@ func replenish(product: String, target := 1):
 	var title: Dictionary = store.catalog[product]
 	var have: int = d.items.values().filter(func(i): return i.product == product).size()
 	var reserve := 15000 if d.day % 7 == 0 else 8000 if d.day % 7 == 6 else 0
-	if d.day >= title.release and target > have and d.cash >= reserve + title.cost * (target - have):
+	if d.day >= title.release and not store.supply_status(product) and target > have and d.cash >= reserve + title.cost * (target - have):
 		check(store.order(product, target - have), "order "+product)
 
 

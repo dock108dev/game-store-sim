@@ -183,10 +183,34 @@ static func footprint(product: String) -> int:
 static func unit(item: Dictionary) -> Node3D:
 	var price: int = item.get("price",0)
 	var tag := "$%.2f"%(price*.01) if price else ""
-	return make_case(item.product,tag,item.get("kind","new")=="used",item.get("condition","good"))
+	return make_case(item.product,tag,item.get("kind","new")=="used",item.get("condition","good"),item.get("variant",{}))
 
 
-static func make_case(product: String, tag := "", used := false, condition := "good") -> Node3D:
+# The same jacket and condition strips are used on the rack, at inspection
+# and at the till. Unknown tournament stock has no implied release or seal.
+static func jacket(v: Dictionary) -> String:
+	if v.inaugural: return "CUP 1/1"
+	if v.serial: return "#%02d/%02d" % [v.serial,v.run]
+	if v.edition in ["Promo","Demo"]: return v.edition.to_upper()
+	if v.printing == 1: return "1ST PRINT"
+	if v.printing == 2: return "REISSUE"
+	return "PRINT %d"%v.printing if v.printing else "UNKNOWN"
+
+
+static func binding(v: Dictionary, wear: String) -> String:
+	if not v.printing: return ""
+	if v.seal: return "SEALED"
+	if wear in ["worn","fair"]: return "OPEN / "+wear.to_upper()
+	return "OPEN" if v.manual else "NO MANUAL"
+
+
+static func jacket_ink(v: Dictionary) -> Color:
+	if v.serial or v.inaugural: return Color("f5cf87")
+	if v.printing == 2: return Color("99e1df")
+	return WHITE
+
+
+static func make_case(product: String, tag := "", used := false, condition := "good", variant := {}) -> Node3D:
 	var node = Node3D.new()
 	var art = new(node)
 	var info: Dictionary = products[product]
@@ -233,7 +257,7 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 		art.print_face(Vector3(0,.008,depth+.0002),Vector2(.139,.139),texture,pack)
 		art.box(Vector3(0,-.048,depth+.0005),Vector3(.14,.028,.0005),INK)
 		art.sign_text(Vector3(0,-.048,depth+.001),title,.013 if title.length()<13 else .010,WHITE,true)
-	if not wide:
+	if not wide and not variant:
 		art.sign_text(Vector3(0,.09,depth+.0005),platform+"   /   "+info.type.to_upper(),.009)
 	# Spine type reads top to bottom. The reverse includes a manufacturer's label,
 	# product-specific feature line, compatibility strip and scannable side.
@@ -266,15 +290,35 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 		var stripe := .001 if ((i+product.length())%3) else .002
 		art.box(Vector3(label_x-.025+i*.003,-.07,.002),Vector3(stripe,.026,.001),INK)
 	art.at(Vector3(0,0,depth+.001))
+	if variant:
+		var band := Vector3(0,.081,.002)
+		art.box(band,Vector3(.142,.031,.001),jacket_ink(variant))
+		art.sign_text(band+Vector3.BACK*.001,jacket(variant),.021,INK).name = "Jacket"
+		if variant.manual:
+			art.box(Vector3(-half+.003,0,0),Vector3(.004,.13,.003),WHITE)
+		var state := binding(variant,condition)
+		if state:
+			var tape := Vector3(0,-.045,.002)
+			art.box(tape,Vector3(.14,.026,.001),INK)
+			art.sign_text(tape+Vector3.BACK*.001,state,.017 if state.length()>8 else .02,WHITE).name = "Binding"
+		if variant.seal:
+			# Unbroken tear strip and folded plastic on the opening edge.
+			art.box(Vector3(0,-.028,.002),Vector3(.142,.005,.001),WHITE)
+			art.box(Vector3(.068,.014,.002),Vector3(.005,.104,.001),METAL)
+		elif condition == "worn":
+			# A split corner and scuffs on the clear plastic above the insert.
+			for i in 3:
+				art.box(Vector3(-.05+i*.012,-.009+i*.007,.001),Vector3(.047,.003,.001),WHITE,Basis(Vector3.BACK,.68))
 	if tag:
 		# Keep the sticker inboard of the shopper's fingers, clear of
 		# the accessory title above it and the wear along the left edge.
 		var pos := Vector3(.076 if wide else .009,-.078,0)
 		art.box(pos,Vector3(.083,.032,.001),YELLOW)
 		art.sign_text(pos+Vector3.BACK*.001,tag,.017 if tag.length()>6 else .019,INK)
-	if used:
+	if used and not variant:
 		art.box(Vector3(-half+.034,.068,0),Vector3(.065,.028,.001),RED)
 		art.sign_text(Vector3(-half+.034,.068,.001),"USED\n"+condition.to_upper(),.009)
+	if used:
 		for i in {"good":2,"fair":4,"worn":8}.get(condition,2):
 			var scuff := Vector3(-half+.013+(i%2)*.005,-.086+i*.005,0)
 			art.box(scuff,Vector3(.018,.001,.001),METAL,Basis(Vector3.BACK,.45))

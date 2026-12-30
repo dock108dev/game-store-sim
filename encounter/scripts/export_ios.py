@@ -107,9 +107,9 @@ def check_pack(engine, output):
             [engine, '--headless', '--main-pack', str(pack), '--script', str(probe),
              '--', scratch, str(icons)], text=True, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, timeout=90)
-        if result.returncode or 'ERROR:' in result.stdout or 'Verified shop scene' not in result.stdout:
+        if result.returncode or 'ERROR:' in result.stdout or 'single payment and opaque marketing icon' not in result.stdout:
             raise ValueError(result.stdout or 'Shop pack probe failed')
-    print('Verified shop, starter save and app icons. PCK SHA-256:', hashlib.sha256(pack.read_bytes()).hexdigest())
+    print('Verified shop, starter save, single payment after reload and app icons. PCK SHA-256:', hashlib.sha256(pack.read_bytes()).hexdigest())
 
 
 def main():

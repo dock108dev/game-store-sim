@@ -1,6 +1,6 @@
 # Replay Junction
 
-It’s January 2003. You have $75, two starter packs and an empty display in a mall. Walk around your shop, put price stickers on individual cases, stock the shelves and work the register. Shoppers can walk away over price. Haggle over used copies, watch the release calendar and set aside $150 for rent every seventh day.
+It’s January 2003. You have $75, two starter packs and an empty display in a mall. Walk around your shop, put price stickers on individual cases, stock the shelves and work the register. Shoppers can walk away over price. Make offers on trade-ins, watch the release calendar and set aside $150 for rent every seventh day.
 
 ## First shift
 
@@ -8,8 +8,10 @@ It’s January 2003. You have $75, two starter packs and an empty display in a m
 2. Put out Tidebound and Orbit at their guide prices. Open up and let Alex reach the till. Scanning previews the total. Charging once should take the till from $75 to $95.
 3. During service use **Desk → Stock** to fetch backroom copies. Visit the trade counter to inspect Sam’s racer. Offer $8 for a good copy and confirm. **Requests** lets you promise Blair a tested $16 copy for tomorrow. The shop pauses while you read.
 4. Serve all three shoppers and count the till. With Sam paid you should have $127. On Thursday use **Supplier** before opening. The $90 cart includes Fury, a second pad and Friday’s GX. The $69 cart buys Fury and a used rack. You can also buy just Fury. A GX needs two neighboring spaces in one row. **Talk** before scanning to offer Jo a spare pad. Keep one for Casey if you promised a set.
-5. Display tested copies on the second rack to advertise used games. Save a GX and a spare pad for Casey if you chose hardware. Visit Requests after each pickup to plan the next one. Earn 16 reputation to buy the $95 booth. It ties up an actual GX and Curb until close. If a racing fan leaves empty-handed, check **Requests** for a pickup. After the last seller leaves, **Desk** lets you call Kit starting Thursday. Watch for replacement costs and failed boot tests.
+5. Display tested copies on the second rack to advertise used games. Save a GX and a spare pad for Casey if you chose hardware. Earn 16 reputation to buy the $95 booth. It ties up an actual GX and Curb until close. If a racing fan leaves empty-handed, check **Requests** for a pickup. From Thursday, Kit can bring a used racer to the trade counter after the last seller leaves. Watch for replacement costs and failed boot tests.
 6. Watch the rent countdown. Tuesday’s report deducts $150 once. If you fall short, confirm **Replay this week** to restore the protected start of the week. Keep playing on day eight. Check **Desk → Calendar** for launch dates and your next weekly goal.
+
+Set the sticker before a shopper takes a copy to the register. To move slow stock, use **Desk → Stock** before opening, pick the case, change its price and put it back. A competitor’s ad might suggest a markdown. A shortage might be a reason to wait. Release-day orders arrive that day. Ordinary restocks arrive tomorrow. After January, regulars browse the shelves and the supplier lists when sold-out games can be ordered again. [See how the market was tested](encounter/first_person/FAIR_MARKET.md).
 
 | Input | Move | Look | Interact |
 | --- | --- | --- | --- |

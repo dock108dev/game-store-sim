@@ -13,16 +13,17 @@ func run_month(retail: bool, nights: bool):
 			totals.fees += 6000
 		var gear = d.demo.duplicate()
 		if retail:
-			# Buy an advertised game from the normal supplier and use real visitors.
-			var game = ""
-			for title in shop.demand():
-				if shop.catalog[title].type == "Game" and shop.catalog[title].release < d.day:
-					game = title
-					break
-			if game:
-				check(shop.rush(game) and shop.receive(), "Rush an older title")
-				var unit = str(d.next_id-1)
-				check(shop.pick(unit) and shop.price(shop.catalog[game].reference) and shop.stock(), "Label refill")
+			# Stock one copy of each release from the public launch calendar.
+			for game in shop.catalog:
+				var title = shop.catalog[game]
+				if title.type != "Game" or title.release != d.day:
+					continue
+				var cost = shop.wholesale(game)
+				var cash = d.cash
+				check(shop.order(game, 1) and shop.receive(), "Receive on launch day")
+				var unit = str(d.next_id - 1)
+				check(d.cash == cash - cost and d.items[unit].cost == cost, "Launch invoice")
+				check(shop.pick(unit) and shop.price(title.reference) and shop.stock(), "Label release")
 		check(shop.open(), "Open")
 		if retail:
 			var visitors = Visitors.new(shop)
@@ -58,7 +59,43 @@ func run_month(retail: bool, nights: bool):
 	print("retail=",retail," nights=",nights," cents ",totals," change=",expected-opening)
 	return totals
 
+
+func ordinary_delivery():
+	path = "user://delivery-%d.json" % Time.get_ticks_usec()
+	shop = Store.new()
+	var d = shop.data
+	d.day = 68
+	d.seed = 21005
+	d.cash = 2100
+	d.opening_cash = d.cash
+	var before = d.duplicate(true)
+	check(not shop.supply_status("rally") and shop.wholesale("rally") == 1000, "Read the supplier sheet")
+	check(not shop.order("rally", 3) and d == before, "Reject unaffordable stock without spending")
+	check(shop.order("rally", 1) and shop.receive() and not shop.pick("7"), "No same-day shortcut")
+	check(d.items["7"].location == "transit" and d.items["7"].available_day == 69
+		and d.cash == 1100 and d.spent == 1000, "Pay once for tomorrow's stock")
+	resume()
+	check(shop.open() and shop.close() and shop.finalize() and shop.advance(), "Delivery morning")
+	var reason = shop.supply_status("rally")
+	check("70" in reason and shop.wholesale("rally") == 1000, "Sold out until tomorrow despite a quote")
+	check(shop.receive() and shop.pick("7") and shop.price(2150) and shop.stock(), "Paid copy still arrives")
+	resume()
+	d = shop.data
+	before = d.duplicate(true)
+	check(shop.supply_status("rally") == reason and not shop.order("rally", 1)
+		and shop.error == reason and d == before, "Reload and pricing cannot bypass a shortage")
+	check(d.items["7"].price == 2150 and d.items["7"].cost == 1000 and d.cash == 1100,
+		"Preserve custom sticker and invoice")
+	check(shop.open() and shop.close() and shop.finalize() and shop.advance(), "Restock day")
+	check(not shop.supply_status("rally") and shop.wholesale("rally") == 1100
+		and shop.order("rally", 1) and d.cash == 0 and d.items["8"].location == "transit",
+		"Spend exact available cash at the new quote once supply returns")
+	check(d.items["8"].cost == 1100 and d.items["7"].cost == 1000, "Keep both invoice prices")
+	resume()
+
+
 func _initialize():
+	ordinary_delivery()
 	var idle = run_month(false,true)
 	var both = run_month(true,true)
 	var solo = run_month(true,false)

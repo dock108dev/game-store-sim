@@ -213,7 +213,12 @@ func restock_matrix() -> void:
 		d.opening_cash = d.cash
 		var title: Dictionary = store.catalog[product]
 		check(store.order(product, 1) and store.receive() and store.open(), "Reorder " + product)
-		check(store.close() and store.finalize() and store.advance() and store.receive(), "Truck arrives " + product)
+		# Release-day stock comes on the launch truck. Other lines arrive tomorrow.
+		var launch: bool = title.release == d.day
+		check(d.items["7"].location == ("backroom" if launch else "transit"), "Delivery window " + product)
+		check(store.close() and store.finalize() and store.advance(), "Next day " + product)
+		if not launch:
+			check(store.receive(), "Truck arrives " + product)
 		display("7",title.reference,0)
 		check(store.open(), "Open for refill buyer")
 		var key := ""

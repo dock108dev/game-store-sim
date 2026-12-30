@@ -156,9 +156,9 @@ func people(visitors: Array, delta: float):
 				lines.append(v.unit)
 				if v.get("extra",{}):
 					lines.append(v.extra)
-		var identity := lines.map(func(line): return [line.get("id",""),line.product,line.price,line.get("condition","")])
+		var identity := lines.map(func(line): return [line.get("id",""),line.product,line.price,line.get("condition",""),line.get("variant",{})])
 		if identity != actor.get_meta("basket",[]):
-			actor.set_meta("basket",identity)
+			actor.set_meta("basket",identity.duplicate(true))
 			for child in actor.hand.get_children():
 				child.free()
 			var stack := 0.0
