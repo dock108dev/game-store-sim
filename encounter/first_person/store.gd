@@ -14,7 +14,6 @@ const Week = preload("res://week_content.gd")
 const Campaign = preload("res://first_person/campaign.gd")
 const RENT = 15000
 const WAGE = 1200
-const EXPRESS_FEE = Market.EXPRESS_FEE
 const MAX_COPIES = 128
 const MAX_SAVE = 512 * 1024
 const CONDITION = {"good": 80, "fair": 60, "worn": 40}
@@ -303,60 +302,43 @@ func wholesale(product: String) -> int:
 	return Market.public_quote(data,product).wholesale if catalog[product].type == "Game" else catalog[product].cost
 
 
+# A quoted wholesale price is not a guarantee of supply. A dated invoice
+# remains valid even when today's distributor cannot fill the order.
+func supply_status(product: String) -> String:
+	var day := Market.restock_day(data, product)
+	return "Sold out • orders reopen day %d" % day if day else ""
+
+
 func order(product: String, qty: int) -> bool:
-	return _supply(product, qty, false)
-
-
-func rush(product: String) -> bool:
-	return _supply(product, 1, true)
-
-
-# Previewing a pickup and placing the order use the same supply checks.
-# A blocked order may still have a price worth showing.
-func _supply_blocker(product: String, qty: int, express: bool, cost: int) -> String:
+	error = ""
 	if data.phase != "prep" or not catalog.has(product) or not catalog[product].active:
-		return "Order active titles before opening."
+		return _fail("Order active titles before opening.")
 	var title: Dictionary = catalog[product]
 	var advance: bool = product in ["gx","zip","arc"] and data.day == title.release - 1
 	if advance or (product in ["zip","arc"] and data.day == title.release):
 		if qty != 1 or data.items.values().any(func(i): return i.product == product):
-			return "Only one launch allocation. Reorder the day after launch."
+			return _fail("Only one launch allocation. Reorder the day after launch.")
 	elif title.release > data.day or (product == "gx" and data.day == 3):
-		return "Next delivery window starts day %d." % (4 if product == "gx" else title.release)
-	if express and (data.rush_day == data.day or title.release >= data.day or title.type != "Game"):
-		return "One express refill of an older game per day."
+		return _fail("Next delivery window starts day %d." % (4 if product == "gx" else title.release))
 	if qty < 1 or qty > MAX_COPIES - data.items.size():
-		return "Check the order size and storage."
+		return _fail("Check the order size and storage.")
+	var cost := wholesale(product)
 	if not cost:
-		return "Discontinued. Look for a trade instead."
+		return _fail("Discontinued. Look for a trade instead.")
+	var unavailable := supply_status(product)
+	if unavailable:
+		return _fail(unavailable)
 	if qty * cost > data.cash:
-		return "Short by $%.2f. Remove an item or wait." % ((qty * cost - data.cash) * .01)
-	return ""
-
-
-func _supply_cost(product: String, express: bool) -> int:
-	var quote := wholesale(product) if catalog.has(product) else 0
-	return quote + EXPRESS_FEE if express and quote else quote
-
-
-func _supply(product: String, qty: int, express: bool) -> bool:
-	error = ""
-	var cost := _supply_cost(product, express)
-	var reason := _supply_blocker(product, qty, express, cost)
-	if reason:
-		return _fail(reason)
-	var title: Dictionary = catalog[product]
+		return _fail("Short by $%.2f. Remove an item or wait." % ((qty * cost - data.cash) * .01))
 	_pay(qty * cost)
 	if data.reorder == product:
 		data.reorder = ""
-	if express:
-		data.rush_day = data.day
 	for i in qty:
 		_add_copy(product, cost)
 		if title.type == "Game":
 			data.items[str(data.next_id-1)].variant = Provenance.variant(Market.printing(product,data.day),true,true)
 			Collection.arrival(data,str(data.next_id-1))
-		if not express and title.release != data.day:
+		if title.release != data.day:
 			var unit: Dictionary = data.items[str(data.next_id - 1)]
 			unit.location = "transit"
 			unit.available_day += 1
@@ -481,6 +463,8 @@ const PICKUPS = Campaign.PICKS
 
 
 func request_name() -> String:
+	if data.day > 28:
+		return ""
 	if data.stockouts and data.day >= 4 and not data.hold:
 		return "Sid"
 	return Campaign.appointment(data.day + 1)
@@ -495,72 +479,18 @@ func pin(who: String) -> bool:
 	return true
 
 
-# Preserve the original first eligible copy, except when a club pickup
-# planned before opening can use an already paid delivery instead.
-func _hold_stock(who: String, day: int) -> Dictionary:
-	var stock := {"unit":"", "ready":0, "on_hand":0}
-	var prefer_delivery: bool = data.day > 28 and data.phase == "prep" and who in Campaign.CLUB
+func _reserve_hold():
+	if not data.hold or data.hold.unit:
+		return
 	for id in data.items:
 		var item: Dictionary = data.items[id]
-		if item.product != PICKUPS[who] or item.available_day > day \
+		if item.product != data.hold.product or item.available_day > data.hold.day \
 				or item.location in ["customer","demo","quarantine","collection"]:
 			continue
-		if who == "Blair" and item.kind != "used":
+		if data.hold.name == "Blair" and item.kind != "used":
 			continue
-		if not stock.unit or (prefer_delivery and item.location == "transit"):
-			stock.unit = id
-			if item.location == "transit":
-				prefer_delivery = false
-		stock.ready += 1
-		if item.available_day <= data.day:
-			stock.on_hand += 1
-	return stock
-
-
-func _reserve_hold():
-	if data.hold and not data.hold.unit:
-		data.hold.unit = _hold_stock(data.hold.name, data.hold.day).unit
-
-
-# A public offer for one of the club's standard games. No future visitor
-# information, inventory mutation or new save fields are needed.
-func pickup_plan() -> Dictionary:
-	if data.phase != "prep" or data.day <= 28 or data.hold.get("unit", ""):
-		return {}
-	var who: String = data.hold.name if data.hold else request_name()
-	if who not in Campaign.CLUB:
-		return {}
-	var day: int = data.hold.day if data.hold else data.day + 1
-	var product: String = PICKUPS[who]
-	var express: bool = day == data.day
-	var cost := _supply_cost(product, express)
-	var reason := _supply_blocker(product, 1, express, cost)
-	var stock := _hold_stock(who, day)
-	if data.hold and stock.unit:
-		# An older business may have released demo stock after pinning.
-		cost = 0
-		reason = "Copy #%s can fill this pickup. Label and display it." % stock.unit
-	elif stock.ready > 1 or stock.ready > stock.on_hand:
-		reason = "Reserve a copy you already own."
-	stock.merge({"name":who, "product":product, "day":day, "cost":cost, "express":express,
-		"available":not reason, "reason":reason, "price":catalog[product].reference,
-		"rent":rent_due(data)})
-	return stock
-
-
-# Only an unassigned request may buy a replacement. Check the live offer
-# again at dispatch. _supply fails before spending or creating any copy.
-func cover(who: String) -> bool:
-	var plan := pickup_plan()
-	if not plan or plan.name != who:
-		return _fail("Check the current pickup before ordering.")
-	if not plan.available:
-		return _fail(plan.reason)
-	if not _supply(plan.product, 1, plan.express):
-		return false
-	data.hold = {"name":who, "product":plan.product, "day":plan.day,
-		"unit":str(data.next_id - 1)}
-	return true
+		data.hold.unit = id
+		return
 
 
 # The order is part of the checkpoint. A handheld includes its own AA pair.
@@ -797,7 +727,7 @@ func open() -> bool:
 			buyer[field] = row.get(field, buyer[field])
 		buyer.arrival = 9.0 * i
 		data.customers["day%d-%02d" % [data.day, i]] = buyer
-	# A trial callback is an appointment. Sid sometimes cannot make it.
+	# Sid sometimes misses an agreed pickup.
 	if data.hold.get("name") == "Sid" and data.hold.day == data.day and (data.seed + data.day) % 5 != 0:
 		var callback := CUSTOMER.duplicate(true)
 		callback.name = "Sid"

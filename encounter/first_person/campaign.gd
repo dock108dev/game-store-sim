@@ -103,11 +103,13 @@ static func goal(d: Dictionary) -> String:
 		3:
 			var last: String = str(d.books[-2].weekend) if d.books.size() >= 2 and w.first else str(d.books.back().weekend) if d.books else "?"
 			return "Weekend sales %d vs %s last week. Try a race night at 16 rep or hire help at 30. Staying solo? Beat last weekend." % [w.weekend, last]
+		4:
+			return "%d events or %d/3 pickups • %d/3 returning buyers. Finish in profit. Next week, focus on regulars." % [w.events, w.promises, w.returning.size()]
 		_:
-			return "%d events or %d/3 pickups • %d/3 returning buyers. Finish in profit. Missed it? Try again next week." % [w.events, w.promises, w.returning.size()]
+			return "%d/3 returning buyers • Keep the racks moving and finish the week in profit." % w.returning.size()
 
 
-# Returning owners can run an affordable reservation shop past January.
+# Named January requests include a handoff into the next month.
 # The dates below are pickup days; the request is posted the day before.
 const INQUIRIES = {
 	2:"Blair", 3:"Casey", 4:"Dee", 8:"Ellis", 10:"Sunny", 11:"Kit",
@@ -123,7 +125,7 @@ const PICKS = {
 const RELEASES = {"gx":"GX", "zip":"ZIP POCKET", "arc":"ARC DISC", "vector":"VECTOR"}
 const DATES = [
 	"Grand opening", "Two offers, one till", "Friday shipment", "First Saturday",
-	"Sunday rush", "After school", "First rent", "Collector call", "Skate night",
+	"Sunday rush", "After school", "First rent", "Collector visit", "Skate night",
 	"Handheld launch", "Two-player test", "Space weekend", "Late bus", "Second rent",
 	"Arc arrival", "Cable mix-up", "Gift list", "Wheel trial", "RPG weekend",
 	"Time trials", "Third rent", "League night", "Slow Thursday", "Linked play",
@@ -134,7 +136,7 @@ const DATES = [
 static func appointment(day: int) -> String:
 	if INQUIRIES.has(day):
 		return INQUIRIES[day]
-	if day >= 22 and day % 2 == 0:
+	if day >= 22 and day <= 28 and day % 2 == 0:
 		return CLUB[floori((day - 22) * .5) % CLUB.size()]
 	return ""
 

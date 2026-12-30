@@ -4,7 +4,8 @@ extends RefCounted
 const Catalog = preload("res://first_person/catalog.gd")
 static var products := Catalog.products()
 const TAP_LAST_ORDER = 365
-const EXPRESS_FEE = 400
+# Retired same-day orders can still be in inventory or on receipts.
+const LEGACY_EXPRESS_FEE = 400
 const LOCAL = {"chain":0, "used":0, "club":0, "fulfilled":{}}
 
 
@@ -129,6 +130,26 @@ static func _reprint(product: String, age: int) -> bool:
 	return product in REPRINTS and age >= 120 and age < 210
 
 
+# The distributor runs out between shipments. Stagger the schedule by
+# title and world, independently of looking at the sheet or changing stickers.
+# Small print runs stay unavailable longer. Reprints restore normal ordering.
+static func restock_day(d: Dictionary, product: String) -> int:
+	if d.day <= 29 or not PROFILE.has(product):
+		return 0
+	var age: int = d.day - products[product].release
+	if age < 7 or age >= _end(product) or _reprint(product, age):
+		return 0
+	var duration := maxi(1, 5 - PROFILE[product][PRINT])
+	var phase: int = (d.day + hash([d.seed, product, "distributor"])) % 13
+	if phase >= duration:
+		return 0
+	var wait_days := duration - phase
+	if product in REPRINTS and age < 120:
+		wait_days = mini(wait_days, 120 - age)
+	# Never promise a future delivery after publication ends.
+	return d.day + wait_days if age + wait_days < _end(product) else 0
+
+
 static func _rediscovered(product: String, age: int) -> bool:
 	return (product == "glass" and age >= 1750 and age < 1860) or (
 			product == "vector" and age >= 3600 and age < 3710)
@@ -161,7 +182,7 @@ static func allowed_basis(product: String, acquired_day: int, cost: int) -> bool
 	var title: Dictionary = products[product]
 	# Migrated stock has no order date and predates variable wholesale.
 	if acquired_day == 0:
-		return cost == title.cost or (title.type == "Game" and cost == title.cost + EXPRESS_FEE)
+		return cost == title.cost or (title.type == "Game" and cost == title.cost + LEGACY_EXPRESS_FEE)
 	var age: int = acquired_day - title.release
 	if title.type != "Game":
 		return (product != "tap" or acquired_day <= TAP_LAST_ORDER) and cost == title.cost and (age >= 0 or (title.type == "Console" and age == -1))
@@ -170,7 +191,7 @@ static func allowed_basis(product: String, acquired_day: int, cost: int) -> bool
 		if not rate:
 			return false
 		var wholesale := _percent(title.cost, rate)
-		if cost == wholesale or (age > 0 and cost == wholesale + EXPRESS_FEE):
+		if cost == wholesale or (age > 0 and cost == wholesale + LEGACY_EXPRESS_FEE):
 			return true
 	return false
 

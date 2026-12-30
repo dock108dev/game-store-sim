@@ -16,8 +16,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICIES = ("guide", "markup", "discount", "premium", "reader", "used", "collector", "speculator", "cash",
-            "pricing", "selective", "reserve", "rescue", "keeper")
-PICKUP_POLICIES = ("guide", "selective", "reserve", "rescue", "keeper")
+            "pricing", "selective")
+STRESS_POLICIES = tuple(policy + suffix for suffix in ("", "-scarce", "-tight", "-combined", "-severe")
+                        for policy in ("guide", "selective"))
 HORIZONS = (7, 28, 90, 365)
 ENGINE = "4.6.2.stable.official.71f334935"
 SPLITS = {"development": (12001, 12), "pilot": (2001, 12), "evaluation": (30001, 100), "parity": (2001, 1)}
@@ -97,12 +98,14 @@ def summarize(rows, seeds, horizons, policies=None):
     policies = policies or POLICIES
     groups = grouped(rows, seeds, horizons, policies)
     for day in horizons:
-        base = groups["guide", day]
         yield f"### Day {day}"
         yield ""
         yield "| Shop | Failed | Profit | P10 | Cash | Stock | Turns | Paired Δ | Δ SD | Wins | Ties |"
         yield "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
         for policy in policies:
+            # Match to the same ordering window and working capital.
+            control = "guide-" + policy.split("-", 1)[1] if "-" in policy else "guide"
+            base = groups[control, day]
             group = groups[policy, day]
             fail = sum(bool(row["failed_day"]) for row in group.values())
             profits = sorted(row["profit"] / 100 for row in group.values())
@@ -116,28 +119,20 @@ def summarize(rows, seeds, horizons, policies=None):
             yield (f"| {policy} | {fail} | {mean(profits):.2f} | {low:.2f} | {cash:.2f} | {stock:.2f} | "
                    f"{turns:.2f} | {mean(diffs):.2f} | {spread} | {wins} | {diffs.count(0)} |")
         yield ""
-        if set(PICKUP_POLICIES).issubset(policies):
-            yield from pickup_summary(groups, seeds, day)
-
-
-def pickup_summary(groups, seeds, day):
-    """Report the cost of protecting sales, including failed shops and outstanding holds."""
-    base = groups["selective", day]
-    yield "Pickup comparison against selective stocking. Means include all matched worlds."
-    yield ""
-    yield "| Shop | Kept | Broken | Pending | No-shows | Overnight | Rush | Paid for both | Δ kept | Δ profit | Both higher |"
-    yield "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
-    for policy in PICKUP_POLICIES:
-        group = groups[policy, day]
-        kept = [group[s]["promises"] - base[s]["promises"] for s in seeds]
-        profit = [group[s]["profit"] - base[s]["profit"] for s in seeds]
-        both = sum(k > 0 and p > 0 for k, p in zip(kept, profit))
-        counts = [mean(row[k] for row in group.values()) for k in
-                  ("promises", "broken", "pending", "no_shows", "bookings", "rushes")]
-        spend = mean(r["booking_cost"] + r["rush_cost"] for r in group.values()) / 100
-        yield (f"| {policy} | " + " | ".join(f"{n:.2f}" for n in counts)
-               + f" | {spend:.2f} | {mean(kept):.2f} | {mean(profit)/100:.2f} | {both} |")
-    yield ""
+        if set(STRESS_POLICIES).issubset(policies):
+            yield "Paired differences use guide under the same conditions. All failed shops retained."
+            yield ""
+            yield "| Shop | Draw | Missed | Shortage attempts | Lean closes | Recovered / ever lean |"
+            yield "|---|---:|---:|---:|---:|---:|"
+            for policy in policies:
+                shops = list(groups[policy, day].values())
+                draw, missed, shortages, lean = (mean(row[k] for row in shops)
+                                                 for k in ("draw", "missed", "shortages", "lean_days"))
+                regained = sum(bool(row["recovered"]) for row in shops)
+                exposed = sum(bool(row["lean_days"]) for row in shops)
+                yield (f"| {policy} | {draw/100:.2f} | {missed:.2f} | {shortages:.2f} | {lean:.2f}"
+                       f" | {regained} / {exposed} |")
+            yield ""
 
 
 def main():
@@ -148,8 +143,8 @@ def main():
     parser.add_argument("--workers", type=int, default=3, choices=range(1, 9))
     parser.add_argument("--split", choices=SPLITS, default="pilot")
     parser.add_argument("--start", type=int, help="First world in an explicitly reserved block, using the split size")
-    parser.add_argument("--pickups", action="store_true",
-                        help="Run only guide, selective and the three pickup strategies")
+    parser.add_argument("--stress", action="store_true",
+                        help="Compare guide and selective under ordinary, scarce, tight, combined and severe conditions")
     parser.add_argument("--raw", type=Path, help="New JSON file for seed-level results")
     args = parser.parse_args()
     version = subprocess.check_output([args.engine, "--version"], text=True).strip()
@@ -163,7 +158,7 @@ def main():
     parity = args.split == "parity"
     horizons = HORIZONS[:2] if parity else HORIZONS
     seeds = range(start, start + count)
-    policies = PICKUP_POLICIES if args.pickups else POLICIES
+    policies = STRESS_POLICIES if args.stress else POLICIES
     with tempfile.TemporaryDirectory(prefix="replay-fair-") as temp:
         project = Path(temp)
         model = snapshot(project)

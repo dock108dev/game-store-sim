@@ -14,12 +14,8 @@ var quotes := {}
 var launches := {}
 var cash_trade_count := 0
 var bad_bids := 0
-var bookings := 0
-var rushes := 0
-var booking_cost := 0
-var rush_cost := 0
-
-const PICKUP_POLICIES = ["reserve", "rescue", "keeper"]
+var stress := ""
+var shortages := 0
 
 
 func check(ok: bool, action: String) -> bool:
@@ -53,7 +49,7 @@ func sticker(id: String) -> int:
 				target += 100
 			elif ad.signal == "quiet" or (ad.rival and ad.rival < guide):
 				target = maxi(item.cost + 100, guide - 200)
-		"pricing", "selective", "reserve", "rescue", "keeper":
+		"pricing", "selective":
 			# Never discount a promised copy because of a mall ad. Stay
 			# at guide for the January appointments and for open copies.
 			if shop.data.day <= 28 or shop.data.hold.get("unit") == id or item.kind != "new":
@@ -101,35 +97,15 @@ func refill(product: String, owned: Dictionary, count := 1) -> void:
 	var cost: int = quote(product).wholesale if title.type == "Game" else title.cost
 	if not cost or cost > shop.data.cash - reserve_cash():
 		return
+	# Only the stress harness restricts purchasing to two order days.
+	# The same public stock sheet applies in every condition.
+	if shop.data.day > 28 and stress in ["scarce", "combined", "severe"] and shop.data.day % 7 not in [1,4]:
+		return
+	if shop.supply_status(product):
+		shortages += 1
+		return
 	if shop.order(product, 1):
 		owned[product] = owned.get(product, 0) + 1
-
-
-# Compare three responses to the same public request. Everyone still
-# accepts a request after service if it couldn't be pinned earlier.
-func plan_pickup() -> void:
-	var plan: Dictionary = shop.pickup_plan()
-	if not plan:
-		return
-	if (plan.express and policy == "reserve") or (not plan.express and policy == "rescue"):
-		return
-	var d: Dictionary = shop.data
-	# Keep today's last copy available only when there is likely demand
-	# and room to carry both if the walk-in sale never happens.
-	var leave_for_sale: bool = policy == "keeper" and plan.ready == 1 and plan.on_hand == 1 \
-		and not plan.express and d.items.size() < shop.capacity() \
-		and quote(plan.product).signal != "quiet"
-	if (plan.ready == 0 or leave_for_sale) and plan.available and plan.cost < plan.price \
-			and d.cash - plan.cost >= reserve_cash():
-		if check(shop.cover(plan.name), "cover pickup"):
-			if plan.express:
-				rushes += 1
-				rush_cost += plan.cost
-			else:
-				bookings += 1
-				booking_cost += plan.cost
-	elif not d.hold:
-		check(shop.pin(plan.name), "reserve before service")
 
 
 func prepare() -> void:
@@ -142,8 +118,6 @@ func prepare() -> void:
 	else:
 		if "rack" not in d.upgrades and d.cash >= 16000 and shop.can_upgrade("rack"):
 			check(shop.upgrade("rack"), "second rack")
-		if policy in PICKUP_POLICIES and d.day > 28:
-			plan_pickup()
 		var owned := {}
 		for unit in d.items.values():
 			owned[unit.product] = owned.get(unit.product, 0) + 1
@@ -154,7 +128,7 @@ func prepare() -> void:
 			refill("pad", owned)
 		for product in launches.get(d.day, []):
 			refill(product, owned)
-		var selective := policy == "selective" or policy in PICKUP_POLICIES
+		var selective := policy == "selective"
 		if policy == "reader" or (selective and d.day > 28):
 			if selective:
 				for product in shop.catalog:
@@ -330,10 +304,11 @@ func run(world: int, days: int, motion: bool) -> Array:
 			launches[title.release].append(product)
 	cash_trade_count = 0
 	bad_bids = 0
-	bookings = 0
-	rushes = 0
-	booking_cost = 0
-	rush_cost = 0
+	shortages = 0
+	var draw := 0
+	var lean_days := 0
+	var recovered := 0
+	var missed := 0
 	var initial := inventory()
 	var stock_sum := initial
 	var profit := 0
@@ -344,6 +319,13 @@ func run(world: int, days: int, motion: bool) -> Array:
 	for day in range(1, days + 1):
 		var d: Dictionary = shop.data
 		if not failed_day:
+			# One synthetic equity withdrawal before the new week opens.
+			# Keep unsold inventory and obligations. Never top up a struggling shop.
+			if day == 29 and stress in ["tight", "combined", "severe"]:
+				var cap := 1000 if stress == "severe" else 7500
+				draw = maxi(0, d.cash - cap)
+				d.cash -= draw
+				d.opening_cash = d.cash
 			prepare()
 			if failed or not check(shop.open(), "admit"):
 				break
@@ -359,22 +341,29 @@ func run(world: int, days: int, motion: bool) -> Array:
 				break
 			if d.phase == "bankrupt":
 				failed_day = day
+			missed += d.missed
+			if day > 28:
+				if d.cash < shop.RENT:
+					lean_days += 1
+				elif lean_days and not recovered:
+					recovered = day
 			profit += d.margin - d.rent
 			fixtures += d.invested
 			costs += d.revenue - d.margin
 			var stock := inventory()
 			stock_sum += stock
 			var unpaid: int = d.rent if failed_day else 0
-			if not check(d.cash + stock + fixtures - unpaid == 7500 + initial + profit, "asset reconciliation"):
+			if not check(d.cash + stock + fixtures + draw - unpaid == 7500 + initial + profit, "asset reconciliation"):
 				break
 		if day in HORIZONS or day == days:
 			var elapsed := failed_day if failed_day else day
-			rows.append({"policy": policy, "seed": world, "day": day, "failed_day": failed_day,
+			rows.append({"policy": policy + ("-" + stress if stress else ""), "seed": world, "day": day, "failed_day": failed_day,
 				"profit": profit, "cash": d.cash, "stock": inventory(), "costs": costs,
 				"trades": cash_trade_count, "lost_bids": bad_bids,
 				"stock_sum": stock_sum, "elapsed": elapsed, "units": d.total_sold, "promises": d.kept,
 				"broken":d.broken, "pending":int(not d.hold.is_empty()), "no_shows":d.no_shows,
-				"bookings":bookings, "rushes":rushes, "booking_cost":booking_cost, "rush_cost":rush_cost})
+				"draw":draw, "shortages":shortages, "missed":missed,
+				"lean_days":lean_days, "recovered":recovered})
 		if not failed_day and day < days and not check(shop.advance(), "next day"):
 			break
 	return rows
@@ -382,7 +371,18 @@ func run(world: int, days: int, motion: bool) -> Array:
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	policy = args[0]
+	policy = args[0].get_slice("-", 0)
+	stress = args[0].get_slice("-", 1) if "-" in args[0] else ""
+	if policy in ["keeper", "reserve", "rescue"]:
+		push_error("Pickup strategies retired. Use revision 79db00cc to reproduce them.")
+		failed = true
+		quit(1)
+		return
+	if stress and (stress not in ["scarce", "tight", "combined", "severe"] or policy not in ["guide", "selective"]):
+		push_error("Unknown stress condition")
+		failed = true
+		quit(1)
+		return
 	var start := int(args[1])
 	for world in range(start, start + int(args[2])):
 		var rows := run(world, int(args[3]), false)
