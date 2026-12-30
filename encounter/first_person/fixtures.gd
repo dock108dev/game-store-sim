@@ -176,6 +176,18 @@ static func region(product: String) -> Rect2:
 	return cover(5 if product=="fury" else Week.PRODUCTS.find(product))
 
 
+# Use the same printed panel in the catalogue and on the physical package.
+static func package_art(product: String) -> Array:
+	if product=="gx":
+		return [PACKS,Rect2(.002,.004,.496,.492)]
+	if product in ["wallet","cells"]:
+		return [SUPPLIES,Rect2(.501 if product=="wallet" else .001,.002,.498,.996)]
+	if product in PACK_REGIONS:
+		return [PACKS,PACK_REGIONS[product]]
+	var cover_id: String = {"guide":"tide","guide2":"signal","guide3":"reef"}.get(product,product)
+	return [sleeve(cover_id),region(cover_id)]
+
+
 static func footprint(product: String) -> int:
 	return products[product].width
 
@@ -271,45 +283,55 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 	if wide:
 		node.set_meta("console",true)
 	var title: String = info.name
+	var panel := package_art(product)
 	if info.type=="Game":
 		art.clamshell(shell,half,depth)
 	else:
 		art.box(Vector3.ZERO,Vector3(half*2,.198,depth*2),shell)
 	if wide:
-		art.sign_text(Vector3(-.082,.035,.061),platform,.059,WHITE,true)
+		# Printed end flaps, carrying slot and a contrasting hardware band.
+		art.box(Vector3(0,.069,.0603),Vector3(.288,.006,.0005),RED if product=="gx" else YELLOW)
+		art.box(Vector3(0,-.052,.0603),Vector3(.288,.002,.0005),METAL)
+		art.box(Vector3(0,.0996,0),Vector3(.074,.001,.016),INK)
+		for x in [-.106,.106]:
+			art.box(Vector3(x,.0996,0),Vector3(.016,.001,.047),METAL)
+		art.sign_text(Vector3(-.082,.028,.061),platform,.053,WHITE,true)
+		art.sign_text(Vector3(-.083,-.021,.061),info.model,.014,METAL)
 		if product == "arc":
-			art.print_face(Vector3(.061,.008,.061),Vector2(.113,.116),JANUARY,region(product))
+			art.print_face(Vector3(.061,.008,.061),Vector2(.113,.116),panel[0],panel[1])
 		else:
-			art.print_face(Vector3(.058,.008,.061),Vector2(.156,.089),PACKS,Rect2(.002,.004,.496,.492))
+			art.print_face(Vector3(.058,.008,.061),Vector2(.156,.089),panel[0],panel[1])
 		art.sign_text(Vector3(-.043,-.066,.061),"PAD  /  POWER  /  AV",.012)
 	elif info.type == "Game" or info.type == "Print":
-		var cover_id: String = {"guide":"tide","guide2":"signal","guide3":"reef"}.get(product,product)
-		art.print_face(Vector3(0,-.006,depth+.0002),Vector2(.139,.179),sleeve(cover_id),region(cover_id))
-		if cover_id in GRAPHICS:
+		art.print_face(Vector3(0,-.006,depth+.0002),Vector2(.139,.179),panel[0],panel[1])
+		if product in GRAPHICS:
 			art.box(Vector3(0,.052,depth+.001),Vector3(.14,.032,.001),INK)
 			art.sign_text(Vector3(0,.052,depth+.002),title.to_upper(),.011 if title.length()>12 else .014,WHITE,true)
 		elif info.type == "Print":
 			art.box(Vector3(0,.049,.0102),Vector3(.141,.032,.001),YELLOW)
 			art.sign_text(Vector3(0,.049,.011),"OFFICIAL GUIDE",.014,INK)
 	else:
-		var pack: Rect2
-		var texture: Texture2D
-		if product in ["wallet","cells"]:
-			texture = SUPPLIES
-			pack = Rect2(.501 if product=="wallet" else .001,.002,.498,.996)
-		else:
-			pack = region(product) if product in GRAPHICS else PACK_REGIONS[product]
-			texture = JANUARY if product in GRAPHICS else PACKS
-		art.print_face(Vector3(0,.008,depth+.0002),Vector2(.139,.139),texture,pack)
+		art.print_face(Vector3(0,.008,depth+.0002),Vector2(.139,.139),panel[0],panel[1])
 		art.box(Vector3(0,-.048,depth+.0005),Vector3(.14,.028,.0005),INK)
 		art.sign_text(Vector3(0,-.048,depth+.001),title,.013 if title.length()<13 else .010,WHITE,true)
 	if not wide and not variant:
+		if info.type=="Game":
+			var accent: Color = {"GX":Color("49ddcf"),"Arc":YELLOW,"Zip":Color("fe8865")}.get(platform,WHITE)
+			for side in [-1,1]:
+				art.face(art.surface(null),Vector3(.046*side,.09,depth+.0004),Vector3.RIGHT*.043,
+					Vector3.UP*.002,accent)
+				for i in 3:
+					art.face(art.surface(null),Vector3((.019+i*.003)*side,.09,depth+.0004),
+						Vector3.RIGHT*.0016,Vector3(.003,.007,0),accent)
 		art.sign_text(Vector3(0,.09,depth+.0005),platform,.012,WHITE,true)
 	# Spine type reads top to bottom. The reverse includes a manufacturer's label,
 	# product-specific feature line, compatibility strip and scannable side.
 	if depth > .02:
 		# A sealed hardware box has folded ends and printed side panels.
 		art.box(Vector3(0,.099,0),Vector3(half*2,.001,.002),INK)
+		for side in [-1,1]:
+			art.box(Vector3(side*(half-.009),.099,0),Vector3(.001,.001,depth*2),METAL)
+			art.box(Vector3(side*(half-.004),.0,depth+.0004),Vector3(.001,.195,.0006),METAL)
 		for side in [-1,1]:
 			art.at(Vector3(side*half,0,0),side*PI/2)
 			art.box(Vector3(0,.073,0),Vector3(depth*2,.034,.001),Color("107375"))
@@ -330,8 +352,10 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 	if info.type=="Game":
 		art.jacket_back(product)
 	else:
+		art.print_face(Vector3(.058 if wide else .032,-.03,.001),Vector2(.064 if wide else .05,.037),panel[0],panel[1])
 		for i in 4:
-			art.box(Vector3(-.009,-.024-i*.006,.001),Vector3(.081 if i==3 else .108,.002,.001),METAL)
+			art.face(art.surface(null),art.local*Vector3(-.031,-.02-i*.006,.001),
+				art.local.basis.x*(.036 if i==3 else .061),art.local.basis.y*.002,METAL)
 	art.sign_text(Vector3(-.038,-.071,.001),"© 2003",.008)
 	var label_x := .094 if wide else .028
 	art.box(Vector3(label_x,-.071,.001),Vector3(.064,.036,.001),WHITE)
@@ -399,19 +423,30 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 	return node
 
 
-static func shadow(node: Node3D, pos: Vector3, size: Vector2, opacity := .55):
+# Share a single falloff texture across every contact patch.
+static var falloff: GradientTexture2D
+
+
+static func shadow_texture() -> GradientTexture2D:
+	if falloff: return falloff
 	var gradient = Gradient.new()
-	gradient.colors = PackedColorArray([Color(.03,.015,.06,opacity),Color(.03,.015,.06,0)])
+	gradient.colors = PackedColorArray([Color(.03,.015,.06,1),Color(.03,.015,.06,0)])
 	gradient.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
 	var tex = GradientTexture2D.new()
 	tex.gradient = gradient
 	tex.fill = GradientTexture2D.FILL_RADIAL
 	tex.fill_from = Vector2(.5,.5)
 	tex.fill_to = Vector2(.5,1)
+	falloff = tex
+	return tex
+
+
+static func shadow(node: Node3D, pos: Vector3, size: Vector2, opacity := .55):
 	var mat = StandardMaterial3D.new()
+	mat.albedo_color.a = opacity
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_texture = tex
+	mat.albedo_texture = shadow_texture()
 	var patch = MeshInstance3D.new()
 	patch.mesh = PlaneMesh.new()
 	patch.mesh.size = size

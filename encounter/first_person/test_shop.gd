@@ -150,6 +150,11 @@ func test_aisle():
 	finger(4,point,false)
 	await frames()
 	check(d.items[id].slot==14 and d.items[id].price==1900,"Place on lower row")
+	await click("pick_")
+	var held_id = d.carried
+	check(held_id!="" and held_id!=id and not s.store.stock(14) and d.carried==held_id
+		and d.items[id].slot==14 and s.shop.stock.get_node("Ticket"+id).text=="$19",
+		"An occupied slot leaves the next copy in hand and the original ticket intact")
 
 
 func rotate(page, label):

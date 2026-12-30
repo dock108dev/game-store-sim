@@ -202,5 +202,5 @@ func _wiring():
 		cable.reverse()
 		for p in cable:
 			var delta: Vector3 = p-last
-			art.box(last+delta*.5,Vector3(.012,.012,delta.length()+.004),Art.INK,Basis.looking_at(delta))
+			art.box(last+delta*.5,Vector3(.007,.007,delta.length()+.003),DARK,Basis.looking_at(delta))
 			last = p

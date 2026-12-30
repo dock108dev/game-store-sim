@@ -126,6 +126,20 @@ func trace(id: String):
 	var variant = d.items[id].variant.duplicate()
 	for key in MARKS:
 		await need(marked(shelf(key),key),"shelf after reopening "+key)
+	var original := shelf(id)
+	s.shop.sync(d)
+	await need(shelf(id)==original, "Keep unchanged shelf models")
+	var preview := d.duplicate(true)
+	preview.items[id].price = 1234
+	s.shop.sync(preview)
+	var replacement := shelf(id)
+	await need(replacement!=original and replacement.get_children().any(
+		func(n): return n is Label3D and n.text=="$12.34"), "Changed sticker replaces cached model")
+	preview.items[id].variant.printing = 5
+	s.shop.sync(preview)
+	await need(shelf(id)!=replacement, "Nested jacket changes invalidate cached model")
+	s.shop.sync(d)
+	await need(marked(shelf(id),id), "Restore original copy after preview")
 	await tap("page_Desk")
 	await tap("page_Stock")
 	await tap("pick_"+id)

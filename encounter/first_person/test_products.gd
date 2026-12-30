@@ -14,6 +14,9 @@ func _initialize():
 		assert(labels.any(func(t): return p.platform in t))
 		if p.model:
 			assert(model.find_children("*", "Label3D", true, false).any(func(n): return n.text==p.model))
+		var art := Art.package_art(product)
+		assert(art[0] is Texture2D and art[0].get_width()>0)
+		assert(art[1].has_area() and Rect2(0,0,1,1).encloses(art[1]))
 		if p.type=="Game":
 			assert(Rect2(0,0,1,1).encloses(Art.region(product)))
 			assert(Art.sleeve(product).get_width()>0)
