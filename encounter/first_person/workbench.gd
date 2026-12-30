@@ -101,6 +101,9 @@ static func register(h):
 		var line = h.row(col)
 		h.note(line,("OK  " if index<buyer.scanned else "")+"#"+key+"  "+h.store.catalog[unit.product].name,ink)
 		h.text(line,h.money(unit.price),16,ink,true)
+		if unit.variant:
+			var state := Art.binding(unit.variant,unit.condition)
+			h.note(col,Art.jacket(unit.variant)+("  •  "+state if state else ""),ink,14)
 	var keys = h.row(col)
 	# Keep scan and payment at separate positions even for a one-item sale.
 	var scanner = h.button(keys,"Scan","scan",id,not complete)
@@ -126,12 +129,17 @@ static func inspect(h):
 	var unit = d.items[d.carried]
 	var product = h.store.catalog[unit.product]
 	var wide = h.size.x>=630
-	var opened = (wide if h.case_side=="" else h.case_side=="inside") and not unit.variant.get("seal",false)
+	var opened = (wide and not unit.variant if h.case_side=="" else h.case_side=="inside") and not unit.variant.get("seal",false)
 	var gap = h.fold_gap
 	var half = (h.size.x-gap)*.5
 	var w = minf(420,half-24 if wide else h.size.x-20)
 	var box = Rect2(half+gap+12 if wide else (h.size.x-w)*.5,h.size.y-207,w,195)
+	if wide and unit.variant:
+		box.position.y = 12
+		box.size.y = h.size.y-24
 	if not wide:
+		if unit.variant:
+			box.position.y = maxf(h.size.y*.5,h.size.y-348)
 		box.position.y = maxf(112,box.position.y)
 		box.size.y = h.size.y-box.position.y-8
 	var col = panel(h,box)
@@ -159,13 +167,24 @@ static func inspect(h):
 	var art = Control.new()
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.overlay.add_child(art)
-	art.size = Vector2(h.size.x,box.position.y-8)
+	var side_by_side = wide and not unit.variant.is_empty()
+	art.size = Vector2(half,h.size.y) if side_by_side else Vector2(h.size.x,box.position.y-8)
 	var product_id = unit.product
 	var wear = unit.condition
-	art.draw.connect(func(): draw_case(art,product_id,wear,opened,wide,gap,manual))
+	var variant = unit.variant
+	art.draw.connect(func(): draw_case(art,product_id,wear,opened,wide and not side_by_side,gap,manual,variant))
 
 
-static func draw_case(canvas, product: String, wear: String, opened: bool, wide: bool, gap: float, manual = null):
+static func strip(canvas, frame: Rect2, caption: String, paper: Color, ink: Color):
+	canvas.draw_rect(frame,paper)
+	var size := int(frame.size.y*.7)
+	var font := ThemeDB.fallback_font
+	var baseline := (frame.size.y + font.get_ascent(size) - font.get_descent(size))*.5
+	canvas.draw_string(font,frame.position+Vector2(0,baseline),caption,HORIZONTAL_ALIGNMENT_CENTER,frame.size.x,size,ink)
+
+
+static func draw_case(canvas, product: String, wear: String, opened: bool, wide: bool, gap: float, manual = null, variant := {}):
+	if variant.get("seal",false): opened = false
 	var center = canvas.size*.5
 	var seam = maxf(gap,10) if wide else 6.0
 	var width = minf((canvas.size.x-seam-20)*.5 if opened or wide else canvas.size.x-44,canvas.size.y*.69)
@@ -179,12 +198,33 @@ static func draw_case(canvas, product: String, wear: String, opened: bool, wide:
 	canvas.draw_rect(cover.grow(5),PLASTIC)
 	if not opened or (wear in ["good","new"] if manual == null else manual):
 		var insert = cover.grow(-width*.08 if opened else 0.0)
+		if variant and not opened:
+			# Keep the full title below the jacket strip.
+			insert.position.y += width*.14
+			insert.size.y -= width*.14
 		canvas.draw_rect(insert.grow(2),PAPER)
 		canvas.draw_texture_rect_region(image,insert,source)
 		if opened:
 			var bar = Rect2(insert.position,Vector2(insert.size.x,width*.13))
 			canvas.draw_rect(bar,GRAPHITE)
 			canvas.draw_string(ThemeDB.fallback_font,bar.position+Vector2(0,width*.094),"PLAYER MANUAL",HORIZONTAL_ALIGNMENT_CENTER,bar.size.x,int(width*.068),PAPER)
+	if variant:
+		var state := Art.binding(variant,wear)
+		if opened and not manual:
+			strip(canvas,Rect2(cover.position+Vector2(0,width*.54), Vector2(width,width*.18)),
+				"NO MANUAL" if variant.printing else "UNKNOWN",GRAPHITE,PAPER)
+		if not opened:
+			if variant.seal:
+				canvas.draw_rect(Rect2(cover.position+Vector2(width*.95,0),Vector2(width*.02,page.y)),Color("ffffff90"))
+				canvas.draw_rect(Rect2(cover.position+Vector2(0,width*.87),Vector2(width,width*.03)),PAPER)
+			if wear == "worn":
+				for i in 3:
+					var pos = cover.position+Vector2(.04+i*.08,.75-i*.04)*width
+					canvas.draw_line(pos,pos+Vector2(.24,-.19)*width,PAPER,width*.015,true)
+			if state:
+				strip(canvas,Rect2(cover.position+Vector2(0,width*.92),Vector2(width,width*.17)),state,GRAPHITE,PAPER)
+		var band = Vector2(width,width*(.2 if opened else .14))
+		strip(canvas,Rect2(cover.end-band if opened else cover.position,band),Art.jacket(variant),Art.jacket_ink(variant),GRAPHITE)
 	if not opened: return
 	var tray = Rect2(Vector2(center.x+seam*.5,cover.position.y),page)
 	canvas.draw_rect(tray.grow(5),PLASTIC)

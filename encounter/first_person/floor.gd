@@ -290,6 +290,7 @@ func sync(data: Dictionary):
 		var item = data.items[id]
 		if item.location=="shelf":
 			var game := Art.unit(item)
+			game.set_meta("unit_id",id)
 			stock.add_child(game)
 			var width := Art.footprint(item.product)
 			var frame := Plan.transform(item.slot/8,plan)
@@ -322,7 +323,8 @@ func sync(data: Dictionary):
 		art.finish()
 	var key = data.carried
 	if key != "":
-		key += ":" + str(data.items[key].price)
+		var copy = data.items[key]
+		key += str([copy.price,copy.get("condition",""),copy.get("variant",{})])
 	if key != carrying_key:
 		var pickup = carrying_key==""
 		carrying_key = key
@@ -333,6 +335,7 @@ func sync(data: Dictionary):
 			var item = data.items[data.carried]
 			flipped = false
 			held = Art.unit(item)
+			held.set_meta("unit_id",data.carried)
 			camera.add_child(held)
 			add_hand(held.has_meta("console"))
 			for mesh in held.find_children("*","GeometryInstance3D",true,false):
