@@ -536,16 +536,22 @@ func show_page(which: String, keep := false):
 	clipped_scroll = -1
 	_build_page(which,keep)
 	if pending_scroll > 0 and is_instance_valid(scroll):
-		_restore_scroll.call_deferred(weakref(scroll))
+		_queue_scroll.call_deferred(scroll.get_instance_id())
 
 
-func _restore_scroll(target: WeakRef):
+func _queue_scroll(target_id: int):
+	# Connect only for this HUD's lifetime. A restart can replace the entire
+	# shop between the deferred layout and the next frame.
+	if is_inside_tree() and is_instance_valid(scroll) and scroll.get_instance_id()==target_id:
+		get_tree().process_frame.connect(_restore_scroll.bind(target_id),CONNECT_ONE_SHOT)
+
+
+func _restore_scroll(target_id: int):
 	# A shorter list can temporarily clamp a portrait offset. Wait for the
 	# actual wrapped row heights, then remember the request until a deliberate
 	# scroll replaces it or the page changes.
-	await get_tree().process_frame
-	var panel := target.get_ref() as ScrollContainer
-	if panel and panel == scroll:
+	var panel := scroll
+	if is_instance_valid(panel) and panel.get_instance_id()==target_id:
 		panel.scroll_vertical = pending_scroll
 		if panel.scroll_vertical < pending_scroll:
 			clipped_scroll = panel.scroll_vertical
