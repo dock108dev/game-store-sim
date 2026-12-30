@@ -742,6 +742,10 @@ func open() -> bool:
 	return true
 
 
+const MORGAN_TRADE := "Morgan trade"
+const OPEN_ASK := 1400
+
+
 func _seller(who: String) -> Dictionary:
 	var row := _seller_for_day(who, data.day)
 	if "mat" in data.upgrades and who == "Sam" and data.day in [12,18,25,26]:
@@ -758,6 +762,14 @@ func _seller(who: String) -> Dictionary:
 		if who == "Morgan":
 			row.asking = row.resale
 			row.floor = maxi(row.floor,roundi(row.resale*.7))
+			if data.history.get(MORGAN_TRADE) == "trusted":
+				# One visit with the spare launch copy. It came from home,
+				# so today's distributor printing has no bearing on it.
+				row.variant = Provenance.variant(1,true,true)
+				row.condition = "good"
+				row.resale = catalog[row.product].reference
+				row.asking = 1800
+				row.floor = 1400
 		elif who == "Pat":
 			row.asking = roundi(row.resale*1.2)
 			row.variant.confidence = "Unverified"
@@ -778,6 +790,21 @@ func _freeze(row: Dictionary):
 	row.terms = {}
 	for field in TERMS:
 		row.terms[field] = row.variant.duplicate() if field == "variant" else row[field]
+
+
+func open_trade_wrap() -> bool:
+	var row: Dictionary = data.seller
+	if data.phase != "open" or row.get("status") != "ready" or row.name != "Morgan" \
+			or not row.inspected or not row.variant.get("seal") or row.unsafe:
+		return _fail("Check the wrap before making an offer.")
+	# The seller consents before bidding. Neither a counter nor an
+	# agreement can be reopened for an inspection at a different price.
+	row.variant.seal = false
+	row.asking = OPEN_ASK
+	row.resale = resale(row.product,row.condition)
+	row.floor = roundi(row.resale * .7)
+	_freeze(row)
+	return true
 
 
 func compare_trade(early: bool) -> bool:
@@ -869,6 +896,8 @@ func next_seller():
 		var after_sam: bool = data.seller.name == "Sam"
 		data.extra_seller = after_sam and data.day % 7 in [4, 5]
 		data.seller = _seller("Morgan" if after_sam else "Pat")
+		if data.seller.variant.get("seal"):
+			data.history[MORGAN_TRADE] = "shown"
 
 
 func _reward(points: int):
@@ -1234,7 +1263,7 @@ func offer(cents: int) -> bool:
 	if data.phase != "open" or row.status not in ["ready", "counter"]:
 		return _fail("No trade awaiting an offer.")
 	if not row.inspected:
-		return _fail("Check the disc and boot test first.")
+		return _fail("Inspect the trade first.")
 	if cents == 0:
 		return refuse()
 	if row.unsafe or not row.floor:
@@ -1246,6 +1275,8 @@ func offer(cents: int) -> bool:
 		row.accepted = cents
 	elif row.status == "counter" or (row.name != "Sam" and cents < row.floor * .75):
 		row.status = "refused"
+		if row.name == "Morgan" and data.day > 28 and not data.history.has(MORGAN_TRADE):
+			data.history[MORGAN_TRADE] = "lost"
 	else:
 		row.status = "counter"
 	return true
@@ -1269,6 +1300,11 @@ func purchase_used(credit := false) -> bool:
 	row.unit = str(data.next_id - 1)
 	data.items[row.unit].seller = row.name
 	data.items[row.unit].variant = row.variant.duplicate(true)
+	if row.name == "Morgan" and data.day > 28:
+		if not data.history.has(MORGAN_TRADE):
+			data.history[MORGAN_TRADE] = "trusted"
+		elif data.history[MORGAN_TRADE] == "lost":
+			data.history[MORGAN_TRADE] = "reconciled"
 	if credit:
 		var account = data.service
 		account.balances[row.name] = account.balances.get(row.name,0) + credit_bid()
@@ -1584,6 +1620,9 @@ func _valid_visits(d: Dictionary) -> bool:
 		return false
 	if row.unsafe and row.floor:
 		return false
+	if row.variant.get("seal") and (row.name != "Morgan" or row.product != "curb" or row.condition != "good" \
+			or d.history.get(MORGAN_TRADE) != "shown" or row.variant != Provenance.variant(1,true,true)):
+		return false
 	if row.variant and d.day <= 28:
 		if row.name != "Sam" or d.day != 2 or row.product != "curb":
 			return false
@@ -1591,6 +1630,9 @@ func _valid_visits(d: Dictionary) -> bool:
 		if row.variant != Provenance.variant(1 if early else 2,early,false):
 			return false
 	if row.status not in ["waiting", "arriving", "ready", "counter", "accepted", "completed", "refused"]:
+		return false
+	# A paid copy cannot also be an outstanding quote.
+	if row.unit and row.status != "completed":
 		return false
 	if d.phase != "open" and row.status not in ["completed", "refused"]:
 		return false
@@ -1622,6 +1664,8 @@ func _valid(d) -> bool:
 	for value in d.history.values():
 		if not value is String:
 			return false
+	if d.history.has(MORGAN_TRADE) and d.history[MORGAN_TRADE] not in ["trusted","lost","shown","reconciled"]:
+		return false
 	if d.hold:
 		if not _fields(d.hold, {"name":"", "product":"", "unit":"", "day":0}) or d.hold.day not in [d.day, d.day + 1]:
 			return false

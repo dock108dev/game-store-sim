@@ -68,7 +68,7 @@ static func choice(item: Dictionary, store = null) -> String:
 	elif refill:
 		text += "\nA %s refill leaves %s beyond rent." % [money(refill),money(reserve-refill)]
 	else:
-		text += "\nNo supplier refill. Check tomorrow’s requests before selling the last copy."
+		text += "\nNo supplier refill. Check recent sales before selling the last copy."
 	if d.hold:
 		text += "\n%s needs %s on day %d." % [d.hold.name,store.catalog[d.hold.product].name,d.hold.day]
 	if store.occupied_spaces() + store.occupied_spaces("customer") >= store.capacity() - 1:

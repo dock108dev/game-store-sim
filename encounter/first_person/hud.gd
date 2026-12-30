@@ -1090,6 +1090,11 @@ func pages(which: String):
 				var title = store.catalog[id]
 				if title.type == "Game" and title.release <= d.day and id != pick:
 					button(list,title.name,"research",id)
+		"Break the seal?":
+			note(list,"Morgan • Go ahead and test it. I’ll ask %s once the wrap comes off."%money(store.OPEN_ASK),WHITE)
+			note(list,"Opening is permanent. A sealed-only buyer will pass. You can still decline the trade.",GOLD)
+			button(list,"Keep the wrap intact","page","Trade-in")
+			button(list,"Open and boot test","open_wrap")
 		"Trade-in":
 			var seller = d.seller
 			var item = store.catalog[seller.product]
@@ -1100,7 +1105,7 @@ func pages(which: String):
 				tray.custom_minimum_size.y = 154
 				tray.mouse_filter = Control.MOUSE_FILTER_IGNORE
 				list.add_child(tray)
-				tray.draw.connect(func(): Workbench.draw_case(tray,seller.product,seller.condition,true,false,0,seller.variant.manual))
+				tray.draw.connect(func(): Workbench.draw_case(tray,seller.product,seller.condition,true,false,0,seller.variant.manual,seller.variant))
 				note(list,store.Provenance.describe(seller.variant),GOLD)
 				if d.day == 2 and seller.status == "ready":
 					var early = seller.variant.printing == 1
@@ -1120,7 +1125,12 @@ func pages(which: String):
 				note(list,"Stick drift and failed buttons. Return the pad." if item.type=="Accessory" else "Deep ring scratch. Boot failed twice. Pass on this disc.",RED,17)
 				button(list,"Return faulty pad" if item.type=="Accessory" else "Return unreadable copy","refuse","",true)
 				return
-			if item.type != "Game":
+			if seller.variant.get("seal"):
+				note(list,"Morgan • Here’s the spare copy I told you about. I bought it at launch.",MINT)
+				note(list,"Seams intact • Untested. Contents as listed on the box.",GOLD)
+				if seller.status == "ready":
+					button(list,"Ask to open and test…","page","Break the seal?")
+			elif item.type != "Game":
 				note(list,item.platform+" test mat • Both sticks centered. Buttons respond.",MINT)
 				if item.type == "Console":
 					note(list,"Model matches box. Power, disc and video pass. Settings and saves wiped.",WHITE)
@@ -1138,7 +1148,12 @@ func pages(which: String):
 			else:
 				note(list,"Boot passed. "+condition.get(seller.condition,"Check contents."),WHITE)
 			if d.day > 28 and seller.name == "Morgan":
-				note(list,"Second Spin made me a cash offer. I know what this printing sells for.",GOLD)
+				if d.history.get(store.MORGAN_TRADE) == "lost":
+					note(list,"After that low bid I sold my sealed copy to Second Spin. This one’s still for sale.",GOLD)
+				elif not d.history.has(store.MORGAN_TRADE):
+					note(list,"Second Spin made me an offer. Treat me right and I’ll bring my sealed first run next time.",GOLD)
+				else:
+					note(list,"I’ve got a cash offer from Second Spin. What would you pay?",GOLD)
 			elif d.day > 28 and seller.name == "Pat":
 				note(list,"I saw one listed for twice this. My cousin says it’s original.",GOLD)
 			elif d.day > 28 and seller.name == "Sam":
@@ -1296,7 +1311,7 @@ func report():
 	var fee = 0
 	if d.event_done:
 		if d.events_hosted == 1:
-			note(list,"Jo marked the Curb disc we raced on. Check Personal collection tomorrow.",GOLD)
+			note(list,"Jo marked the Curb disc we raced on. Check Personal collection tomorrow. Rory leaves after day %d."%store.Collection.offer_deadline(d.day),GOLD)
 		var meet = store.EVENTS[d.event]
 		fee = meet.cost
 		note(list,"%s  •  %d racers"%[meet.name,d.attendance],GOLD,17)

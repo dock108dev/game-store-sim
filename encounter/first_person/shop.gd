@@ -592,6 +592,8 @@ func act(cmd: String, arg: String):
 	if cmd=="back":
 		if hud.page=="Floor plan":
 			hud.show_page("Upgrades")
+		elif hud.page=="Break the seal?":
+			hud.show_page("Trade-in")
 		elif hud.page in ["Desk","Report","Close","Trade-in","Open","Walk","Case","Pocket","Tabletop"]:
 			hud.hide_page()
 		else:
@@ -735,6 +737,9 @@ func dispatch(cmd: String, arg: String):
 		"invite_rory":
 			ok = Store.Collection.invite(store,arg)
 			msg = "Reserved • Open up and serve Rory"
+		"decline_rory":
+			ok = Store.Collection.decline(store,arg)
+			msg = "Rory’s offer passed • You kept the disc"
 		"buyback":
 			var offer = arg.split("|")
 			ok = offer.size() == 2 and Store.Provenance.buyback(store,offer[0],int(offer[1]))
@@ -745,10 +750,17 @@ func dispatch(cmd: String, arg: String):
 		"compare":
 			ok = store.compare_trade(arg == "first")
 			keep = true
+		"open_wrap":
+			if hud.page != "Break the seal?": return
+			ok = store.open_trade_wrap()
+			if ok: hud.show_page("Trade-in")
+			keep = true
+			msg = "Boot passed • Open copy"
 		"offer":
 			ok = store.offer(int(arg))
 			keep = d.seller.status!="refused"
-			if not keep: msg = "Offer declined"
+			if not keep:
+				msg = "Morgan • I’ll take it to Second Spin." if d.seller.name == "Morgan" and d.day > 28 else "Offer declined"
 		"exchange":
 			var fields = arg.split("|")
 			ok = fields.size() == 3 and Store.Service.exchange(store,fields[0],fields[1],fields[2])
@@ -766,6 +778,8 @@ func dispatch(cmd: String, arg: String):
 		"purchase","credit":
 			ok = store.purchase_used(cmd == "credit")
 			msg = "Purchased. Ready to sell tomorrow."
+			if d.seller.name == "Morgan" and d.history.get(Store.MORGAN_TRADE) == "trusted":
+				msg = "Morgan • Fair deal. I’ll bring my sealed copy next time."
 		"refuse": ok = store.refuse()
 		"close": ok = store.close()
 		"finalize": ok = store.finalize()
