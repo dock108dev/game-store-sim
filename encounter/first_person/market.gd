@@ -209,6 +209,18 @@ static func _clearance(d: Dictionary, product: String) -> bool:
 			d.day % 7 in [4, 5] and hash([d.seed, floori((d.day - 1) / 7.0), product]) % 4 == 0)
 
 
+static var titles := PROFILE.keys()
+
+
+# The game club prints one pick each Wednesday. Every game gets a turn,
+# including slow titles. The offset is independent of shelves and visits.
+static func featured(d: Dictionary) -> String:
+	if d.day <= 28:
+		return ""
+	var week := floori((d.day - 29) / 7.0)
+	return titles[(hash([d.seed, "club column"]) + week) % PROFILE.size()]
+
+
 static func _interest(d: Dictionary, product: String, local: Dictionary, age: int) -> int:
 	if age < 0:
 		return 0
@@ -236,6 +248,10 @@ static func _interest(d: Dictionary, product: String, local: Dictionary, age: in
 		reach += 11 + profile[FANS]
 	if local.club:
 		reach += 5
+	if featured(d) == product:
+		# More conversations, not a guaranteed visit. Previous purchases
+		# still saturate the local audience during the feature.
+		reach += 10
 	if not local.chain and not local.used and age < _end(product):
 		reach += 2
 	if local.used >= 3:
@@ -255,7 +271,8 @@ static func day_since_console(d: Dictionary, platform: String) -> int:
 static func public_quote(d: Dictionary, product: String) -> Dictionary:
 	var title: Dictionary = products[product]
 	var quote := {"day":d.day, "wholesale":title.cost, "mainstream":0,
-		"specialist":0, "rival":0, "signal":"steady", "cause":"Distributor list"}
+		"specialist":0, "rival":0, "signal":"steady", "cause":"Distributor list",
+		"featured":false, "bulletin":""}
 	if not PROFILE.has(product):
 		return quote
 	var age: int = d.day - title.release
@@ -280,6 +297,18 @@ static func public_quote(d: Dictionary, product: String) -> Dictionary:
 	if local.used:
 		quote.specialist = _percent(title.reference, 65 if local.used >= 3 else 80)
 	quote.rival = mini(quote.mainstream, quote.specialist) if local.chain and local.used else maxi(quote.mainstream, quote.specialist)
+	quote.featured = featured(d) == product
+	if d.day > 28:
+		if quote.featured:
+			quote.bulletin = "Club pick • Fans are hunting for this one. A feature can fade before you sell."
+		elif quote.mainstream and quote.mainstream < title.reference:
+			quote.bulletin = "Big Box has new copies below guide. Gift shoppers check the circular."
+		elif not quote.mainstream and quote.signal == "wanted":
+			quote.bulletin = "No new copies at Big Box. Some fans will pay extra to play tonight."
+		elif quote.specialist:
+			quote.bulletin = "Second Spin quotes used stock. A gift buyer may still want a sealed copy."
+		elif quote.signal == "quiet":
+			quote.bulletin = "Few inquiries. Check your sales before tying up more cash."
 	quote.cause = PROFILE[product][PITCH]
 	if _rediscovered(product, age):
 		quote.cause = "Fanzine revival"
@@ -306,6 +335,20 @@ static func public_quote(d: Dictionary, product: String) -> Dictionary:
 	elif d.day % 7 == 1 and local.chain:
 		quote.cause = "Wednesday restock"
 	return quote
+
+
+# Lena and Gus will take used stock. A gift shopper compares boxed new
+# copies. Max and Mari only detour for weekend clearance on the same new game.
+# Collectors, explicit pickups and ordinary regulars have their own terms.
+static func competing_price(d: Dictionary, who: String, product: String) -> int:
+	if who not in ["Lena","Gus","Belle","Max","Mari"] or not PROFILE.has(product):
+		return 0
+	var ad := public_quote(d,product)
+	if who in ["Lena","Gus"]:
+		return ad.rival
+	if who == "Belle" or _clearance(d, product):
+		return ad.mainstream
+	return 0
 
 
 static func substitute(product: String) -> String:
@@ -347,7 +390,7 @@ static func visits(d: Dictionary) -> Array:
 			total += weight
 		if not total:
 			continue
-		var product: String = PROFILE.keys()[rng.rand_weighted(weights)]
+		var product: String = titles[rng.rand_weighted(weights)]
 		var age: int = d.day - products[product].release
 		var percent := rng.randi_range(0, 3) * 5 + 85
 		if collector:
@@ -363,8 +406,13 @@ static func visits(d: Dictionary) -> Array:
 		if not collector and (_reprint(product, age) or age > 365):
 			percent -= 20
 		var local := _read(d, product)
-		if not local.chain and not local.used and interests[product] >= 7:
-			percent += 10
+		# Attention changes what enthusiasts will pay, not just which
+		# aisle they visit. Dealers and bargain hunters keep their budgets.
+		if who not in ["Lena","Gus"]:
+			if not local.chain and interests[product] >= 8:
+				percent += 10
+			if featured(d) == product and who != "Belle":
+				percent += 15
 		rows.append({"name":who, "product":product, "appearance":WALK_INS.find(who) % 6,
 			"budget":_percent(products[product].reference, percent)})
 	return rows

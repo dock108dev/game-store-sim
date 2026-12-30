@@ -703,7 +703,7 @@ func open() -> bool:
 	var roster: Array = Regulars.roster(self)
 	if data.hold.get("name") == "Rory":
 		roster.push_front({"name":"Rory","product":"curb","appearance":1,"budget":Collection.OFFER})
-	if data.day == 3 and data.items.values().any(func(i): return i.product == "curb" and i.variant and i.acquired == 2):
+	if data.day == 3 and data.items.values().any(func(i): return i.product == "curb" and i.seller == "Sam" and i.variant and i.acquired == 2):
 		roster.push_front({"name":"Pip","product":"curb","appearance":3,"budget":1300})
 		roster.push_front({"name":"June","product":"curb","appearance":4,"budget":2700})
 	elif data.day == 3 and data.history.get("Sam referral") == "June":
@@ -1066,9 +1066,11 @@ func reserve(id: String) -> bool:
 		data.trials += 1
 		if not ids:
 			data.stockouts += 1
-	if c.name in ["Lena","Gus","Belle"] and units and data.hold.get("name") != c.name:
-		var q := Market.public_quote(data,units[0].product)
-		if q.rival and q.rival <= c.budget and q.rival < total and Market.takes_rival(data,units[0].product,q.rival):
+	if units.size() == 1 and not c.addon and data.hold.get("name") != c.name:
+		var compared: String = units[0].product
+		var rival := Market.competing_price(data,c.name,compared)
+		if rival and rival <= c.budget and rival < total and Market.takes_rival(data,compared,rival):
+			c.missing = compared
 			c.reason = "rival"
 			c.decision = "decline"
 			c.state = "leaving"
@@ -1518,8 +1520,11 @@ func _valid_visits(d: Dictionary) -> bool:
 			return false
 		if c.reason not in ["", "rival", "budget", "incompatible", "stock", "space", "held", "used", "absent"]:
 			return false
-		if c.missing and (c.missing not in [c.product, c.addon] or not catalog.has(c.missing)):
-			return false
+		if c.missing:
+			if not catalog.has(c.missing) or catalog[c.missing].release > d.day:
+				return false
+			if c.missing not in [c.product, c.addon] and not (c.reason == "rival" and c.name in Market.WALK_INS and c.missing == _alternative(c)):
+				return false
 		if catalog[c.product].release > d.day or not _valid_addon(c) or (c.addon and catalog[c.addon].release > d.day):
 			return false
 		if c.t > 1 or c.line > 2 or c.fixture not in Plan.fixtures(d.upgrades):

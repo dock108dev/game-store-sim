@@ -15,10 +15,11 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = ("guide", "markup", "discount", "premium", "reader", "used", "collector", "speculator", "cash")
+POLICIES = ("guide", "markup", "discount", "premium", "reader", "used", "collector", "speculator", "cash",
+            "pricing", "selective")
 HORIZONS = (7, 28, 90, 365)
 ENGINE = "4.6.2.stable.official.71f334935"
-SPLITS = {"pilot": (2001, 12), "evaluation": (30001, 100), "parity": (2001, 1)}
+SPLITS = {"development": (12001, 12), "pilot": (2001, 12), "evaluation": (30001, 100), "parity": (2001, 1)}
 
 
 def snapshot(project):
@@ -122,12 +123,17 @@ def main():
                         help="Optional faster official Godot 4.6.2 templates/linux_release.x86_64")
     parser.add_argument("--workers", type=int, default=3, choices=range(1, 9))
     parser.add_argument("--split", choices=SPLITS, default="pilot")
+    parser.add_argument("--start", type=int, help="First world in an explicitly reserved block, using the split size")
     parser.add_argument("--raw", type=Path, help="New JSON file for seed-level results")
     args = parser.parse_args()
     version = subprocess.check_output([args.engine, "--version"], text=True).strip()
     if version != ENGINE:
         parser.error(f"Expected Godot {ENGINE}, found {version}")
     start, count = SPLITS[args.split]
+    if args.start is not None:
+        if not 1 <= args.start <= 1000000 - count:
+            parser.error("The full block must fit world IDs 1 through 999999")
+        start = args.start
     parity = args.split == "parity"
     horizons = HORIZONS[:2] if parity else HORIZONS
     seeds = range(start, start + count)

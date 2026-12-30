@@ -29,7 +29,8 @@ func quote(product: String) -> Dictionary:
 	return quotes[product]
 
 
-func sticker(item: Dictionary) -> int:
+func sticker(id: String) -> int:
+	var item: Dictionary = shop.data.items[id]
 	var guide: int = shop.resale(item.product, item.condition)
 	if shop.data.day == 1 or shop.catalog[item.product].type != "Game":
 		return guide
@@ -46,6 +47,20 @@ func sticker(item: Dictionary) -> int:
 				target += 100
 			elif ad.signal == "quiet" or (ad.rival and ad.rival < guide):
 				target = maxi(item.cost + 100, guide - 200)
+		"pricing", "selective":
+			# Never discount a promised copy because of a mall ad. Stay
+			# at guide for the January appointments and for open copies.
+			if shop.data.day <= 28 or shop.data.hold.get("unit") == id or item.kind != "new":
+				return guide
+			var ad := quote(item.product)
+			if ad.get("featured",false) or (ad.signal == "wanted" and not ad.mainstream):
+				target += 200
+			elif ad.mainstream and ad.mainstream < guide and (
+					ad.signal == "quiet" or ad.cause in ["Budget reprint", "Weekend clearance"]):
+				# Match a new-box ad only if at least half the guide spread remains.
+				var match_price := guide - ceili((guide - ad.mainstream) / 100.0) * 100
+				if match_price > item.cost and 2 * match_price >= guide + item.cost:
+					target = match_price
 		"used":
 			if item.kind == "used" and item.product != "curb":
 				target -= 100
@@ -104,7 +119,13 @@ func prepare() -> void:
 			refill("pad", owned)
 		for product in launches.get(d.day, []):
 			refill(product, owned)
-		if policy == "reader":
+		if policy == "reader" or (policy == "selective" and d.day > 28):
+			if policy == "selective":
+				for product in shop.catalog:
+					if shop.catalog[product].type == "Game" and quote(product).get("featured",false):
+						if d.items.size() < shop.capacity() - 2 and quote(product).signal != "quiet":
+							refill(product,owned)
+						break
 			for product in shop.catalog:
 				var title: Dictionary = shop.catalog[product]
 				if d.items.size() >= shop.capacity() - 2:
@@ -133,7 +154,7 @@ func prepare() -> void:
 			if not crowded:
 				var old_slot: int = item.slot
 				slots.erase(old_slot)
-				var price := sticker(item)
+				var price := sticker(id)
 				if item.price != price:
 					check(shop.pick(id) and shop.price(price) and shop.stock(old_slot), "reprice")
 				continue
@@ -165,7 +186,7 @@ func prepare() -> void:
 					continue
 			elif item.kind == "used" and slots.back() >= 8:
 				slot = slots.back()
-			if not check(shop.pick(id) and shop.price(sticker(item)) and shop.stock(slot), "stock"):
+			if not check(shop.pick(id) and shop.price(sticker(id)) and shop.stock(slot), "stock"):
 				return
 			slots.erase(slot)
 			if width == 2:

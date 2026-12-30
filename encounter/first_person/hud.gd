@@ -294,6 +294,8 @@ func prep(col: BoxContainer):
 		var label = item.condition.capitalize()+"  ·  "+money(item.cost)+" cost"
 		if d.settings.hints and d.total_sold==0:
 			label = "Tap a free slot"
+		if d.day >= 29 and store.Market.featured(d) == item.product:
+			label = "Club pick · "+money(item.cost)+" cost"
 		if d.stack:
 			label = "Tray · %d left"%(d.stack.size()+1)
 		if d.hold.get("unit")==d.carried:
@@ -526,6 +528,15 @@ func _build_page(which: String, keep: bool):
 		if not keep: case_side = ""
 		overlay.color = Color("08122fee")
 		Workbench.inspect(self)
+		var d = store.data
+		var item = d.items[d.carried]
+		if d.hold.get("unit") == d.carried:
+			note(list,d.hold.name+"  •  "+pickup_terms(d.hold.name),GOLD)
+		if d.day >= 29 and store.catalog[item.product].type == "Game":
+			var quote = store.Market.public_quote(d,item.product)
+			if quote.featured:
+				note(list,"Club pick through day %d. A sale is still uncertain."%(store.Campaign.number(d.day)*7),MINT)
+			button(list,"Check ads & sales","research",item.product)
 		return
 	if which=="Tabletop":
 		if not keep: cash_note = 0
@@ -629,6 +640,19 @@ func settings_page():
 	button(list,"Privacy & licenses","page","Privacy & licenses")
 
 
+# Repeat the public request verbatim. A visit's spending limit stays private.
+func pickup_terms(who: String) -> String:
+	return {
+		"Blair":"“I can spend $16 for a tested Curb. I don't need the manual.”",
+		"Casey":"“The kids own Orbit. Can $130 cover a GX and a spare pad?”",
+		"Sid":"“That lap was wild! Hold a Curb for me at $20. I’ll try to make it after work.”",
+		"Dee":"“Save me Signal Harbor for Saturday. No spoilers! I have $32.”",
+		"Dale":"“Hold an Arc. We’ll also need a spare Arc Pad. $115 for both.”",
+		"Kit":"“Can you save two Wormhole cartridges and a link lead for $65?”",
+		"Rory":"“I’ll pay %s for the disc we raced on.”"%money(store.Collection.OFFER)
+	}.get(who,"“Can you hold %s for %s?”"%[store.catalog[store.PICKUPS[who]].name,money(store.catalog[store.PICKUPS[who]].reference)])
+
+
 func requests_page():
 	var d = store.data
 	note(list,"%d no-shows  •  %d fair declines"%[d.no_shows,d.fair_declines])
@@ -637,24 +661,21 @@ func requests_page():
 		var h = d.hold
 		var product = store.catalog[h.product].name
 		note(list,"%s • %s • Due day %d"%[h.name,product,h.day],GOLD,17)
+		note(list,pickup_terms(h.name),WHITE)
 		if h.unit:
 			var item = d.items[h.unit]
-			note(list,"Copy #%s reserved. %s"%[h.unit,"On display." if item.location=="shelf" else "Label and display before pickup."])
+			var status := "Label and display before pickup."
+			if item.location == "shelf": status = "On display."
+			elif item.location == "customer": status = "At checkout."
+			note(list,"Copy #%s reserved. %s"%[h.unit,status])
 		else:
 			note(list,"No matching copy yet. Find one before opening on pickup day.",RED)
-	if d.hold.get("name") == "Casey":
-		note(list,"Only the GX is reserved. Set aside a second pad for Friday.",GOLD)
+	if d.hold.get("name") in ["Casey","Dale","Kit"]:
+		note(list,"A hold protects one item. Set aside the rest of the order too.",GOLD)
 	var who = store.request_name()
-	if who and d.phase in ["prep","open"]:
+	if who and who != d.hold.get("name") and d.phase in ["prep","open"]:
 		note(list,"%s wants a pickup tomorrow"%who,WHITE,17)
-		note(list,{
-			"Blair":"“I can spend $16 for a tested Curb. I don't need the manual.”",
-			"Casey":"“The kids own Orbit. Can you set us up for two players under $130?”",
-			"Sid":"“That lap was wild! Hold a Curb for me at $20. I’ll try to make it after work.”",
-			"Dee":"“Save me Signal Harbor for Saturday. No spoilers! I have $32.”",
-			"Dale":"“Hold an Arc. We’ll also need a spare Arc Pad. $115 for both.”",
-			"Kit":"“Can you save a Wormhole cartridge? Two copies and a link lead for $65.”"
-		}.get(who,"“Can you hold %s for %s?”"%[store.catalog[store.PICKUPS[who]].name,money(store.catalog[store.PICKUPS[who]].reference)]))
+		note(list,pickup_terms(who))
 		note(list,"One free hold. A missed promise costs 2 reputation, even if you close early.")
 		button(list,"Promise pickup to "+who,"pin",who,true).disabled = not d.hold.is_empty()
 	elif not d.hold:
@@ -1029,13 +1050,25 @@ func pages(which: String):
 			store.Collection.page(self)
 		"Market notes":
 			var quote = d.seller
+			var current := research_id
+			var pick: String = store.Market.featured(d) if d.day >= 29 else ""
 			if quote.get("inspected") and quote.status in ["ready","accepted","counter"]:
 				button(list,"Back to "+quote.name+"’s quote","page","Trade-in",true)
-			market_notes(research_id if research_id else (quote.product if quote.get("inspected") else "curb"))
+				if not current: current = quote.product
+			elif d.carried and store.catalog[d.items[d.carried].product].type == "Game":
+				button(list,"Back to copy #"+d.carried,"page","Case")
+				if not current: current = d.items[d.carried].product
+			if pick:
+				note(list,"Club pick through day %d  •  %s"%[store.Campaign.number(d.day)*7,store.catalog[pick].name],MINT,17)
+				note(list,"More people are talking about it. Visits aren’t guaranteed.")
+				if not current: current = pick
+				if current != pick:
+					button(list,"Check the club pick","research",pick)
+			market_notes(current if current else "curb")
 			note(list,"Distributor index  /  Check another game",GOLD)
 			for id in store.catalog:
 				var title = store.catalog[id]
-				if title.type == "Game" and title.release <= d.day:
+				if title.type == "Game" and title.release <= d.day and id != pick:
 					button(list,title.name,"research",id)
 		"Trade-in":
 			var seller = d.seller
@@ -1133,11 +1166,13 @@ func market_notes(product: String):
 	var d = store.data
 	var q = store.Market.public_quote(d,product)
 	note(list,store.catalog[product].name+"  /  Day "+str(d.day),GOLD,19)
+	if d.day >= 29 and q.bulletin:
+		note(list,q.bulletin,WHITE)
 	if product == "curb":
-		note(list,"Jan 1  •  Club bulletin  /  SOLD",MINT)
+		note(list,"Jan 1, 2003  •  Club bulletin  /  SOLD",MINT)
 		note(list,"$23  •  First printing, clean with track booklet. One sale, across town.",WHITE)
-		note(list,"Dec 12  •  Dial-up classifieds  /  ASK",GOLD)
-		note(list,"$59  •  Sealed launch copy. Three weeks listed without a buyer.")
+		note(list,"Dec 12, 2002  •  Dial-up classifieds  /  ASK",GOLD)
+		note(list,"$59  •  Sealed launch copy. Still unsold on Jan 1, 2003.")
 	else:
 		note(list,"Club bulletin • No verified sale for this edition.")
 	if product == "curb" and d.history.get("Sam referral") == "June" and d.day <= 3:
@@ -1177,7 +1212,8 @@ func calendar_page():
 		note(list,"JAN %02d   /   %s"%[date,cal.DATES[date-1]],GOLD,17)
 		for id in ids:
 			var p = store.catalog[id]
-			var box = item_card(id,"%s cost  /  %s guide • %d space%s"%[money(store.wholesale(id)) if store.wholesale(id) else "No new stock",money(p.reference),p.width,"s" if p.width>1 else ""])
+			var cost = money(p.cost)+" launch cost" if date > day else money(store.wholesale(id))+" cost"
+			var box = item_card(id,"%s  /  %s guide • %d space%s"%[cost,money(p.reference),p.width,"s" if p.width>1 else ""])
 			if p.type=="Console":
 				note(box,"Batteries included" if id=="zip" else "Includes 1 pad, power and AV")
 				var space = store.display_slots().any(func(i): return store.fits(i,p.width,id,p.reference))

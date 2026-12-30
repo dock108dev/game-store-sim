@@ -97,12 +97,12 @@ static func conversation(store, c: Dictionary) -> Dictionary:
 	var reason := ""
 	if c.name in store.Market.WALK_INS:
 		var interest = {
-			"Lena":"Second Spin has a sale. I’ll take a cheaper alternative for the same system.",
+			"Lena":"I check Second Spin first. I’ll take a cheaper game for the same system.",
 			"Hal":"I collect first runs. Please call me if the original manual turns up.",
 			"Vida":"Only an intact factory seal on the first printing. I can wait.",
 			"Gus":"I sell at the flea market. There has to be room for my cut.",
 			"Mari":"I’ve been following this one in Joystick Monthly.",
-			"Belle":"It’s for a birthday. One good game will do if the price is right.",
+			"Belle":"It’s for a birthday. I check Big Box for the price of a new copy.",
 			"Max":"Can I keep playing with friends after I finish it?"
 		}
 		reason = store.catalog[c.product].name+"? "+interest[c.name]
