@@ -139,6 +139,7 @@ static func page(h):
 		var r: Dictionary = d.archive[id]
 		if r.owner:
 			h.note(h.list,"%s · With %s"%[store.catalog[r.product].name,r.owner],h.GOLD)
+			h.note(h.list,P.describe(r.variant))
 			var quote := P.buyback_quote(d,id)
 			if quote and d.phase == "prep":
 				h.button(h.list,"Buy back for "+h.money(quote),"buyback",id+"|"+str(quote))

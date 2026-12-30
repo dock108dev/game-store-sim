@@ -21,6 +21,7 @@ static func describe(v: Dictionary) -> String:
 	if v.printing == 0:
 		return "1/1 First tournament, day %d • Printing unverified" % v.inaugural
 	var printing := "First print" if v.printing==1 else "Reissue"
+	if v.confidence=="Unverified": printing = "Claimed "+printing.to_lower()
 	var mark := "%s · %s · %s" % [printing,v.edition,v.region]
 	if v.revision != v.printing: mark += " · Revision %d"%v.revision
 	if v.serial:

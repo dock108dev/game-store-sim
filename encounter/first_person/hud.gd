@@ -13,6 +13,7 @@ const Art = preload("res://first_person/fixtures.gd")
 const Workbench = preload("res://first_person/workbench.gd")
 var case_side := ""
 var allocation := ""
+var return_line := ""
 var research_id := ""
 var supplier_filter := "All"
 var cash_note := 0
@@ -158,7 +159,7 @@ func activate(b: Button, cmd: String, arg: String):
 		var scrolled = ordering and page=="Supplier" and order_scroll >= 0 and abs(scroll.scroll_vertical-order_scroll) >= 28
 		if not scrolled and pointer_origin.is_finite() and Time.get_ticks_msec() < repeat_until and pointer_origin.distance_to(previous_point) < 28:
 			return
-	if ordering or cmd in ["scan", "offer", "review_delivery", "pin"]:
+	if ordering or cmd in ["review_return", "scan", "offer", "review_delivery", "pin"]:
 		order_scroll = scroll.scroll_vertical if ordering and page=="Supplier" else -1
 		previous_point = pointer_origin
 		repeat_until = Time.get_ticks_msec() + 400
@@ -172,12 +173,13 @@ func button(node: Node, value: String, cmd: String, arg := "", highlight := fals
 	b.custom_minimum_size = Vector2(44,44)
 	b.add_theme_font_override("font",bold)
 	b.add_theme_font_size_override("font_size",(15 if narrow else 16) + (2 if large else 0))
-	var base = GOLD if highlight else (Color("183249") if contrast else Color("28416260"))
+	var base = GOLD if highlight else (Color("183249") if contrast or page=="Tabletop" else Color("28416260"))
+	if page=="Desk" and cmd=="page" and not contrast: base = Color.TRANSPARENT
 	for key in ["normal","hover","pressed","disabled","focus"]:
 		var tint = base
-		if key=="hover": tint = base.lightened(.13)
-		if key=="pressed": tint = base.darkened(.15)
-		if key=="disabled": tint = Color("14233b90")
+		if key=="hover": tint = base.lightened(.10) if highlight else Color("325375")
+		if key=="pressed": tint = base.darkened(.15) if highlight else Color("1c4165")
+		if key=="disabled": tint = Color("23364d") if page=="Tabletop" else Color("14233b90")
 		var box = style(tint,5,SKY if contrast else Color.TRANSPARENT,5)
 		box.content_margin_left = 9
 		box.content_margin_right = 9
@@ -460,7 +462,7 @@ func toast(value: String, bad := false):
 
 
 func side_panel() -> bool:
-	return size.x>=930 and page in ["Supplier","Requests","Stock"]
+	return size.x>=930 and page in ["Supplier","Requests","Stock","Trade-in","Customer","Desk","Report","Shift details"]
 
 
 func position_alert():
@@ -469,7 +471,11 @@ func position_alert():
 	# Keep live confirmations clear of the order form, including after rotation.
 	var space = size.x-DOCK_WIDTH-DOCK_MARGIN if side_panel() else size.x
 	var w = minf(space-22,alert.get_theme_font("font").get_string_size(alert.text,HORIZONTAL_ALIGNMENT_LEFT,-1,alert.get_theme_font_size("font_size")).x+28)
-	set_place(alert,(space-w)*.5,76,w,38)
+	var y = 76.0
+	if page and not side_panel():
+		# Keep order confirmations clear of the catalog tabs and first row.
+		y = 6 if size.y>=816 else size.y-54
+	set_place(alert,(space-w)*.5,y,w,38)
 	alert.move_to_front()
 
 
@@ -554,7 +560,15 @@ func _build_page(which: String, keep: bool):
 	var panel = card(overlay,13,Color("132039"))
 	var w = minf(size.x-20,DOCK_WIDTH)
 	var h = minf(size.y-26,716 if narrow else 644)
-	set_place(panel,size.x-w-DOCK_MARGIN if side_panel() else (size.x-w)*.5,(size.y-h)*.5,w,h)
+	var person = which in ["Trade-in","Customer"]
+	if which in ["Report","Recover","Load shop","Restart","Replay week","Refund","Exchange","Close","Open","Bundles"]:
+		h = minf(h,504 if which=="Report" else 374)
+	if person and narrow:
+		h = minf(h,624 if large or (which=="Trade-in" and store.data.seller.variant) else 532)
+	var top = size.y-h-12 if person and narrow else (size.y-h)*.5
+	set_place(panel,size.x-w-DOCK_MARGIN if side_panel() else (size.x-w)*.5,top,w,h)
+	if person and (side_panel() or top>120):
+		Workbench.conversation(self,which=="Trade-in",panel.position)
 	var layout = row(panel,true,7)
 	var title = row(layout)
 	note(title,{"Replay week":"Restart this week?","Report":"Closing time","Recover":"Restore a backup?"}.get(which,which),GOLD,18)
@@ -582,10 +596,11 @@ func _build_page(which: String, keep: bool):
 		# Reserve the same strip even before agreement. A second tap on
 		# any old offer must never land on Pay, Credit or Pass.
 		var tender = row(layout)
-		tender.custom_minimum_size.y = 44
+		tender.custom_minimum_size.y = 68 if seller.parts else 44
 		if seller.status=="accepted":
 			var cash = button(tender,"Pay "+money(seller.accepted+seller.parts),"purchase","",true)
-			var credit = button(tender,money(store.credit_bid())+" credit","credit")
+			var cost = "\n+ "+money(seller.parts)+" cash" if seller.parts else ""
+			var credit = button(tender,money(store.credit_bid())+" credit"+cost,"credit")
 			for control in [cash,credit]:
 				control.size_flags_horizontal = SIZE_EXPAND_FILL
 			if seller.parts > store.data.cash: note(list,"Not enough cash for parts.",RED)
@@ -963,19 +978,20 @@ func pages(which: String):
 				button(list,"Retry save","save","",true)
 			if store.can_invite():
 				button(list,"Trade counter · Kit’s racer","invite")
-			var links = ["Stock","Supplier","Upgrades","Settings"]
+			var links = ["Stock","Supplier","Upgrades","Calendar"]
 			if d.hold or store.request_name(): links.append("Requests")
 			if d.day>=2: links.append("Market notes")
-			links.append_array(["Calendar","Weekly books","Service desk","Handhelds","Race nights"])
+			links.append_array(["Weekly books","Service desk","Handhelds","Race nights"])
 			if d.day>=2: links.append("Personal collection")
-			links.append_array(["Pocket","How to play"])
+			links.append_array(["Pocket","Settings","How to play"])
 			var line
 			for index in links.size():
-				if index%2==0: line = row(list,false,6)
+				if index%2==0: line = row(section() if index in [4,10] else list,false,6)
 				var target = links[index]
 				var link = button(line,target,"page",target)
 				link.size_flags_horizontal = SIZE_EXPAND_FILL
 				link.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				link.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			demo_buttons()
 			var places = row(section())
 			for target in ["home","box","register"]:
@@ -1025,18 +1041,23 @@ func pages(which: String):
 
 		"Stock":
 			note(list,store.forecast(),GOLD)
-			if d.phase == "prep" and count_at("shelf"):
+			if d.phase=="prep" and count_at("box") and not d.carried:
+				button(list,"Unpack delivery","receive","",true)
+			elif d.phase == "prep" and count_at("shelf"):
 				note(list,"Tap a shelf copy to change its sticker, then place it back.")
 			else:
 				note(list,"Fetch backroom stock any time before closing. Trades need one night of testing.")
-			if d.phase=="prep" and d.carried=="":
+			if d.phase=="prep" and d.carried=="" and not count_at("box"):
 				button(list,"Order from supplier","page","Supplier")
 			for product in store.catalog:
 				var items = d.items.keys().filter(func(id): return d.items[id].product==product)
 				if items.is_empty():
 					continue
 				var box = item_card(product,"%d on display"%count_at("shelf",product) if count_at("shelf",product) else "")
+				var boxed = items.filter(func(key): return d.items[key].location=="box" and not d.items[key].variant and d.hold.get("unit")!=key)
+				if boxed: note(box,"%d boxed"%boxed.size())
 				for id in items:
+					if id in boxed: continue
 					var i = d.items[id]
 					var location = "In hand" if d.carried==id else ("Day %d"%i.available_day if i.available_day>d.day else i.location.capitalize())
 					if id in d.stack: location = "In tray"
@@ -1112,8 +1133,27 @@ func pages(which: String):
 				note(list,"Day %d · %s · %s"%[line.day,line.buyer,store.catalog[line.product].name])
 				var substitute = store.Service.replacement(d,id)
 				if substitute:
-					button(list,"Exchange for "+store.catalog[line.product].name,"exchange",id+"|"+line.receipt+"|"+substitute)
-				button(list,"Refund "+money(line.price-line.credit)+(" + "+money(line.credit)+" credit" if line.credit else ""),"refund",id+"|"+line.receipt)
+					button(list,"Review exchange…","review_return",id+"|"+line.receipt+"|"+substitute)
+				button(list,"Review refund · "+money(line.price),"review_return",id+"|"+line.receipt)
+		"Refund","Exchange":
+			var fields = return_line.split("|")
+			var line = d.service.sales.get(fields[0])
+			if fields.size()<2 or not line or line.receipt!=fields[1]:
+				note(list,"Check the original receipt again.",RED)
+				return
+			note(list,"%s · %s · Day %d"%[line.buyer,store.catalog[line.product].name,line.day],WHITE,17)
+			if line.variant: note(list,store.Provenance.describe(line.variant))
+			if which=="Refund":
+				note(list,"Pay back "+money(line.cash_paid)+" cash",GOLD,17)
+				if line.credit: note(list,"Restore "+money(line.credit)+" store credit",GOLD,17)
+				note(list,"The returned item goes off sale. This refund is final.")
+				button(list,"Confirm refund","refund",return_line,true)
+			elif fields.size()==3 and d.items.has(fields[2]):
+				var copy = d.items[fields[2]]
+				note(list,"Replacement · "+copy.condition.capitalize()+" · No payment",GOLD)
+				if copy.variant: note(list,store.Provenance.describe(copy.variant))
+				note(list,"The returned item goes off sale. The replacement keeps the original return deadline.")
+				button(list,"Confirm exchange","exchange",return_line,true)
 		"Personal collection":
 			store.Collection.page(self)
 		"Market notes":
@@ -1149,6 +1189,7 @@ func pages(which: String):
 			var detail = "%s · %s · %s"%[seller.name,item.platform,seller.condition.capitalize()]
 			if seller.variant:
 				detail = seller.name+" · "+("First print" if seller.variant.printing==1 else "Reissue")
+				if seller.variant.confidence=="Unverified": detail = seller.name+" · Unverified printing"
 				if seller.variant.seal: detail += " · Sealed"
 			item_card(seller.product,detail+"\nAsking "+money(seller.asking)+" · Guide "+money(seller.resale))
 			if seller.variant:
@@ -1213,6 +1254,7 @@ func pages(which: String):
 			match seller.status:
 				"ready":
 					var bids = store.bid_choices()
+					bids.sort()
 					var line
 					for i in bids.size():
 						if i%2==0: line = row(list)
@@ -1364,7 +1406,7 @@ func report():
 	var balance = store.Service.outstanding(d.service)
 	if balance: note(list,"Store credit outstanding · "+money(balance),GOLD)
 	if failed:
-		note(list,"Rent unpaid. You needed %s more."%money(d.rent-d.cash),RED,17)
+		note(list,"%s rent unpaid · %s short"%[money(d.rent),money(d.rent-d.cash)],RED,17)
 	else:
 		if d.rent: note(list,"Rent paid · "+money(d.rent),MINT)
 		else: note(list,"Rent %s due day %d"%[money(store.rent_due(d)),d.day+7-d.day%7])

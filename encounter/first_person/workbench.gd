@@ -56,7 +56,7 @@ static func pocket(h):
 		h.note(col,"%s  •  Day %d pickup  /  %s"%[d.hold.name,d.hold.day,h.store.catalog[d.hold.product].name],h.GOLD)
 	elif request and d.phase in ["prep","open"]:
 		h.button(col,request+" wants a pickup","page","Requests",true)
-	var second := ["Requests","Upgrades"] if d.day <= 28 or d.hold else ["Weekly books","Upgrades"]
+	var second := ["Requests","Upgrades"] if d.hold else ["Weekly books","Upgrades"]
 	for pair in [["Stock","Supplier"],second]:
 		var actions = h.row(col)
 		for target in pair:
@@ -65,6 +65,23 @@ static func pocket(h):
 
 # Keep the live counter, customer and actual case above the payment panel.
 # The temporary camera leaves the walking camera alone and dies with the panel.
+static func conversation(h, trade: bool, corner: Vector2):
+	# Frame the actual visitor in the space beside or above the offer.
+	# The walking camera and its saved position stay untouched.
+	var eye := Camera3D.new()
+	eye.environment = h.get_viewport().get_camera_3d().environment
+	eye.near = .04
+	eye.far = 38
+	eye.fov = 52 if h.side_panel() else 82
+	eye.position = preload("res://first_person/interior.gd").TILL + Vector3(-1.13,1.59,1.42 if trade else 0.0)
+	var half := tan(deg_to_rad(eye.fov)*.5)
+	var yaw := atan(half*(h.size.x-corner.x)/h.size.y) if h.side_panel() else 0.0
+	var pitch := .1 if h.side_panel() else .02+atan(half*(1.0-corner.y/h.size.y))
+	eye.rotation = Vector3(-pitch,-PI/2-yaw,0)
+	h.overlay.add_child(eye)
+	eye.make_current()
+
+
 static func counter_view(h):
 	var eye := Camera3D.new()
 	var current: Camera3D = h.get_viewport().get_camera_3d()

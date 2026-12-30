@@ -549,6 +549,12 @@ func act(cmd: String, arg: String):
 		hud.cash_note = mini(999900,hud.cash_note+int(arg)*100) if arg!="0" else 0
 		hud.show_page("Tabletop",true)
 		return
+	if cmd=="review_return" and hud.page=="Service desk":
+		hud.return_line = arg
+		hud.show_page("Exchange" if arg.count("|")==2 else "Refund")
+		return
+	if cmd in ["exchange","refund"] and (hud.page!=cmd.capitalize() or arg!=hud.return_line):
+		return
 	if cmd=="review_delivery":
 		if arg in ["gx","zip","arc"] and d.phase=="prep" and d.day==store.catalog[arg].release-1:
 			hud.allocation = arg
@@ -590,7 +596,9 @@ func act(cmd: String, arg: String):
 		hud.show_page(arg)
 		return
 	if cmd=="back":
-		if hud.page=="Shift details":
+		if hud.page in ["Refund","Exchange"]:
+			hud.show_page("Service desk")
+		elif hud.page=="Shift details":
 			hud.show_page("Report")
 		elif hud.page=="Bundles":
 			hud.show_page("Supplier")
