@@ -1,5 +1,44 @@
 # Matched market experiment · #119
 
+## Protecting a pickup while selling today · #115 and #119
+
+From day 29, **Desk → Requests** lets you compare a free hold against another order. The regular can have an already paid delivery. Otherwise, keeping a single shelf copy for them can cost today's sale. Order & hold pays the posted wholesale today and assigns tomorrow's incoming copy, leaving the shelf copy available. A rush on the due morning includes the $4 fee and consumes the day's express slot. Remaining cash and rent exposure matter even when the gross profit looks attractive. Receive, label and display the reserved copy. Only its actual payment on the due date counts as kept.
+
+[Store](store.gd) rechecks the public offer, supply, affordability, available inventory and active hold at purchase. It shares the ordinary distributor and express paths. A bound hold stays with its exact unit. A booking is inventory at cost until sale. The shop has one active hold and a player may still pass, promise without stock, or choose the cheaper free hold. No save schema change.
+
+### Same shelf, different decisions
+
+The [moving visitor test](test_collection.gd) starts a disposable day-66 shop on development world 21005. A $10 Rally reaches the shelf on day 67. Hal wants one today and Nico requests one for day 68. At $24 stickers these paths give the following results through pickup day.
+
+| Decision | Served | Revenue | Cost of sales | Gross profit | Nico |
+| --- | --- | ---: | ---: | ---: | --- |
+| Hold copy 7 | Nico | $24 | $10 | $14 | Kept |
+| Book copy 8 overnight or reserve it after ordering | Hal and Nico | $48 | $20 | $28 | Kept |
+| Wait and rush copy 8 on pickup morning | Hal and Nico | $48 | $24 | $24 | Kept |
+| Wait and place a standard order on pickup morning | Hal | $24 | $10 | $14 | Broken, $10 arrives a day late |
+
+An extra copy carries real risk. The [input test](test_appraisal_input.gd) also uses a separate rent-day fixture where prepaying leaves $146 against $150 due. A future pickup cannot fund that bill. The owner can still choose to risk it.
+
+### Independent comparison
+
+The frozen model and assignment were recorded before disclosing new evaluation outcomes. See [#119](https://github.com/dock108dev/game-store-sim/issues/119) for the paired evidence. The earlier two studies below retain their original interpretation.
+
+All five routes follow their existing rules in January. After day 28 three variants use the selective shop's stickers, orders, reserve and bidding rules. They use only the posted request, eligible stock, public market signals and current costs. Each accepts the next posted request after service if free to do so.
+
+* **guide** and **selective** are unchanged comparison policies. Both can miss tomorrow's pickup by pinning only after today's last sale.
+* **reserve** pins during prep. If nothing can fill the request, it tries a normal paid booking. It never rushes.
+* **rescue** waits until the due morning and tries to rush a missing copy.
+* **keeper** plans before service. It uses an existing paid delivery first. If one eligible copy is in hand, interest is above quiet and there is room for two, it tries a normal paid booking to keep one sellable. It also orders if empty, otherwise reserves for free. If a prior commitment prevented planning and a copy is missing on pickup morning, it tries a rush.
+
+The paid actions require an available quote below the posted pickup price and cash after the usual reserve. The simulation retains failures at first unpaid rent. The pickup table counts purchases made via Requests only. Their spend includes basis and applicable fees already recorded in ordinary accounting. It is not an additional deduction. “Both higher” counts worlds with strict improvements in both cumulative kept promises and operating profit over selective. Report total commitments as kept, broken, no-shows and pending combined. No cherry-picking survivors or dropping ties.
+
+```sh
+python3 -B encounter/scripts/fair_market.py --pickups --split development --start 21001 --workers 4
+python3 -B encounter/scripts/fair_market.py --pickups --split evaluation --start 381680 --workers 4 --raw pickups-381680.json
+```
+
+The development run uses 12 worlds. The second command reproduces 100 independently reserved worlds on the model frozen at `edf752ed`. Use an unused output path. Append `--release-template /path/to/templates/linux_release.x86_64` for the verified Linux runtime. Use a separate unused evaluation block before changing the model again.
+
 ## Follow-up · pricing and assortment
 
 [Independent results and outstanding work in #119](https://github.com/dock108dev/game-store-sim/issues/119) · [Integration record](https://github.com/dock108dev/game-store-sim/issues/19)

@@ -11,6 +11,8 @@ It’s January 2003. You have $75, two starter packs and an empty display in a m
 5. Display tested copies on the second rack to advertise used games. Save a GX and a spare pad for Casey if you chose hardware. Visit Requests after each pickup to plan the next one. Earn 16 reputation to buy the $95 booth. It ties up an actual GX and Curb until close. If a racing fan leaves empty-handed, check **Requests** for a pickup. After the last seller leaves, **Desk** lets you call Kit starting Thursday. Watch for replacement costs and failed boot tests.
 6. Watch the rent countdown. Tuesday’s report deducts $150 once. If you fall short, confirm **Replay this week** to restore the protected start of the week. Keep playing on day eight. Check **Desk → Calendar** for launch dates and your next weekly goal.
 
+After January, check **Desk → Requests** before opening. Keep the last copy for a regular for free, or pay for tomorrow’s delivery and leave today’s copy for sale. A rush on pickup morning costs $4 extra. Check the rent warning before committing, then unpack and display the reserved copy. [Compare the same two shoppers and four choices](encounter/first_person/FAIR_MARKET.md).
+
 | Input | Move | Look | Interact |
 | --- | --- | --- | --- |
 | Touch | Left thumbstick | Drag the scene | Tap an object or action. Open **Desk** for the full menu. |

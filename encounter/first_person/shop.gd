@@ -796,6 +796,12 @@ func dispatch(cmd: String, arg: String):
 			elif opts.has(arg):
 				opts[arg] = not opts[arg]
 			keep = true
+		"cover":
+			ok = store.cover(arg)
+			if ok:
+				var arrival := "Unpack today" if d.hold.day == d.day else "Tomorrow"
+				msg = "%s  •  #%s for %s" % [arrival,d.hold.unit,arg]
+			keep = true
 		"pin":
 			ok = store.pin(arg)
 			if ok: msg = "Promised to "+arg+"  •  Day "+str(d.hold.day)

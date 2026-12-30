@@ -73,6 +73,9 @@ func run():
 	await need(s.store.data.cash == paid and s.store.data.items["8"].cost == 1200
 		and s.store.data.items["8"].variant.manual, "paid copy after restart")
 	await club_pickup()
+	await pickup_order()
+	await incoming_first()
+	await pickup_rescue()
 	print("Appraisal clicks ", pressed, " failures ", failures)
 	quit(int(failures > 0))
 
@@ -127,7 +130,7 @@ func club_pickup():
 	await tap("page_Supplier")
 	var cash: int = d.cash
 	await tap("rush_" + pick)
-	await need(cash - d.cash == quote.wholesale + 400, "express cost matches quote plus rush fee")
+	await need(cash - d.cash == quote.wholesale + s.store.EXPRESS_FEE, "express cost matches quote plus rush fee")
 	await leave()
 	await tap("receive_")
 	await tap("page_Desk")
@@ -182,3 +185,92 @@ func club_pickup():
 	await need(s.store.data.cash == cash + 1400 and s.store.data.kept == 1 and not s.store.data.hold,
 		"one payment and one kept pickup after restart")
 	await capture("paid")
+
+
+func pickup_fixture(filename: String, stock_rally := false):
+	# These branches start on rent day, before Nico asks for tomorrow’s Rally.
+	s.queue_free()
+	await frames()
+	s = Shop.instantiate()
+	s.touch = true
+	s.save_path = out.path_join(filename)
+	var d: Dictionary = s.store.data
+	d.seed = 7
+	d.day = 35
+	d.cash = 17000
+	d.opening_cash = d.cash
+	d.settings.mute = true
+	d.settings.large = true
+	check(s.store.receive(), "unpack original stock")
+	if stock_rally:
+		await need(s.store.rush("rally") and s.store.receive() and s.store.pick("7")
+			and s.store.price(s.store.catalog.rally.reference) and s.store.stock(),
+			"one available Rally on the shelf")
+	root.add_child(s)
+	await frames(10)
+
+
+func pickup_order():
+	await pickup_fixture("prepay.json",true)
+	var d: Dictionary = s.store.data
+	var cash: int = d.cash
+	var cost: int = s.store.wholesale("rally")
+	await tap("page_Requests")
+	await need(panel_fits() and shows("Last copy") and shows("short of $150 rent due day 35")
+		and button(s.hud,"pin_Nico") and button(s.hud,"cover_Nico"), "last copy and rent exposure")
+	await capture("pickup-options")
+	await tap("cover_Nico")
+	await need(d.hold.unit == "8" and d.items["7"].location == "shelf" and d.items["8"].location == "transit"
+		and shows("Arrives day 36") and not button(s.hud,"cover_Nico"), "sellable stock and incoming promise")
+	await restart()
+	d = s.store.data
+	await need(d.hold.unit == "8" and d.cash == cash-cost and d.items["8"].cost == cost,
+		"prepaid copy and original cost survive reopening")
+
+
+func incoming_first():
+	await pickup_fixture("truck.json",true)
+	await need(s.store.order("rally",1), "prepaid Rally arriving tomorrow")
+	s.refresh()
+	var cash: int = s.store.data.cash
+	await tap("page_Requests")
+	await need(shows("already on the truck") and shows("stays available")
+		and not button(s.hud,"cover_Nico"), "use the truck without a second charge")
+	await capture("free-inbound")
+	await tap("pin_Nico")
+	await restart()
+	var d: Dictionary = s.store.data
+	await need(d.hold.unit == "8" and d.cash == cash and d.items["7"].location == "shelf",
+		"free pin keeps shelf stock available")
+
+
+func pickup_rescue():
+	await pickup_fixture("rush.json")
+	var d: Dictionary = s.store.data
+	await tap("page_Requests")
+	await need(shows("No copy yet") and button(s.hud,"cover_Nico"), "offer a truck before promising")
+	await tap("pin_Nico")
+	await need(not d.hold.unit and button(s.hud,"cover_Nico"), "no automatic purchase")
+	await leave()
+	await need(s.store.open() and s.store.close() and s.store.finalize() and s.store.advance(),
+		"rent paid without a Rally")
+	s.refresh()
+	var cash: int = d.cash
+	var total: int = s.store.wholesale("rally") + s.store.EXPRESS_FEE
+	await tap("page_Requests")
+	await need(panel_fits() and shows("$4 fee") and shows("gross profit")
+		and shows(s.hud.money(total)+" total cost"), "one-day rush cost and conditional profit")
+	await capture("pickup-rush")
+	await tap("cover_Nico")
+	await need(d.hold.unit == "7" and d.items["7"].location == "box" and shows("At receiving.")
+		and not button(s.hud,"cover_Nico"), "rush arrives before opening")
+	await restart()
+	d = s.store.data
+	await need(d.cash == cash-total and d.items["7"].cost == total and d.rush_day == d.day,
+		"one paid delivery after restart")
+	await tap("receive_")
+	await tap("page_Desk")
+	await tap("page_Stock")
+	await tap("pick_7")
+	await tap("stock_")
+	await need(d.hold.unit == "7" and d.items["7"].location == "shelf", "exact rushed copy ready for Nico")
