@@ -120,7 +120,7 @@ func inaugural():
 	d.day = 4
 	d.seed = 7
 	d.rep = 30
-	d.cash = 110000
+	d.cash = 69500
 	d.opening_cash = d.cash
 	check(store.order("gx",1) and store.receive() and store.open() and store.close(), "Order race kit")
 	check(store.finalize() and store.advance() and store.receive(), "Receive race kit")
@@ -135,6 +135,24 @@ func inaugural():
 	store.data = store._parse(checkpoint)
 	check(store.finish_event() and store.data == settled, "Replay yields the same single artifact")
 	check(store.finalize() and store.advance(), "Booth release")
+	var damaged = store.data.duplicate(true)
+	damaged.archive["4"] = damaged.archive[disc].duplicate(true)
+	damaged.items["4"].variant = damaged.items[disc].variant.duplicate()
+	check(not store._parse(JSON.stringify(damaged)), "No second inaugural disc in a restored shop")
+	damaged = store.data.duplicate(true)
+	damaged.archive[disc].history[1].day -= 1
+	check(not store._parse(JSON.stringify(damaged)), "Race date must match the marked copy")
+	for mutation in [[0,"basis",10000],[1,"amount",50],[1,"party","cup"]]:
+		damaged = store.data.duplicate(true)
+		damaged.archive[disc].history[mutation[0]][mutation[1]] = mutation[2]
+		check(not store._parse(JSON.stringify(damaged)), "Reject inconsistent invoice or tournament " + mutation[1])
+	damaged = store.data.duplicate(true)
+	var entries: Array = damaged.archive[disc].history
+	entries.insert(1,entries[0].duplicate())
+	check(not store._parse(JSON.stringify(damaged)), "A single origin cannot be recorded twice")
+	entries.remove_at(1)
+	entries.append({"day":damaged.day,"action":"Bought back","party":"Ghost","basis":800,"amount":800})
+	check(not store._parse(JSON.stringify(damaged)), "A buyback needs a preceding sale")
 	display(disc,2000,0)
 	check(store.open(), "Offer souvenir")
 	Visitors.new(store).step(7)
@@ -147,7 +165,11 @@ func inaugural():
 	check(not P.buyback_quote(store.data,disc), "No simultaneous refund and buyback")
 	var owned = store.data.duplicate(true)
 	check(Store.Service.refund(store,disc,buyer) and store.data.items[disc].variant.inaugural == 5, "Refund retains history")
+	check(not Store.Service.refund(store,disc,buyer), "No duplicate return")
 	resume()
+	repaired_resale(disc)
+	# Compare leaving the same disc with Alex beyond the return window.
+	path = "user://inaugural-alex-%d.json" % Time.get_ticks_usec()
 	store.data = owned
 	for day in range(7,15):
 		check(store.open() and store.close() and store.finalize() and store.advance(), "Wait past return right")
@@ -165,3 +187,83 @@ func inaugural():
 	check(d.archive[disc].history.front().basis == 800 and d.items[disc].variant.inaugural == 5, "Original basis and event")
 	check(store.open() and store.close() and store.finalize() and store.advance() and store.pick(disc), "Ready for resale")
 	resume()
+
+
+func repaired_resale(disc: String):
+	check(store.upgrade("bench") and store.upgrade("mat") and Store.Service.repair(store,disc), "Pay once for a new case")
+	check(store.open() and store.close() and store.finalize() and store.advance(), "Overnight repair")
+	check(Store.Service.retest(store,disc) and store.data.items[disc].cost == 1000, "Repair enters basis")
+	check(store.open() and store.close() and store.finalize() and store.advance(), "Next shift")
+	display(disc,1600,0)
+	check(store.open(), "Resell the repaired racer")
+	Visitors.new(store).step(96)
+	var buyer = store.data.queue.front()
+	check(store.data.customers[buyer].basket == [disc] and store.scan(buyer) and store.sale(buyer), "Resell the same disc")
+	var owner = store.data.customers[buyer].name
+	check(owner == "Harper" and store.data.margin == 600 and store.data.archive[disc].owner == owner, "Record the new owner and basis")
+	resume()
+	var paid = store.data.duplicate(true)
+	check(store.save_to(path) and store._write(path,"","{"), "Simulate interrupted primary in disposable storage")
+	store = Store.new()
+	check(not store.load_from(path) and store.has_backup and store.recover(path), "Recover paid resale")
+	check(store.data == paid and not store.sale(buyer) and store._read(path,".damaged") == "{", "Exact paid state")
+	check(store.close(), "End resale shift")
+	Visitors.new(store).step(6)
+	check(store.finalize() and store.advance(), "Finish shift")
+	for day in range(10,15):
+		check(store.open() and store.close() and store.finalize() and store.advance(), "Next week")
+	resume()
+	var start = store.data.duplicate(true)
+	check(start.day == 15 and start.archive[disc].owner == owner and disc not in start.items, "Offsite at week start")
+	var acquired := {}
+	for attempt in 2:
+		for day in [15,16]:
+			check(not P.buyback_quote(store.data,disc), "Wait out the return right")
+			check(store.open() and store.close() and store.finalize() and store.advance(), "End return day")
+		check(P.buyback(store,disc,960) and not P.buyback(store,disc,960), "Single new acquisition")
+		resume()
+		var d = store.data
+		var h = d.archive[disc].history
+		check(d.items[disc].cost == 960 and d.items[disc].seller == owner and h.size() == 7, "New invoice and custody")
+		check(h[0].basis == 800 and h[1].action == "First tournament" and h[2].party == "Alex"
+			and h[3].action == "Refund" and h[4].action == "Repair" and h[5].basis == 1000
+			and h[6].action == "Bought back", "One dated ownership chain")
+		for mutation in [[3,"amount",1999],[4,"amount",201],[6,"party","Alex"],[6,"amount",1200]]:
+			var wrong = d.duplicate(true)
+			wrong.archive[disc].history[mutation[0]][mutation[1]] = mutation[2]
+			check(not store._parse(JSON.stringify(wrong)), "Reject changed handoff " + mutation[1])
+		if attempt == 1:
+			check(d == acquired, "Replaying the week restores one identical history")
+			break
+		acquired = d.duplicate(true)
+		for day in range(17,22):
+			check(store.open() and store.close() and store.finalize(), "Close toward rent")
+			if day < 21:
+				check(store.advance(), "Open tomorrow")
+		resume()
+		check(store.data.phase == "bankrupt" and store.offer_replay(path), "Second purchase ties up rent cash")
+		check(store.retry_week(path) and store.data == start, "Roll back sale history and cash together")
+		resume()
+	check(store.open() and store.close() and store.finalize() and store.advance() and store.pick(disc), "Handle the same copy")
+	resume()
+	bounded_history(disc)
+
+
+func bounded_history(disc: String):
+	# Isolate the archive writer from the till. Three more ownership cycles
+	# take this seven-entry record one event beyond the rolling limit.
+	var d = store.data.duplicate(true)
+	var first_sale = d.archive[disc].history[2]
+	for i in 3:
+		P.sold(d,disc,"Alex",960,1600)
+		d.day += 1
+		P.returned(d,disc,"Refund",1600)
+		d.day += 1
+	var history = d.archive[disc].history
+	check(history.size() == P.HISTORY and history[0].basis == 800 and history[1].action == "First tournament"
+		and history[1].day == 5 and P.valid(store,d), "Keep the original basis and tournament in a full archive")
+	var broken = d.duplicate(true)
+	broken.archive[disc].history.back().party = "Other buyer"
+	check(not P.valid(store,broken), "A trimmed archive still checks later owners")
+	history[1] = first_sale
+	check(P.valid(store,d) and d.archive[disc].variant.inaugural == 5, "Older full record keeps the race date")

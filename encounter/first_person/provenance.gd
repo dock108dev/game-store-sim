@@ -31,9 +31,9 @@ static func describe(v: Dictionary) -> String:
 
 static func _record(d: Dictionary, id: String, action: String, party: String, basis: int, amount: int):
 	var history: Array = d.archive[id].history
-	# Preserve the first acquisition. The inaugural day lives on the unit.
+	# Keep the original invoice and Jo's tournament entry through later resales.
 	if history.size() == HISTORY:
-		history.remove_at(1)
+		history.remove_at(2 if history[1].action == "First tournament" else 1)
 	history.append({"day":d.day, "action":action, "party":party, "basis":basis, "amount":amount})
 
 
@@ -153,6 +153,60 @@ static func id_requires_archive(v: Dictionary) -> bool:
 	return v.get("serial",0) > 0 or v.get("inaugural",0) > 0
 
 
+static func _history_valid(store, d: Dictionary, record: Dictionary) -> bool:
+	var full: bool = record.history.size() == HISTORY
+	var witnessed := false
+	var previous := {}
+	for event in record.history:
+		if not store._fields(event,EVENT) or event.day > d.day or not event.basis:
+			return false
+		if previous.is_empty():
+			if event.action != "Received" or event.amount != event.basis:
+				return false
+			previous = event
+			continue
+		if event.day < previous.day:
+			return false
+		# Only the boundary between the permanent entries and the rolling
+		# tail can be missing a predecessor. Validate every later handoff.
+		var gap: bool = full and previous.action in ["Received","First tournament"] and event.action != "First tournament"
+		match event.action:
+			"First tournament":
+				if witnessed or not record.variant.inaugural or event.day != record.variant.inaugural \
+						or event.party not in store.EVENTS or event.amount or previous.action == "Sold" \
+						or event.basis != previous.basis:
+					return false
+				if (d.cups if event.party == "cup" else d.events_hosted - d.cups) < 1:
+					return false
+				witnessed = true
+			"Sold":
+				if not event.party or event.amount < 100 or event.amount > 99999:
+					return false
+				if not gap and (previous.action == "Sold" or previous.basis != event.basis):
+					return false
+			"Refund", "Exchange", "Bought back":
+				if not event.party or not event.amount:
+					return false
+				if not gap and (previous.action != "Sold" or previous.party != event.party):
+					return false
+				if event.action == "Bought back":
+					if event.basis != event.amount:
+						return false
+				elif not gap and (event.basis != previous.basis or event.amount != previous.amount):
+					return false
+			"Repair":
+				if event.party or not event.amount or event.basis <= event.amount:
+					return false
+				if not gap and (previous.action not in ["Refund","Exchange"] or event.basis != previous.basis + event.amount):
+					return false
+			_:
+				return false
+		previous = event
+	# Older full archives could trim the race entry. Keep its date without
+	# inventing a missing race or discarding the surviving custody history.
+	return not record.variant.inaugural or witnessed or full
+
+
 static func valid(store, d: Dictionary) -> bool:
 	if d.seller and d.seller.get("variant"):
 		var product = d.seller.get("product")
@@ -182,14 +236,7 @@ static func valid(store, d: Dictionary) -> bool:
 			first = true
 		if r.history.is_empty() or r.history.size() > HISTORY or r.owner.is_empty() != d.items.has(id):
 			return false
-		var previous := 0
-		for event in r.history:
-			if not store._fields(event,EVENT) or event.day < previous or event.day > d.day or not event.basis:
-				return false
-			if event.action not in ["Received","Sold","Refund","Exchange","Repair","Bought back","First tournament"]:
-				return false
-			previous = event.day
-		if r.history.front().action != "Received":
+		if not _history_valid(store,d,r):
 			return false
 		var last: Dictionary = r.history.back()
 		if r.owner:

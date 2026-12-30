@@ -37,18 +37,31 @@ static func move(store, id: String, keep: bool) -> bool:
 	return true
 
 
+static func offer_deadline(inaugural: int) -> int:
+	return inaugural + 3
+
+
+# Only new invitations expire. Store settles already accepted pickups, including
+# older businesses where Rory agreed to come more than three days after the race.
 static func can_offer(d: Dictionary, id: String) -> bool:
-	if not eligible(d,id) or d.hold or not d.archive.has(id) or d.history.get("Rory") == "sold":
+	if not eligible(d,id) or d.hold or not d.archive.has(id) or d.history.has("Rory"):
 		return false
 	var day := int(d.items[id].variant.get("inaugural",0))
-	return day > 0 and d.day > day
+	return day > 0 and day < d.day and d.day <= offer_deadline(day)
+
+
+static func decline(store, id: String) -> bool:
+	if not can_offer(store.data,id):
+		return store._fail("No open offer for this copy.")
+	store.data.history["Rory"] = "declined"
+	return true
 
 
 # This is a pickup, not a cash grant. Require a real rack slot and normal settlement.
 static func invite(store, id: String) -> bool:
 	var d: Dictionary = store.data
 	if not can_offer(d,id):
-		return store._fail("Rory needs the tournament disc and a free pickup slot.")
+		return store._fail("Check Rory’s deadline and any existing pickup.")
 	var item: Dictionary = d.items[id]
 	var slot: int = item.slot
 	if slot < 0:
@@ -81,7 +94,15 @@ static func arrival(d: Dictionary, id: String):
 static func clue(d: Dictionary, item: Dictionary) -> String:
 	var v: Dictionary = item.variant
 	if v.get("inaugural"):
-		return "Jo wrote the winning lap on this very case. Rory remembers the race."
+		var story := "Jo wrote the winning lap on this very case."
+		if d.hold.get("name") == "Rory":
+			return story + " Reserved for Rory today."
+		if d.history.get("Rory") == "declined":
+			return story + " You passed on Rory’s offer."
+		var last := offer_deadline(v.inaugural)
+		if d.history.has("Rory") or d.day > last:
+			return story + " Rory’s visit is over."
+		return story + " Rory leaves town after day %d. Decide before opening." % last
 	if v.get("serial"):
 		return "Check the foil number under the sleeve. Only twelve Glasswing launch jackets were signed."
 	if item.product == "curb" and v:
@@ -135,8 +156,9 @@ static func page(h):
 		if eligible(d,id):
 			h.button(box,"Return to backroom" if id in ids else "Display behind counter","release_copy" if id in ids else "collect",id)
 			if can_offer(d,id):
-				h.note(box,"Rory • I’ll pay $210 for the disc we raced on.",h.GOLD)
-				h.button(box,"Reserve for Rory today • $210","invite_rory",id)
+				h.note(box,"Rory • I’ll pay %s for the disc we raced on."%h.money(OFFER),h.GOLD)
+				h.button(box,"Reserve for Rory today • "+h.money(OFFER),"invite_rory",id)
+				h.button(box,"Pass on Rory’s offer for good","decline_rory",id)
 		if d.archive.has(id):
 			for entry in d.archive[id].history:
 				h.note(box,"Day %s  •  %s %s  /  %s basis"%[str(entry.day) if entry.day else "?",entry.action,entry.party,h.money(entry.basis)])

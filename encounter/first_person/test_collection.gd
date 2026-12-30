@@ -4,6 +4,9 @@ const Collection = preload("res://first_person/collection.gd")
 
 func _initialize():
 	collection()
+	pass_or_cancel()
+	missed_race_offer()
+	older_rory_pickup()
 	launch()
 	referral()
 	peripheral()
@@ -15,12 +18,13 @@ func _initialize():
 	quit(int(failures>0))
 
 
-func collection():
+func race_disc() -> String:
+	path = "user://race-disc-%d.json" % Time.get_ticks_usec()
 	store = Store.new()
 	var d = store.data
 	d.day = 4
 	d.seed = 7
-	d.cash = 60000
+	d.cash = 39000
 	d.opening_cash = d.cash
 	d.rep = 45
 	check(store.order("gx",1) and store.receive() and store.open() and store.close(),"Order system")
@@ -29,8 +33,16 @@ func collection():
 	var disc = d.demo[1]
 	check(not Collection.move(store,disc,true),"Protect gear")
 	check(store.open() and store.close() and store.finish_event() and store.finalize() and store.advance(),"Finish event")
+	check(Collection.can_offer(d,disc) and "day 8" in Collection.clue(d,d.items[disc]), "Time to decide")
+	return disc
+
+
+func collection():
+	var disc := race_disc()
+	var d = store.data
 	var cash = d.cash
 	var basis = d.items[disc].cost
+	check(cash < store.upgrades.rack.cost + store.upgrades.expand.cost, "Expansion out of reach")
 	check(Collection.move(store,disc,true) and not Collection.move(store,disc,true),"Display exact disc once")
 	check(not store.pick(disc) and not store.stock(),"Cannot sell display")
 	check(store.load_stack() and disc not in d.stack and d.carried != disc and store.pick(""),"Exclude from tray")
@@ -39,6 +51,7 @@ func collection():
 	check(Collection.displayed(d)==[disc] and d.cash == cash and d.margin == 0 and d.items[disc].cost == basis,"Unrealized")
 	check(Collection.move(store,disc,false) and Collection.move(store,disc,true),"Reversible")
 	check(Collection.invite(store,disc) and not Collection.invite(store,disc) and not Collection.move(store,disc,true),"Protect Rory pickup")
+	check(not Collection.decline(store,disc) and d.hold.unit == disc, "A pass cannot undo an agreement")
 	check(d.cash == cash and store.open(),"No advance payout")
 	Visitors.new(store).step(7)
 	var buyer = d.queue.front()
@@ -48,6 +61,89 @@ func collection():
 	check(store.sale(buyer) and not store.sale(buyer),"One real sale")
 	check(d.cash == cash+21000 and d.margin == 21000-basis and d.archive[disc].owner=="Rory","Expansion funded")
 	resume()
+	check(store.close(), "Stop admission after payment")
+	Visitors.new(store).step(6)
+	check(store.finalize() and store.advance() and store.upgrade("rack") and store.upgrade("expand"),
+		"Paid sale funds the neighboring unit")
+	resume()
+
+
+func pass_or_cancel():
+	for accepted in [false, true]:
+		var disc := race_disc()
+		var d = store.data
+		var cash = d.cash
+		if accepted:
+			check(Collection.invite(store,disc) and store.open(), "Start Rory’s visit")
+			Visitors.new(store).step(7)
+			var buyer = d.queue.front()
+			check(store.cancel_sale(buyer) and store.close(), "Release the unpaid copy")
+			Visitors.new(store).step(6)
+			check(store.finalize() and store.advance() and d.broken == 1, "Missed accepted visit")
+		else:
+			check(Collection.move(store,disc,true) and Collection.decline(store,disc), "Pass and keep on display")
+			check(d.items[disc].location == "collection" and not d.broken, "No unmade promise")
+		resume()
+		d = store.data
+		var before = d.duplicate(true)
+		check(not Collection.decline(store,disc) and not Collection.invite(store,disc) and d == before,
+			"No repeated decision even before the deadline")
+		check(d.cash == cash and not d.hold and not d.archive[disc].owner, "No sale, no payout")
+
+
+func missed_race_offer():
+	var disc := race_disc()
+	check(Collection.move(store,disc,true), "Keep the signed copy behind the counter")
+	for day in range(6,9):
+		check(Collection.can_offer(store.data,disc), "Open offer on day %d" % day)
+		if day == 6:
+			check(store.assign_demo() and store.data.demo[1] == "4" and store.schedule_event("qualifier"),
+				"Run a second race with the other copy")
+		check(store.open() and store.close(), "Keep the disc another day")
+		if day == 6:
+			check(store.finish_event() and store.data.archive.keys() == [disc], "Only the inaugural disc is unique")
+		check(store.finalize() and store.advance(), "The second race does not extend the offer")
+	resume()
+	var d = store.data
+	var before = d.duplicate(true)
+	check(d.day == 9 and not Collection.invite(store,disc) and not Collection.decline(store,disc)
+		and d == before and "visit is over" in Collection.clue(d,d.items[disc]), "The chance passed")
+	check(not d.broken and not d.kept and Collection.move(store,disc,false), "No promise to break")
+	display(disc,2100,0)
+	display("4",2000,1)
+	check(store.open(), "Offer two copies of Curb")
+	Visitors.new(store).step(96)
+	check(d.queue.size() == 1 and d.customers[d.queue.front()].name == "Harper"
+		and d.customers[d.queue.front()].basket == ["4"], "Ordinary copy wins")
+	var buyer = d.queue.front()
+	check(store.scan(buyer) and store.sale(buyer), "Sell the ordinary copy")
+	check(store.close(), "End the shift")
+	Visitors.new(store).step(6)
+	check(store.finalize() and d.sold == 1 and d.margin == 1200 and d.items[disc].location == "shelf",
+		"No premium buyer for the signed copy")
+	check(store.advance() and Collection.move(store,disc,true), "Return the same unsold disc to display")
+	resume()
+	check(store.data.archive[disc].variant.inaugural == 5 and not Collection.can_offer(store.data,disc),
+		"The story outlasts the offer")
+
+
+func older_rory_pickup():
+	var disc := race_disc()
+	var d = store.data
+	for day in range(6,10):
+		check(store.open() and store.close() and store.finalize() and store.advance(), "Advance to day ten")
+	# Earlier builds allowed a visit this late. An agreed pickup survives the upgrade.
+	display(disc,21000,0)
+	d.hold = {"name":"Rory","product":"curb","unit":disc,"day":10}
+	resume()
+	check(not Collection.decline(store,disc) and store.open(), "Honor existing terms after the deadline")
+	Visitors.new(store).step(7)
+	var key = store.data.queue.front()
+	var cash = store.data.cash
+	check(store.scan(key), "Scan older pickup")
+	resume()
+	check(store.sale(key) and not store.sale(key) and store.data.cash == cash + 21000
+		and store.data.archive[disc].owner == "Rory", "One paid legacy handoff")
 
 
 func launch():
