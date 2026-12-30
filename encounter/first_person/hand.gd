@@ -41,7 +41,7 @@ static func attach(package: Node3D, console: bool, sleeve := Color("243550"), sc
 		var y := .034 - i*.018
 		var r := .0095 - i*.00055
 		var tone := SKIN.darkened(.028*i)
-		var reach: float = [.050,.056,.051,.042][i]
+		var reach: float = [.042,.047,.044,.036][i]
 		var bend := Basis(Vector3.BACK,PI/2+.06*(i-1))
 		var base_joint := Vector3(.012,y,-.008 if pad else -2*depth-r)
 		if pad:
@@ -63,7 +63,7 @@ static func attach(package: Node3D, console: bool, sleeve := Color("243550"), sc
 	# Bent thumb rests above the price sticker. The nail follows the thumb tip.
 	var bend := Basis(Vector3.BACK, .66 if console else .79)
 	var knuckle := Vector3(.008, .012, .014)
-	part.bead(SKIN, Vector3(.019, -.003, .014), Vector3(.019,.031,.015), wrist)
+	part.bead(SKIN, Vector3(.019, -.003, .014), Vector3(.017,.027,.015), wrist)
 	part.shape(SKIN.lightened(.045), [
 		[-.014,0,0],[-.008,.014,.011],[0,.014,.013],[.009,.012,.011],
 		[.015,.011,.012,-.001],[.021,.0115,.011,-.002],[.027,.0105,.010,-.003],

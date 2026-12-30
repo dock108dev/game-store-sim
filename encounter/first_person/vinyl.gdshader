@@ -24,16 +24,19 @@ vec3 commercial_tile(vec2 p) {
 	float tone = fract((pair.x + .4) * (pair.y + .9) * 7.5);
 	float speck = texture(flecks, p).r;
 	float stain = texture(flecks, p * .068).r;
-	vec3 vinyl = mix(vec3(.58,.585,.565),vec3(.73,.71,.655),tone);
-	return vinyl * (.70 + speck*.39 + stain*.21 - seam*.33);
+	// Mottled VCT with slightly yellowed traffic lanes. The tile value
+	// stays close to its neighbours even when the player looks straight down.
+	float wear = smoothstep(.06,.91,stain);
+	vec3 vinyl = mix(vec3(.64,.61,.54),vec3(.77,.74,.68),tone);
+	return vinyl * (.70 + speck*.38 + wear*.19 - seam*.31);
 }
 
 void fragment() {
 	vec3 floor_color = refinished ? texture(tiles, UV).rgb : commercial_tile(world.xz);
 	float edge = min(4.5 - abs(world.x), min(4.8 - world.z, world.z - rear));
-	float shade = .70 + .15*smoothstep(.02,.18,edge) + .15*smoothstep(.0,.93,edge);
+	float shade = .53 + .27*smoothstep(.02,.18,edge) + .20*smoothstep(.0,.93,edge);
 	ALBEDO = floor_color * COLOR.rgb * shade;
-	ROUGHNESS = refinished ? .59 : .84;
+	ROUGHNESS = refinished ? .56 : .76;
 	SPECULAR = .23;
 	// A cheap blurred reflection of the grid of overhead fluorescent diffusers.
 	// Reproject from the eye onto the ceiling so the glint moves with the player.
@@ -41,9 +44,11 @@ void fragment() {
 		vec3 sight = world - CAMERA_POSITION_WORLD;
 		vec2 ceiling = world.xz + sight.xz * (3.408 / max(-sight.y, .1));
 		vec2 offset = abs(mod(ceiling + vec2(1.5,2.0),3.0) - 1.5);
-		float glow = 1.0 - smoothstep(.03,.62,length(max(offset - vec2(.29,.15),vec2(0.))));
+		float d = length(max(offset - vec2(.29,.15),vec2(0.)));
+		float glow = 1.0 - smoothstep(.03,.75,d);
+		glow += .28*(1.0-smoothstep(.04,.21,d));
 		float fade = 1.0 - smoothstep(3.5,4.8,abs(ceiling.x));
 		fade *= smoothstep(rear-.24,rear+.24,ceiling.y) * (1.0 - smoothstep(4.5,5.1,ceiling.y));
-		EMISSION = vec3(.28,.29,.34) * glow * fade * (refinished ? 1.0 : .5) * (.4 + .6 * floor_color.r);
+		EMISSION = vec3(.36,.34,.305) * glow * fade * (refinished ? 1.0 : .58) * (.4 + .6 * floor_color.r);
 	}
 }

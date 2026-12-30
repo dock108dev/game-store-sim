@@ -191,7 +191,9 @@ func show_league(attendance: int, linked: bool, cup: bool, booked := 0):
 		if details[0]:
 			_reserved = preload("res://first_person/league.gd").new()
 			add_child(_reserved)
+			_reserved.reduced_motion = reduced_motion
 			_reserved.build(details[0],linked,cup)
+	if _reserved: _reserved.reduced_motion = reduced_motion
 	if (attendance and league == _reserved) or (not attendance and not was_live):
 		return
 	path.clear()
@@ -289,8 +291,14 @@ func look(relative: Vector2):
 
 
 func sync(data: Dictionary):
-	if stock:
-		stock.queue_free()
+	# Reprice or carry one copy without rebuilding every untouched jacket
+	# and label in the shop. Keep only this frame's actual shelf units.
+	var previous := stock
+	var reuse := {}
+	if previous:
+		for node in previous.get_children():
+			if node.has_meta("unit_id"):
+				reuse[node.get_meta("unit_id")] = node
 	stock = Node3D.new()
 	add_child(stock)
 	slots.clear()
@@ -322,9 +330,14 @@ func sync(data: Dictionary):
 	for id in data.items:
 		var item = data.items[id]
 		if item.location=="shelf":
-			var game := Art.unit(item)
-			game.set_meta("unit_id",id)
-			stock.add_child(game)
+			var game: Node3D = reuse.get(id)
+			if game and game.get_meta("snapshot")==item:
+				game.reparent(stock,false)
+			else:
+				game = Art.unit(item)
+				game.set_meta("unit_id",id)
+				game.set_meta("snapshot",item.duplicate(true))
+				stock.add_child(game)
 			var width := Art.footprint(item.product)
 			var frame := Plan.transform(item.slot/8,plan)
 			game.transform = frame*Transform3D(Basis.IDENTITY,Interior.slot_position(item.slot,width))
@@ -356,6 +369,9 @@ func sync(data: Dictionary):
 			art.at(position_on_table,.19-.28*n)
 			art.carton()
 			Art.shadow(stock,Vector3(position_on_table.x,.968,position_on_table.z),Vector2(.86,.83),.85)
+	if previous:
+		previous.hide()
+		previous.queue_free()
 	if not art.batches.is_empty():
 		art.finish()
 	var key = data.carried

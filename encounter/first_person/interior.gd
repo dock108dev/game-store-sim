@@ -13,6 +13,8 @@ const RACK = Vector3(0,0,-1.65)
 const DEMO = Vector3(4.04,0,0)
 const LINK = Vector3(4.04,0,-3.45)
 static var flecks: ImageTexture
+static var stipple: ImageTexture
+var diffusers: SurfaceTool
 var posters: bool
 var signs: bool
 var remodeled: bool
@@ -124,6 +126,17 @@ func shell(back: float):
 		var image := noise.get_image(256,256)
 		image.generate_mipmaps()
 		flecks = ImageTexture.create_from_image(image)
+		# Reuse the same noise for the satin wall paint and ceiling fibre.
+		# Lift the darkest flecks before mip generation to avoid sparkling.
+		var grain: Image = image.duplicate()
+		grain.clear_mipmaps()
+		grain.resize(128,128)
+		grain.convert(Image.FORMAT_RGBA8)
+		var wash := Image.create_empty(128,128,false,Image.FORMAT_RGBA8)
+		wash.fill(Color(1,1,1,.82))
+		grain.blend_rect(wash,Rect2i(0,0,128,128),Vector2i.ZERO)
+		grain.generate_mipmaps()
+		stipple = ImageTexture.create_from_image(grain)
 	polish.set_shader_parameter("flecks", flecks)
 	var vinyl := batch(polish)
 	var tint := Color("c79364") if walnut else Color("eee6df") if remodeled else Color("f7f7ff")
@@ -135,17 +148,25 @@ func shell(back: float):
 	var fluorescent := StandardMaterial3D.new()
 	fluorescent.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fluorescent.vertex_color_use_as_albedo = true
-	var strips := batch(fluorescent)
-	box(Vector3(0,3.55,0),Vector3(9.3,.12,14),Color("777985"))
+	diffusers = batch(fluorescent)
+	box(Vector3(0,3.55,0),Vector3(9.3,.12,14),Color("807a70"))
 	for i in range(-4,5):
 		for j in range(int(back)-1,5):
 			var centre := Vector3(i,3.46,j+.5)
-			var tile := Color("d6d6d2").darkened(posmod(i*5+j,7)*.008)
-			face(surface(null),centre,Vector3.RIGHT*.984,Vector3.BACK*.984,tile)
-			if i%3==0 and (j+1)%3==0:
-				box(centre + Vector3.DOWN*.022,Vector3(.91,.044,.6),SHELF)
+			# Half-width acoustic panels on the existing metre grid. The
+			# ceiling gets warmer around the edge of each lit recess.
+			var tint_shift := posmod(i*5+j,7)*.008
+			var lit := i%3==0 and (j+1)%3==0
+			var tile := Color("ffeaca") if lit else Color("e7e2d7")
+			for side in [-1,1]:
+				face(surface(stipple),centre+Vector3.RIGHT*.25*side,
+					Vector3.RIGHT*.488,Vector3.BACK*.984,tile.darkened(tint_shift),Rect2(0,0,.5,1))
+			if lit:
+				box(centre + Vector3.DOWN*.014,Vector3(.976,.027,.695),Color("786f62"))
+				box(centre + Vector3.DOWN*.029,Vector3(.937,.025,.637),TRIM)
+				box(centre + Vector3.DOWN*.043,Vector3(.881,.004,.574),SHELF)
 				for n in [-1,0,1]:
-					face(strips,centre + Vector3(0,-.046,n*.182),Vector3.RIGHT*.856,
+					face(diffusers,centre + Vector3(0,-.046,n*.182),Vector3.RIGHT*.856,
 						Vector3.BACK*.159, Color("fffae6") if n else Color("e5f7ff"))
 				for n in range(-3,4):
 					face(surface(null),centre + Vector3(n*.108,-.048,0),
@@ -158,28 +179,37 @@ func shell(back: float):
 	if remodeled:
 		for x in [-4.1,4.1]:
 			box(Vector3(x,.001,(back+FRONT)/2),Vector3(.06,.004,FRONT-back),TEAL)
+			box(Vector3(x*.98,.001,(back+FRONT)/2),Vector3(.025,.004,FRONT-back),YELLOW)
+			# A new illuminated pelmet runs along the fitted slatwall.
+			var base := Vector3(x*1.056,3.29,(back+FRONT)*.5)
+			box(base,Vector3(.34,.142,FRONT-back),INK)
+			face(diffusers,base+Vector3.DOWN*.073,Vector3.RIGHT*.164,Vector3.BACK*(FRONT-back),Color("ffe4af"))
 
 
-# Bake the cove and corner shadows into the wall vertices. All walls,
-# skirting and metalwork use the same draw call as the starter fixture.
+# Bake the cove shadow, corner darkening and falloff under each ceiling
+# strip into the vertices. No wall lights, shadow maps or light probes.
 func plaster(width: float, x: float):
-	var tool := surface(null)
-	var paint := Color("dadbd3") if remodeled else Color("cec9bb")
+	var tool := surface(stipple)
+	var paint := Color("eeeae2") if remodeled else Color("f5e7cf")
 	var half := width*.5
-	var seams := [-half,-half+.12,-half+.85,half-.85,half-.12,half]
-	var heights := [0.0,.16,.34,1.08,2.62,3.18,3.5]
-	var side_light := [.61,.79,1.0,1.0,.79,.61]
-	var cove_light := [.58,.65,.85,1.0,.96,.82,.60]
+	var heights := [0.0,.16,.34,.85,1.08,1.98,2.62,3.18,3.5]
+	var cove_light := [.48,.66,.86,.91,1.0,1.0,.96,.8,.56]
+	var sections := ceili(width/.48)
 	tool.set_normal(local.basis.z)
-	for i in range(seams.size()-1):
+	for i in sections:
 		for j in range(heights.size()-1):
+			var tint := Color("628387") if j<3 and not remodeled else paint
 			for corner in [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.ONE,Vector2i.DOWN,Vector2i.ZERO]:
-				var u: int = i+corner.x
+				var u: float = width*(i+corner.x)/sections
 				var v: int = j+1-corner.y
-				var light: float = side_light[u] * cove_light[v]
-				tool.set_uv(Vector2(corner))
-				tool.set_color(paint.darkened(1.0-light))
-				tool.add_vertex(local * Vector3(x+seams[u],heights[v],0))
+				var pos := local * Vector3(x+u-half,heights[v],0)
+				var along := pos.x if local.basis.z.z > .5 else pos.z+.5
+				var pool := .86 + .14*cos(along*TAU/3)*smoothstep(.52,2.62,pos.y)
+				var side := .7+.3*smoothstep(0,.87,minf(u,width-u))
+				var light: float = pool * side * cove_light[v]
+				tool.set_uv(Vector2(u*.72,pos.y*.72))
+				tool.set_color(tint.darkened(1.0-light))
+				tool.add_vertex(pos)
 
 
 func stripe(width: float, x: float):
@@ -203,7 +233,12 @@ func bare_wall(width: float, x: float):
 	box(Vector3(x,.021,.032),Vector3(width,.04,.069),SHELF)
 	box(Vector3(x,.152,.024),Vector3(width,.01,.049),METAL)
 	box(Vector3(x,3.395,.017),Vector3(width,.06,.035),TRIM)
+	# A jointed trolley rail sits below the display space and behind any
+	# purchased poster. Keep all of the exposed wall panels replaceable.
+	for rail in [[.8,.033,.017,SHELF],[.84,.066,.033,Color("c4baa0")],[.874,.013,.038,TRIM]]:
+		box(Vector3(x,rail[0],rail[2]*.5),Vector3(width,rail[1],rail[2]),rail[3])
 	for i in range(1,ceili(width/1.5)):
+		box(Vector3(x-width*.5+i*1.5,.84,.025),Vector3(.042,.078,.022),METAL)
 		box(Vector3(x-width*.5+i*1.5,1.76,.002),Vector3(.006,3.21,.005),Color("96948a"))
 	for offset in [-.31,.31]:
 		var outlet := Vector3(x+width*offset,.37,.01)
@@ -230,6 +265,13 @@ func rear_wall():
 	box(door,Vector3(1.12,2.224,.076),INK)
 	box(door+Vector3.BACK*.048,Vector3(1.03,2.17,.038),Color("496075"))
 	box(door+Vector3(0,-.899,.071),Vector3(.972,.319,.01),METAL)
+	for side in [-1,1]:
+		box(door+Vector3(.536*side,0,.04),Vector3(.036,2.22,.022),Color("8c8e93"))
+		for edge in [-1,1]:
+			box(door+Vector3(.45*side,-.899+.125*edge,.078),Vector3(.015,.015,.003),SHELF)
+	box(door+Vector3(-.268,.97,.102),Vector3(.34,.087,.082),METAL)
+	box(door+Vector3(-.162,1.04,.145),Vector3(.31,.022,.028),INK,Basis(Vector3.UP,.2))
+	box(door+Vector3(-.017,1.072,.094),Vector3(.038,.051,.084),SHELF)
 	box(door+Vector3(0,.497,.071),Vector3(.594,.18,.012),INK)
 	sign_text(door+Vector3(0,.497,.079),"STAFF ONLY",.082,WHITE)
 	box(door+Vector3(.408,-.076,.076),Vector3(.087,.278,.033),METAL)
@@ -312,6 +354,15 @@ func mall(booth: bool, back: float):
 			for edge in [-1,1]:
 				box(Vector3(1.58*side,3.06+.16*edge,.085),Vector3(.24,.06,.007),
 					Color("c6ad7a"),Basis(Vector3.BACK,side*edge*.61))
+	# Rolled security grille over the opening, guides on both jambs.
+	box(Vector3(0,2.692,.015),Vector3(2.52,.19,.289),SHELF)
+	for i in 4:
+		box(Vector3(0,2.624+i*.041,.161),Vector3(2.445,.033,.015),METAL)
+	for side in [-1,1]:
+		box(Vector3(1.187*side,1.317,0),Vector3(.035,2.63,.152),INK)
+		box(Vector3(1.174*side,1.317,.062),Vector3(.038,2.63,.036),METAL)
+		box(Vector3(1.21*side,.179,.014),Vector3(.153,.358,.176),SHELF)
+		box(Vector3(1.21*side,.36,.016),Vector3(.157,.014,.179),TRIM)
 	var glass := ShaderMaterial.new()
 	glass.shader = preload("res://first_person/glazing.gdshader")
 	glass.set_shader_parameter("rear", back)
@@ -354,7 +405,19 @@ func concourse():
 			if j in [2,7]:
 				tile = Color("4c9994") if n%2 else Color("27616c")
 			face(surface(null),local*Vector3((n+.5)*.72,-.003,(-j-.5)*.72),
-					-local.basis.x*.712,local.basis.z*.712,tile)
+					-local.basis.x*.712,local.basis.z*.712,tile.darkened(.28 if j==8 else .12 if j==7 else 0.))
+	# Recessed arcade lights and directional board hang above sight lines.
+	box(Vector3(0,3.32,-2.1),Vector3(35,.29,1.36),Color("82694b"))
+	box(Vector3(0,3.338,-1.394),Vector3(35,.198,.067),Color("418785"))
+	face(diffusers,local*Vector3(0,3.216,-1.369),local.basis.x*35,Vector3.UP*.032,Color("ffde9a"))
+	for x in [-1,1]:
+		box(Vector3(x,3.01,-1.62),Vector3(.021,.44,.021),INK)
+	box(Vector3(0,2.829,-1.62),Vector3(2.47,.357,.088),Color("dbad6b"))
+	box(Vector3(0,2.829,-1.57),Vector3(2.434,.317,.024),Color("18414a"))
+	sign_text(Vector3(0,2.828,-1.548),"←  FOOD COURT     |     CINEMA  →",.122,WHITE)
+	for side in [-1,1]:
+		bench(Vector3(side*3.42,0,-3.9))
+	cinema_poster(Vector3(2.45,1.846,-4.328))
 	for i in range(-3,4):
 		var x = i*4.9
 		var cell = [1,2,0,3][posmod(i,4)]
@@ -364,13 +427,65 @@ func concourse():
 		print_face(Vector3(x,1.23,-6.28),Vector2(4.65,2.46),fronts,Rect2(u,v+.13,.496,.364))
 		box(Vector3(x,2.91,-6.13),Vector3(4.68,.9,.36),INK)
 		print_face(Vector3(x,2.91,-5.94),Vector2(4.66,.88),fronts,Rect2(u,v,.496,.13))
+		# Recessed glass, polished framing and light spilling from soffits.
+		for side in [-1,1]:
+			box(Vector3(x+side*2.33,1.245,-6.21),Vector3(.105,2.49,.28),SHELF)
+			box(Vector3(x+side*2.325,1.245,-6.06),Vector3(.055,2.49,.022),METAL)
+			box(Vector3(x+side*1.89,2.39,-6.097),Vector3(.8,.095,.292),INK)
+		box(Vector3(x,.018,-6.209),Vector3(4.65,.039,.226),SHELF)
+		box(Vector3(x,2.47,-5.97),Vector3(4.73,.105,.312),SHELF)
+		face(diffusers,local*Vector3(x,2.409,-5.98),local.basis.x*4.59,local.basis.z*.148,Color("ffedc3"))
+		box(Vector3(x,3.338,-2.17),Vector3(3.49,.342,.58),INK)
+		face(diffusers,local*Vector3(x,3.161,-2.17),local.basis.x*3.42,local.basis.z*.485,Color("ffebbe"))
 		var pillar = Vector3(x+2.45,0,-4.58)
 		box(pillar+Vector3.UP*1.73,Vector3(.4,3.46,.4),Color("ffefd6"))
 		for h in [.15,3.31]:
 			box(pillar+Vector3.UP*h,Vector3(.56,.3,.56),TEAL)
 			box(pillar+Vector3.UP*(.32 if h<1 else 3.14),Vector3(.55,.04,.55),Color("f0ba56"))
-		for dx in [-1.6,0,1.6]:
-			box(Vector3(x+dx,3.45,-2.55),Vector3(1.45,.04,.38),Color("ffefd8"))
+		for side in [-1,1]:
+			box(pillar+Vector3(.188*side,1.74,.201),Vector3(.048,2.81,.054),Color("caa979"))
+			face(surface(null),local*(pillar+Vector3(.147*side,1.74,.204)),
+				local.basis.x*.018,Vector3.UP*2.8,Color("95867c"))
+		for y in [.39,1.116,2.942,3.083]:
+			box(pillar+Vector3.UP*y,Vector3(.49,.053,.49),Color("caa979"))
+
+
+func cinema_poster(base: Vector3):
+	# A filmstrip with a shooting star, printed on the cinema-side pier.
+	box(base,Vector3(.481,1.096,.068),Color("bc9657"))
+	box(base+Vector3.BACK*.033,Vector3(.445,1.052,.01),Color("662246"))
+	var paper := surface(null)
+	for side in [-1,1]:
+		for n in range(-7,8):
+			face(paper,local*(base+Vector3(.198*side,n*.066,.04)),
+				local.basis.x*.022,Vector3.UP*.032,Color("f6cb8a"))
+	var star := base+Vector3(.036,.244,.044)
+	for i in 3:
+		var slope := local.basis * Basis(Vector3.BACK,-.33)
+		face(paper,local*(star+Vector3(-.068+.043*i,-.178,.0)),
+			slope.x*.034,slope.y*.329,[RED,WOOD,YELLOW][i])
+	for i in 5:
+		var ray := local.basis * Basis(Vector3.BACK,i*PI/5)
+		face(paper,local*(star+Vector3.BACK*.003),ray.x*.047,ray.y*.242,WHITE)
+	sign_text(base+Vector3(0,-.277,.043),"NOW\nPLAYING",.075,YELLOW,true)
+
+
+func bench(base: Vector3):
+	# Pair of oak benches on two cast legs, clear of the centre aisle.
+	face(surface(null),local*(base-Vector3.UP*.001),-local.basis.x*1.39,
+		local.basis.z*.48,Color("958375"))
+	for x in [-.571,.571]:
+		box(base+Vector3(x,.192,0),Vector3(.089,.382,.387),SHELF)
+		box(base+Vector3(x,.033,0),Vector3(.14,.066,.464),INK)
+		box(base+Vector3(x,.58,-.188),Vector3(.073,.49,.056),SHELF)
+		for j in [1,3]:
+			face(surface(null),local*(base+Vector3(x,.456+j*.112,-.121)),
+				local.basis.x*.019,Vector3.UP*.019,INK)
+	for i in 4:
+		var oak := Color("cb7941").darkened(.045*i)
+		box(base+Vector3(0,.413,i*.112-.149),Vector3(1.457,.069,.1),oak)
+		if i:
+			box(base+Vector3(0,.456+i*.112,-.147),Vector3(1.457,.098,.048),oak)
 
 
 func hanging(x: float, z: float, title: String, col: Color):
@@ -660,13 +775,45 @@ func install_demo(game: Dictionary, origin: Vector3):
 	var copy := unit(game)
 	parent.add_child(copy)
 	copy.transform = local.translated_local(Vector3(.276,1.052,.393))
-	# A wired pad with grips, a D-pad and four buttons.
-	box(Vector3(0,1.045,.324),Vector3(.009,.011,.155),SHELF)
-	box(Vector3(0,1.077,.437),Vector3(.232,.056,.106),TRIM)
+	# The pad plugs into port one on this console. The lead loops behind
+	# the upper shell and the strain relief sits proud of the front panel.
+	for i in 10:
+		box(Vector3(-.134+i*.009,1.036,.458),Vector3(.005,.005,.002),INK)
+	box(Vector3(.0,.997,.457),Vector3(.311,.003,.002),METAL)
+	for x in [-.11,-.06]:
+		box(Vector3(x,.977,.458),Vector3(.039,.019,.004),INK)
+		box(Vector3(x,.977,.46),Vector3(.028,.007,.002),METAL)
+	box(Vector3(-.11,.977,.471),Vector3(.032,.017,.034),SHELF)
+	var pad := preload("res://first_person/shopper.gd").Part.new()
+	var cord := [Vector3(-.11,.977,.485),Vector3(-.145,.976,.5),Vector3(-.182,.98,.488),
+		Vector3(-.195,1.01,.442),Vector3(-.181,1.044,.372),Vector3(-.132,1.05,.341),
+		Vector3(-.026,1.051,.342),Vector3(0,1.07,.358),Vector3(0,1.08,.4)]
+	for i in range(1,cord.size()):
+		pad.line(INK,cord[i-1],cord[i],.005)
+		pad.bead(INK,cord[i],Vector3.ONE*.005)
+	var center := Vector3(0,1.075,.443)
+	pad.bead(TRIM,center,Vector3(.114,.025,.047))
 	for side in [-1,1]:
-		box(Vector3(.104*side,1.07,.483),Vector3(.054,.044,.103),TRIM,Basis(Vector3.UP,side*.22))
-	box(Vector3(-.072,1.111,.436),Vector3(.055,.013,.018),INK)
-	box(Vector3(-.072,1.111,.436),Vector3(.018,.013,.055),INK)
+		var lobe := center+Vector3(side*.069,0,0)
+		pad.bead(TRIM,lobe,Vector3(.053,.032,.052))
+		pad.bead(TRIM,lobe+Vector3(.018*side,-.004,.045),Vector3(.034,.029,.06),Basis(Vector3.UP,.38*side))
+		pad.bead(SHELF,lobe+Vector3(0,0,-.044),Vector3(.031,.017,.014))
+		var stick := center+Vector3(side*.035,.018,.031)
+		pad.bead(SHELF,stick,Vector3(.022,.013,.022))
+		pad.line(INK,stick,stick+Vector3.UP*.019,.009)
+		pad.bead(INK,stick+Vector3.UP*.019,Vector3(.016,.007,.016))
+		pad.bead(TRIM.darkened(.5),center+Vector3(.011*side,.025,0),Vector3(.007,.003,.004))
+	box(Vector3(-.072,1.108,.436),Vector3(.05,.012,.016),INK)
+	box(Vector3(-.072,1.108,.436),Vector3(.016,.012,.05),INK)
 	for i in 4:
-		var center = Vector3(.072,1.11,.436)+Vector3.RIGHT.rotated(Vector3.UP,PI*i/2)*.025
-		box(center,Vector3(.017,.012,.017),[RED,TEAL,BLUE,YELLOW][i])
+		var button := Vector3(.072,1.105,.436)+Vector3.RIGHT.rotated(Vector3.UP,PI*i/2)*.021
+		pad.bead(INK,button,Vector3(.011,.005,.011))
+		pad.bead([RED,TEAL,BLUE,YELLOW][i],button+Vector3.UP*.004,Vector3(.008,.006,.008))
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.vertex_color_is_srgb = true
+	material.roughness = .53
+	var holder := Node3D.new()
+	parent.add_child(holder)
+	holder.transform = local
+	pad.mount(holder,material)
