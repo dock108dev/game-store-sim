@@ -209,7 +209,11 @@ final class Shop: UIViewController, WKNavigationDelegate {
         shop.navigationDelegate = nil
         shop.stopLoading()
         shop.removeFromSuperview()
-        curtain.setTitle(reason + "\nTap to reopen your saved shop", for: .normal)
+        // Keep the WebKit cause in the log. A first launch may have no save.
+        let retry = curtain.isHidden
+            ? "The shop stopped responding.\nTap to reopen from the last save."
+            : "The shop couldn’t open.\nTap to try again."
+        curtain.setTitle(retry, for: .normal)
         quiet.isHidden = false
         curtain.isEnabled = true
         curtain.isHidden = false

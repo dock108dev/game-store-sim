@@ -29,6 +29,8 @@ var touch_origin = {}
 var touched_slot = {}
 var cache = []
 var paused = false
+var page_hidden := false
+var page_listener
 var receipt = ""
 var preview = preload("res://first_person/preview.gd").new()
 var walk_offer := ""
@@ -53,6 +55,28 @@ func _ready():
 	loading = false
 	get_viewport().size_changed.connect(resize)
 	restore_shop()
+	if OS.has_feature("web"):
+		var document = JavaScriptBridge.get_interface("document")
+		page_listener = JavaScriptBridge.create_callback(page_visibility_changed)
+		document.addEventListener("visibilitychange",page_listener)
+		page_visibility_changed([])
+
+
+func _exit_tree():
+	if page_listener != null:
+		JavaScriptBridge.get_interface("document").removeEventListener("visibilitychange",page_listener)
+
+
+# WKWebView can continue drawing without sending Godot an app focus event.
+func page_visibility_changed(_args):
+	set_page_hidden(JavaScriptBridge.get_interface("document").hidden)
+
+
+func set_page_hidden(hidden: bool):
+	if page_hidden == hidden:
+		return
+	page_hidden = hidden
+	_notification(NOTIFICATION_APPLICATION_PAUSED if hidden else NOTIFICATION_APPLICATION_RESUMED)
 
 
 func restore_shop():
@@ -234,6 +258,7 @@ func _notification(what):
 			cancel_drag()
 			save_progress()
 		NOTIFICATION_APPLICATION_RESUMED,NOTIFICATION_APPLICATION_FOCUS_IN:
+			if page_hidden: return
 			paused = false
 			if demo: demo.set_process(true)
 			refresh_hud()
