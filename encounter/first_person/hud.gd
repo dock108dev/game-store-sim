@@ -467,14 +467,16 @@ func toast(value: String, bad := false):
 
 
 func side_panel() -> bool:
-	return size.x>=930 and page in ["Supplier","Requests","Stock","Trade-in","Customer","Desk","Report","Shift details"]
+	if page in ["Trade-in","Customer"]:
+		return size.x>=730 or (size.x>=570 and size.y<540)
+	return size.x>=930 and page in ["Supplier","Requests","Stock","Desk","Report","Shift details"]
 
 
 func position_alert():
 	if not is_instance_valid(alert) or alert.is_queued_for_deletion():
 		return
 	# Keep live confirmations clear of the order form, including after rotation.
-	var space = size.x-DOCK_WIDTH-DOCK_MARGIN if side_panel() else size.x
+	var space = maxf(180,size.x-DOCK_WIDTH-DOCK_MARGIN) if side_panel() else size.x
 	var w = minf(space-22,alert.get_theme_font("font").get_string_size(alert.text,HORIZONTAL_ALIGNMENT_LEFT,-1,alert.get_theme_font_size("font_size")).x+28)
 	var y = 76.0
 	if page and not side_panel():
@@ -568,13 +570,19 @@ func _build_page(which: String, keep: bool):
 	var person = which in ["Trade-in","Customer"]
 	if which in ["Report","Recover","Load shop","Restart","Replay week","Refund","Exchange","Close","Open","Bundles"]:
 		h = minf(h,504 if which=="Report" else 374)
+	if person and side_panel():
+		w = minf(w,size.x-DOCK_MARGIN-180)
+	elif person and size.y>=540:
+		# Keep the seller above the sheet even at large type. Scroll the terms.
+		h = minf(h,size.y-168)
 	if person and narrow:
 		h = minf(h,624 if large or (which=="Trade-in" and store.data.seller.variant) else 532)
-	var top = size.y-h-12 if person and narrow else (size.y-h)*.5
+	var top = size.y-h-12 if person and not side_panel() else (size.y-h)*.5
 	set_place(panel,size.x-w-DOCK_MARGIN if side_panel() else (size.x-w)*.5,top,w,h)
 	if person and (side_panel() or top>120):
 		Workbench.conversation(self,which=="Trade-in",panel.position)
-	var layout = row(panel,true,7)
+	var gap = 4 if person and h<530 else 7
+	var layout = row(panel,true,gap)
 	var title = row(layout)
 	note(title,{"Replay week":"Restart this week?","Report":"Closing time","Recover":"Restore a backup?"}.get(which,which),GOLD,18)
 	# Keep irreversible trade controls outside the scrolling offer area.
@@ -594,7 +602,7 @@ func _build_page(which: String, keep: bool):
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	scroll.follow_focus = true
 	layout.add_child(scroll)
-	list = row(scroll,true,7)
+	list = row(scroll,true,gap)
 	pages(which)
 	if quoting:
 		var seller = store.data.seller
@@ -1290,7 +1298,9 @@ func pages(which: String):
 			for receipt in d.receipts:
 				note(list,receipt.name+"  •  "+money(receipt.total),GOLD)
 				for line in receipt.lines:
-					note(list,"#"+line.id+"  •  "+store.catalog[line.product].name,MINT)
+					var variant = line.get("variant",{})
+					var serial = " · #%02d/%d"%[variant.serial,variant.run] if variant.get("serial",0) else ""
+					note(list,store.catalog[line.product].name+serial,MINT)
 					note(list,store.Finance.inspect(line,store.rent_due(d)),WHITE)
 					var right = d.service.sales.get(line.id,{})
 					if right:

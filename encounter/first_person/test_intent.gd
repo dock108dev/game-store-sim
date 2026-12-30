@@ -149,7 +149,7 @@ func run():
 			await casey()
 		s.queue_free()
 		await frames()
-	for display in [Vector2i(382,644),Vector2i(390,844),Vector2i(1024,700)]:
+	for display in [Vector2i(320,568),Vector2i(568,320),Vector2i(844,390),Vector2i(382,644),Vector2i(390,844),Vector2i(1024,700)]:
 		await direct_offer(display,display.x==382)
 	await check_returns()
 	print("INTENT ",checks," failures ",failures)
@@ -201,12 +201,19 @@ func direct_offer(size: Vector2i, credit: bool):
 	var st = s.store
 	var d = st.data
 	d.seed = 7
+	d.settings.large = size.x in [320,568,844]
 	check(st.receive() and st.pick("1") and st.price(2000) and st.stock(0) and st.open(),"Direct offer fixture")
 	s.visitors.step(11)
 	check(st.scan("day1-00") and st.sale("day1-00"),"One paid sale before Sam")
 	s.refresh()
 	await frames()
 	await click("trade_")
+	var panel = s.hud.scroll.get_parent().get_parent()
+	var bounds = panel.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,panel.size)
+	var eye = root.get_camera_3d()
+	for height in [1.42,1.53,1.68]:
+		var face = eye.unproject_position(s.crowd.INTAKE+Vector3.UP*height)
+		check(root.get_visible_rect().has_point(face) and not bounds.has_point(face),"Sam clear of trade at "+str(size))
 	var offer = button(s.hud,"offer_800")
 	if not offer:
 		check(false,"Visible offer")
