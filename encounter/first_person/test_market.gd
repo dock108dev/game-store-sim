@@ -114,10 +114,21 @@ func rollout() -> void:
 	check(Market.public_quote(d, "turbo").wholesale == 0, "Announcement is not supply")
 	while d.day < 36:
 		tomorrow(d)
+	# Supply depends on the shop seed even when a wholesale quote exists.
+	var unavailable = Store.new()
+	unavailable.data.seed = 1
+	unavailable.data.day = d.day
+	var before = unavailable.data.duplicate(true)
+	check(Market.restock_day(unavailable.data,"curb")==37 and not unavailable.order("curb",1)
+		and unavailable.data==before,"A sold-out day 36 order leaves the shop untouched")
 	var shop = Store.new()
+	shop.data.seed = d.seed
 	shop.data.day = d.day
 	shop.data.market = d.market.duplicate(true)
-	check(shop.order("curb", 1) and not shop._parse(JSON.stringify(shop.data)).is_empty(), "Restore a real day 36 order")
+	if not shop.order("curb", 1):
+		check(false,"Expected day 36 supply for the simulated world")
+		return
+	check(not shop._parse(JSON.stringify(shop.data)).is_empty(), "Restore a real day 36 order")
 	shop.data.items["7"].cost = 560
 	check(shop._parse(JSON.stringify(shop.data)).is_empty(), "Reject a day 36 order at the future reprint cost")
 	d.market.curb.used = 1 # Constant competitor supply for this matched probe.
