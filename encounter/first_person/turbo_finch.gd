@@ -46,7 +46,7 @@ func _button(button: Button, title: String, action: Callable, color: Color):
 	button.add_theme_font_size_override("font_size", 18)
 	for state in ["normal", "hover", "pressed"]:
 		var box := StyleBoxFlat.new()
-		box.set_corner_radius_all(10)
+		box.set_corner_radius_all(5)
 		box.bg_color = color if state == "normal" else color.lightened(.25)
 		button.add_theme_stylebox_override(state, box)
 		button.add_theme_color_override("font_color" if state == "normal" else "font_"+state+"_color", INK)
@@ -56,7 +56,7 @@ func _button(button: Button, title: String, action: Callable, color: Color):
 func _layout():
 	leave.size = Vector2(80, 46)
 	leave.position = Vector2(size.x - 92, 10)
-	launch.size = Vector2(minf(326, size.x - 32), 56)
+	launch.size = Vector2(minf(236, size.x - 32), 50)
 	launch.position = Vector2((size.x - launch.size.x) / 2, size.y - 70)
 	queue_redraw()
 
@@ -125,7 +125,7 @@ func _center(y: float, caption: String, pts: int, color: Color):
 
 func _draw():
 	draw_rect(Rect2(Vector2.ZERO, size), INK)
-	draw_string(_font, Vector2(16, 29), "TURBO FINCH", HORIZONTAL_ALIGNMENT_LEFT, -1, 21, GOLD)
+	draw_string(_font, Vector2(16, 29), "Turbo Finch", HORIZONTAL_ALIGNMENT_LEFT, -1, 21, GOLD)
 	draw_string(_font, Vector2(16, 51), "You  %d    •    Best  %d    •    Kit  %d" % [score, best, rival],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 16, PAPER)
 	var sky := Rect2(0, 68, size.x, size.y - 214)
@@ -163,7 +163,7 @@ func _draw():
 			tint = GOLD
 		var p := Vector2(size.x / 2 + step * (i - 6), size.y - 131)
 		draw_rect(Rect2(p, Vector2(step - 5, 9)), tint)
-	var prompt := "Tap Boost as Finch enters each ring."
+	var prompt := "Boost as Finch enters the ring."
 	if not running and hits:
 		var result := "Kit wins" if score < rival else ("Tie with Kit" if score == rival else "You beat Kit!")
 		prompt = "%d / %d   •   %s" % [score, RINGS, result]

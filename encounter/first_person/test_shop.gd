@@ -170,8 +170,31 @@ func rotate(page, label):
 		await view("hudcheck-"+label+str(target.x))
 
 
+func compact_delivery():
+	# A second morning has both the physical tag and a cost caption.
+	root.size = Vector2i(382,644)
+	s = Shop.instantiate()
+	s.save_path = "user://compact-%d.json"%Time.get_ticks_usec()
+	s.touch = true
+	root.add_child(s)
+	await frames(5)
+	var st = s.store
+	check(st.receive() and st.open() and st.close() and st.finalize() and st.advance(),"Next delivery morning")
+	check(st.pick("2") and st.price(2600),"Tidebound at guide")
+	s.refresh()
+	await frames(6)
+	var adjust = button(s.hud,"adjust_1")
+	var card = adjust.get_parent().get_parent().get_parent()
+	check(card.position.y > s.hud.size.y*.80,"Price controls clear the lower edge of the physical tag")
+	check(s.hud.get_global_rect().encloses(card.get_global_rect()),"All price actions visible")
+	await view("compact-price")
+	s.queue_free()
+	await frames()
+
+
 func run():
 	Engine.time_scale = 2
+	await compact_delivery()
 	root.size = Vector2i(1280,720)
 	s = Shop.instantiate()
 	s.save_path = "user://test-shop-%d.json"%Time.get_ticks_usec()

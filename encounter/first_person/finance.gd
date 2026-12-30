@@ -25,10 +25,10 @@ static func break_even(rent: int, contribution: int) -> int:
 
 static func inspect(item: Dictionary, rent := 15000) -> String:
 	if not item.price:
-		return "Basis %s • Choose a sticker to see the spread." % money(item.cost)
+		return "Cost %s · Set a price to see gross profit." % money(item.cost)
 	var profit: int = item.price - item.cost
 	var copies := break_even(rent,profit)
-	var result := "%s less %s basis = %s gross %s" % [
+	var result := "%s less %s cost = %s gross %s" % [
 		money(item.price),money(item.cost),money(absi(profit)),"loss" if profit < 0 else "profit"]
 	result += "\nMargin %s of price • Markup %s on cost" % [percent(profit,item.price),percent(profit,item.cost)]
 	if copies > 0:

@@ -151,6 +151,7 @@ func run():
 		await frames()
 	for display in [Vector2i(382,644),Vector2i(390,844),Vector2i(1024,700)]:
 		await direct_offer(display,display.x==382)
+	await check_returns()
 	print("INTENT ",checks," failures ",failures)
 	quit(int(failures>0))
 
@@ -236,3 +237,36 @@ func direct_offer(size: Vector2i, credit: bool):
 	check(d.service.balances.get("Sam",0)==(960 if credit else 0),"One liability")
 	s.queue_free()
 	await frames()
+
+
+func check_returns():
+	root.size = Vector2i(390,844)
+	s = Shop.instantiate()
+	s.save_path = "user://returns-%d.json"%Time.get_ticks_usec()
+	root.add_child(s)
+	await frames(5)
+	var st = s.store
+	var d = st.data
+	check(st.receive() and st.pick("1") and st.price(2000) and st.stock() and st.open(),"Return fixture")
+	s.visitors.step(11)
+	check(st.scan("day1-00") and st.sale("day1-00") and st.close(),"Alex paid before return")
+	s.visitors.step(10)
+	check(st.finalize() and st.advance(),"Next morning")
+	s.refresh()
+	var line = "1|"+d.service.sales["1"].receipt
+	var spare = st.Service.replacement(d,"1")
+	var before = d.duplicate(true)
+	await click("page_Desk")
+	await click("page_Service desk")
+	await click("review_return_"+line+"|"+spare)
+	check(s.hud.page=="Exchange" and before==d,"Preview the specific replacement")
+	await click("back_")
+	await click("review_return_"+line)
+	await click("back_")
+	s.act("refund",line)
+	check(before==d,"Back cancels both and prevents a stale refund")
+	await click("review_return_"+line)
+	check(s.hud.page=="Refund" and before==d,"Review tender without spending")
+	await click("refund_"+line)
+	s.act("refund",line)
+	check(d.cash==7500 and not d.service.sales.has("1") and d.items["1"].location=="quarantine","Refund once")
