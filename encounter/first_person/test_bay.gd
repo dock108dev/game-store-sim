@@ -97,13 +97,16 @@ func check_growth(floor_node: Floor):
 	check(floor_node._reserved == reserved, "Refreshing a booking keeps both screens")
 	floor_node.show_league(12,true,true)
 	check(floor_node.league == reserved and reserved._spectators.visible,"Immediate close seats all guests on existing screens")
+	check(floor_node.overheads.all(func(lamp): return not lamp.visible),
+		"Dim event lights do not render a second crowd for shadows")
 	check(floor_node.guests.size()==12,"Two players and ten spectators at the cup")
 	for guest in floor_node.guests:
 		check(not floor_node.clear(guest.get_center()),"Cannot walk through spectators")
 	floor_node.travel("register")
 	check(not floor_node.path.is_empty(),"Cup keeps counter route clear")
 	floor_node.show_league(0,false,false)
-	check(not is_instance_valid(reserved) and floor_node.overheads[0].light_energy == day_energy,
+	check(not is_instance_valid(reserved) and floor_node.overheads.all(func(lamp): return lamp.visible)
+		and floor_node.overheads[0].light_energy == day_energy,
 		"Finish releases feeds and restores lights")
 	floor_node.show_league(12,true,true)
 	check(floor_node.guests.size()==12, "Direct event resume needs no staging frames")
@@ -139,6 +142,76 @@ func check_tickets(floor_node: Floor):
 		"Calendar clears the trade handoff")
 
 
+func check_steps(crowd: Crowd):
+	# Compare the same path at two speeds. Once planted, the shoe stays
+	# on the same floor tile until the next step.
+	var visitor := {"id":"alex","appearance":0,"route":"in","fixture":0,"t":0.0,"carrying":false}
+	crowd.people([visitor],0)
+	var alex = crowd.actors.alex
+	var length: float = crowd._racks[0]["in"].get_baked_length()
+	for dt in [.04,.06]:
+		visitor.t = 0.0
+		crowd.people([visitor],0)
+		alex._phase = 0
+		var heel: Vector3
+		for n in range(1,11):
+			visitor.t = .05*n/length
+			crowd.people([visitor],dt)
+			var foot: Vector3 = alex._feet[0].global_position
+			if n==4: heel = foot
+			if n>4: check(foot.distance_to(heel)<.004,"Grounded foot follows route distance")
+	crowd.people([],0)
+
+
+func check_pickup(floor_node: Floor, crowd: Crowd):
+	for offer in [2000,2500]:
+		var store := Store.new()
+		store.data.seed = 174288
+		var visits := Crowd.Visitors.new(store)
+		var slot := 0 if offer==2000 else 7
+		check(store.receive() and store.pick("1") and store.price(offer) and store.stock(slot) and store.open(),
+			"Actual opening price and slot")
+		floor_node.sync(store.data)
+		crowd.configure(floor_node)
+		var model := crowd._shelf_copy("1")
+		var rest := model.global_transform
+		var contact := false
+		var raised := false
+		var previous := rest
+		var customer: Dictionary = store.data.customers["day1-00"]
+		for frame in 150:
+			visits.step(1.0/30)
+			crowd.people(visits.people(),1.0/30)
+			var actor = crowd.actors["day1-00"]
+			if customer.state=="browsing":
+				if model.global_transform.is_equal_approx(rest):
+					contact = contact or actor.hand.global_position.distance_to(rest.origin)<.001
+				else:
+					check(contact and store.data.items["1"].location=="shelf",
+						"Contact precedes lift and does not reserve the stock")
+					raised = true
+			if customer.state=="queued":
+				check(model == crowd.presented("day1-00","1") and model.global_transform.is_equal_approx(previous),
+					"Exact product keeps its pose at reservation")
+				break
+			if frame==110:
+				var live := model.global_transform
+				crowd.reduced_motion = true
+				crowd.people(visits.people(),0)
+				check(model.global_transform.is_equal_approx(rest),"Reduced motion parks the copy")
+				crowd.reduced_motion = false
+				crowd.people([],0)
+				crowd.people(visits.people(),0)
+				check(model.global_transform.is_equal_approx(live),"Resume the saved inspection pose")
+			previous = model.global_transform
+		check(raised and store.data.cash==7500 and store.data.receipts.is_empty(),
+			"Inspection never pays")
+		if offer==2500:
+			check(customer.decision=="decline" and model.global_transform.is_equal_approx(rest)
+				and store.data.items["1"].location=="shelf","Overpriced copy returned to its stop")
+		crowd.people([],0)
+
+
 func _run():
 	var floor_node := Floor.new()
 	root.add_child(floor_node)
@@ -146,6 +219,8 @@ func _run():
 	check_tickets(floor_node)
 	var crowd := Crowd.new()
 	root.add_child(crowd)
+	check_steps(crowd)
+	check_pickup(floor_node,crowd)
 	check(Art.footprint("gx")==2 and Art.footprint("pad")==1,"Carton footprints")
 	for count in [1,2,4]:
 		var purchases := [] if count==1 else (["rack"] if count==2 else ["rack","expand","demo"])
@@ -214,9 +289,48 @@ func _run():
 	check(hand.global_position.y>1.1 and hand.global_basis.get_scale().is_equal_approx(Vector3.ONE),
 		"Reload presents the set at chest height without scaling it")
 	check(hand.get_child(1).position.x+.0725 < -.12,"Spare pad clears the GX lettering")
+	var initial: Vector3 = hand.get_child(1).global_position
+	var relative: Vector3 = crowd.actors.casey._body.to_local(initial)
+	box.id = "gx"
+	buyer.extra.id = "spare"
+	buyer.lines = [box,buyer.extra]
+	buyer.scanned = 1
 	crowd.scanning_id = "casey"
+	crowd.people([buyer],0)
+	var spare := crowd.presented("casey","spare")
+	check(spare!=null and not crowd.presented("casey","gx") and spare.global_position.distance_to(initial)<.005,
+		"Scanning the console leaves the pad in the supporting hand")
+	crowd.people([],0)
+	crowd.reduced_motion = true
+	crowd.people([buyer],0)
+	hand = crowd.actors.casey.hand
+	var grip: Vector3 = crowd.actors.casey._body.to_local(hand.get_child(0).global_position)
+	check(hand.get_child_count()==1 and grip.distance_to(relative)<.005,
+		"Reduced motion restores the same grip after the first scan")
+	buyer.scanned = 2
 	crowd.people([buyer],.2)
 	check(not hand.visible,"No duplicates on scan")
+	crowd.reduced_motion = false
+	var tray := Node3D.new()
+	root.add_child(tray)
+	for unit in buyer.lines:
+		var parcel := Art.unit(unit)
+		tray.add_child(parcel)
+		floor_node.scan(parcel)
+	crowd.paid_order("casey",tray)
+	tray.free()
+	var paid := buyer.duplicate()
+	paid.merge({"route":"out","scanned":0,"t":.07},true)
+	crowd.people([paid],.07)
+	for parcel in hand.get_children():
+		check(parcel.has_node("Grip") and parcel.get_node("Grip").get_child_count()==1,
+			"Clerk supports each paid parcel with one hand")
+	crowd.reduced_motion = true
+	crowd.people([paid],0)
+	check(hand.get_child_count()==2 and not hand.get_child(0).has_node("Grip")
+		and not hand.get_child(1).has_node("Grip") and hand.get_child(0).position==Vector3.ZERO,
+		"Interrupted return clears both sleeves and restores the paid basket")
+	crowd.reduced_motion = false
 	# Kit has two separate copies of the same cartridge and a link lead.
 	buyer.lines = [
 		{"id":"21","product":"worm","price":2700},

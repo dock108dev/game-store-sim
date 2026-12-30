@@ -7,6 +7,10 @@ const DARK = Color("42434c")
 const LED = Color("7dff8b")
 var art
 var surface: SurfaceTool
+var laser: Node3D
+var slip: Node3D
+var reader: Label3D
+var feed: Tween
 
 
 func build(shop) -> Label3D:
@@ -16,7 +20,27 @@ func build(shop) -> Label3D:
 	_keyboard()
 	_printer()
 	_scanner()
-	return _monitor()
+	_wiring()
+	var screen := _monitor()
+	art = null
+	surface = null
+	return screen
+
+
+# One display on the scanner stays in view when portrait cuts off the CRT.
+# None of these meshes or transitions feed back into the sale.
+func feedback(scanned: bool, paid: bool, reduced_motion: bool):
+	laser.visible = scanned
+	reader.text = "SCANNED" if scanned else "PAID" if paid else "READY"
+	reader.modulate = Art.YELLOW if scanned else LED if paid else Color("92cff1")
+	if slip.visible == paid: return
+	slip.visible = paid
+	if feed: feed.kill()
+	slip.scale.y = 1.0
+	if paid and not reduced_motion:
+		slip.scale.y = .05
+		feed = slip.create_tween()
+		feed.tween_property(slip,"scale:y",1.0,.18)
 
 
 func _triangle(a: Vector3, b: Vector3, c: Vector3):
@@ -70,6 +94,16 @@ func _monitor() -> Label3D:
 	_shell(Vector3(.54,1.349,0), DARK, [[.103,.374,.265,.023],[.111,.36,.251,.022]])
 	_shell(Vector3(.54,1.349,0), Color("101d29"), [
 		[.111,.351,.242,.024],[.119,.338,.231,.035],[.12,.27,.169,.036]])
+	# Reflected tubes at the top of the convex glass, clear of both lines.
+	for i in 2:
+		art.face(surface,art.local*Vector3(.489,1.437-i*.009,.121),
+			art.local.basis.x*.175,Vector3.UP*.004,Color("31495a"))
+	# Injection-moulded join and the vent slots visible from the entrance.
+	_shell(Vector3(.54,1.333,0), GREY, [[.054,.418,.355,.03],[.058,.419,.355,.03]])
+	for n in 9:
+		art.box(Vector3(.452+n*.022,1.389,-.316), Vector3(.008,.064,.003), DARK)
+	art.box(Vector3(.54,1.306,-.316),Vector3(.137,.045,.003),GREY)
+	art.box(Vector3(.54,1.306,-.318),Vector3(.108,.022,.002),DARK)
 	for i in 5:
 		art.box(Vector3(.524+i*.019,1.201,.106), Vector3(.013,.007,.008), GREY)
 	_shell(Vector3(.684,1.201,0), DARK, [[.103,.031,.019,.008],[.11,.027,.016,.007]])
@@ -98,6 +132,7 @@ func _keyboard():
 			var w := .157 if space else .029
 			var pos := Vector3(.348+i*.032+(.064 if space else 0),1.055,.306+row*.036)
 			var color := Art.RED if i == 12 else GREY if row==3 and not space else Art.WHITE
+			if i in [9,10,11]: color = Art.YELLOW if row==3 else Color("abcbd8")
 			art.box(pos+Vector3.UP*.004, Vector3(w,.01,.033), color.darkened(.19))
 			art.box(pos+Vector3.UP*.011, Vector3(w-.006,.006,.027), color)
 			if not space:
@@ -114,11 +149,21 @@ func _printer():
 	art.box(Vector3(-.649,1.167,.207), Vector3(.014,.01,.006), LED)
 	art.box(Vector3(-.52,1.167,.207), Vector3(.032,.016,.006), DARK)
 	art.box(Vector3(-.59,1.213,.099), Vector3(.152,.007,.04), DARK)
-	art.box(Vector3(-.59,1.262,.09), Vector3(.128,.102,.002), Art.WHITE, Basis(Vector3.RIGHT,-.17))
+	art.box(Vector3(-.59,1.217,.116),Vector3(.149,.004,.006),Art.METAL)
+	# Paper rises out of the slot only after settlement.
+	slip = Node3D.new()
+	art.parent.add_child(slip)
+	slip.transform = art.local.translated_local(Vector3(-.59,1.214,.091))
+	slip.hide()
+	var receipt := Art.new(slip)
+	receipt.box(Vector3(0,.065,-.011),Vector3(.128,.132,.002),Art.WHITE,Basis(Vector3.RIGHT,-.17))
+	receipt.box(Vector3(0,.141,-.023),Vector3(.128,.023,.002),Art.WHITE,Basis(Vector3.RIGHT,-.31))
+	receipt.box(Vector3(0,.119,-.019),Vector3(.055,.008,.002),DARK)
 	for i in 8:
-		var w := .084 if i < 6 else .055
-		art.box(Vector3(-.602,1.299-i*.01,.086+i*.00172), Vector3(w,.002,.001), DARK)
-		art.box(Vector3(-.547,1.299-i*.01,.086+i*.00172), Vector3(.018,.002,.001), DARK)
+		var pos := Vector3(0,.1-i*.011,-.015+i*.0019)
+		receipt.box(pos+Vector3.LEFT*.014,Vector3(.068 if i<6 else .04,.003,.001),DARK)
+		receipt.box(pos+Vector3.RIGHT*.043,Vector3(.018,.003,.001),DARK)
+	receipt.finish()
 
 
 func _scanner():
@@ -127,7 +172,35 @@ func _scanner():
 	art.box(Vector3(0,1.091,0), Vector3(.335,.008,.26), Art.METAL)
 	art.box(Vector3(0,1.096,0), Vector3(.302,.004,.219), Art.INK)
 	art.box(Vector3(0,1.098,0), Vector3(.286,.002,.205), Color("395263"))
-	art.box(Vector3(0,1.10,0), Vector3(.274,.001,.028), Color("b63842"))
-	art.box(Vector3(0,1.101,0), Vector3(.276,.001,.009), Color("ff7457"))
+	for side in [-1,1]:
+		for edge in [-1,1]:
+			art.box(Vector3(.155*edge,1.096,.118*side),Vector3(.009,.003,.009),DARK)
+	art.box(Vector3(0,1.046,.168),Vector3(.201,.044,.008),Art.INK)
+	reader = art.sign_text(Vector3(0,1.046,.173),"READY",.033,LED)
+	laser = Node3D.new()
+	art.parent.add_child(laser)
+	laser.transform = art.local.translated_local(Vector3(0,1.10,0))
+	laser.hide()
+	var beam := Art.new(laser)
+	beam.box(Vector3.ZERO, Vector3(.274,.001,.028), Color("b63842"))
+	beam.box(Vector3.UP*.001, Vector3(.276,.001,.009), Color("ff7457"))
+	beam.box(Vector3(0,-.027,.169),Vector3(.185,.005,.004),Color("ff7457"))
+	beam.finish()
 	for i in 3:
 		art.box(Vector3(.098+i*.019,1.041,.166), Vector3(.011,.009,.004), LED if i==2 else Art.INK)
+
+
+func _wiring():
+	# Leads gather at a single grommet behind the scanner.
+	var port := Vector3(-.23,1.016,-.309)
+	art.box(port-Vector3.UP*.004,Vector3(.08,.006,.046),DARK)
+	for cable in [
+		[Vector3(.54,1.279,-.314),Vector3(.54,1.09,-.379),Vector3(.42,1.016,-.391)],
+		[Vector3(-.59,1.059,-.02),Vector3(-.59,1.016,-.134),Vector3(-.49,1.016,-.277)],
+		[Vector3(-.087,1.022,-.158),Vector3(-.115,1.016,-.241)]]:
+		var last := port
+		cable.reverse()
+		for p in cable:
+			var delta: Vector3 = p-last
+			art.box(last+delta*.5,Vector3(.007,.007,delta.length()+.003),DARK,Basis.looking_at(delta))
+			last = p

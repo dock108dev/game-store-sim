@@ -150,6 +150,11 @@ func test_aisle():
 	finger(4,point,false)
 	await frames()
 	check(d.items[id].slot==14 and d.items[id].price==1900,"Place on lower row")
+	await click("pick_")
+	var held_id = d.carried
+	check(held_id!="" and held_id!=id and not s.store.stock(14) and d.carried==held_id
+		and d.items[id].slot==14 and s.shop.stock.get_node("Ticket"+id).text=="$19",
+		"An occupied slot leaves the next copy in hand and the original ticket intact")
 
 
 func rotate(page, label):
@@ -254,8 +259,13 @@ func run():
 		await process_frame
 	await frames(7)
 	await view("checkout")
+	var register = s.shop.register
+	check(not register.laser.visible and not register.slip.visible and register.reader.text=="READY",
+		"Idle equipment has no printed sale or active scan")
 	await click("scan_day1-00")
 	check(d.cash==7500 and s.scan_case!=null,"Scan does not charge")
+	check(register.laser.visible and not register.slip.visible and register.reader.text=="SCANNED",
+		"Muted scan lights the reader without issuing paper")
 	await view("scan")
 	await rotate("","scan")
 	await click("page_Customer")
@@ -264,6 +274,9 @@ func run():
 	await click("back_")
 	await click("sale_day1-00")
 	check(d.cash==9500 and d.sold==1 and s.shop.slots.size()==2,"Charge one case once")
+	check(not register.laser.visible and register.slip.visible and register.reader.text=="PAID"
+		and register.slip.scale.y==1.0 and not register.feed and d.receipts.size()==1,
+		"Reduced motion and mute still show one paid receipt immediately")
 	for i in 150:
 		if d.seller.status=="ready": break
 		await process_frame
@@ -285,6 +298,8 @@ func run():
 			if d.queue and d.customers[d.queue[0]].settled: break
 			await process_frame
 		await click("scan_day1-0%d"%n)
+		check(register.laser.visible and not register.slip.visible and d.receipts.size()==n,
+			"A new scan clears the last slip without paying again")
 		await click("sale_day1-0%d"%n)
 	for i in 100:
 		if d.customers.values().all(func(c): return c.state=="gone"): break

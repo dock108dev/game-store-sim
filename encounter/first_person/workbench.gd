@@ -46,7 +46,7 @@ static func pocket(h):
 		if h.store.catalog[unit.product].type=="Game":
 			h.button(col,"Inspect "+h.store.catalog[unit.product].name,"page","Case",true)
 	elif d.queue and d.customers[d.queue.front()].settled:
-		h.button(col,"Checkout  ·  "+d.customers[d.queue.front()].name,"table","",true)
+		h.button(col,"Checkout · "+d.customers[d.queue.front()].name,"table","",true)
 	elif d.seller.get("status") in ["ready","counter","accepted"]:
 		h.button(col,"Review "+d.seller.name+"’s trade","trade","",true)
 	elif d.phase in ["report","bankrupt"]:
@@ -55,7 +55,7 @@ static func pocket(h):
 	if d.hold:
 		h.note(col,"%s  •  Day %d pickup  /  %s"%[d.hold.name,d.hold.day,h.store.catalog[d.hold.product].name],h.GOLD)
 	elif request and d.phase in ["prep","open"]:
-		h.button(col,request+" wants a pickup","page","Requests",true)
+		h.button(col,request+" requests pickup","page","Requests",true)
 	var second := ["Requests","Upgrades"] if d.hold else ["Weekly books","Upgrades"]
 	for pair in [["Stock","Supplier"],second]:
 		var actions = h.row(col)
@@ -139,7 +139,7 @@ static func register(h):
 	var change = h.cash_note - buyer.offer + credit
 	h.note(calc,"Cash %s   /   %s %s"%[h.money(h.cash_note),"Change" if change>=0 else "Short",h.money(absi(change))],ink)
 	h.button(calc,"Clear","bill","0")
-	h.note(col,"Change only · Charge takes the exact total.",ink,13)
+	h.note(col,"Change calculator · Charge takes the total.",ink,13)
 
 
 static func inspect(h):

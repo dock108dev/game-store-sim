@@ -15,6 +15,13 @@ void fragment() {
 	reflection *= smoothstep(.0,.1,ray.y);
 	float rim = 1.0 - abs(dot(NORMAL, VIEW));
 	float stripe = smoothstep(.32,.4, UV.x - UV.y*.48) - smoothstep(.4,.56, UV.x - UV.y*.48);
-	ALBEDO = mix(vec3(.31,.61,.71), vec3(.98,.99,.95), reflection + stripe*.45);
-	ALPHA = .13 + rim*rim*.43 + stripe*.12 + reflection*.24;
+	// Laminated green edges and a second, softer streak of light at
+	// grazing angles keep the open entrance distinct from closed panes.
+	vec2 edge = min(UV,1.0-UV);
+	float seal = 1.0 - smoothstep(.0,.033,min(edge.x,edge.y));
+	float spill = smoothstep(.12,.85,1.0-UV.y);
+	vec3 tint = mix(vec3(.10,.38,.43),vec3(.53,.78,.8),spill);
+	tint = mix(tint,vec3(.02,.21,.24),seal);
+	ALBEDO = mix(tint, vec3(.99,.96,.86), min(1.0,reflection + stripe*.6));
+	ALPHA = min(.82,.12 + spill*.07 + rim*rim*.5 + stripe*.17 + reflection*.37 + seal*.28);
 }

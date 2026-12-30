@@ -13,6 +13,9 @@ const FANS := [
 const LOOKS := [2, 1, 5, 6, 3, 4, 0, 2, 6, 1]
 var positions: Array[Vector3] = []
 var _actors: Array[Fan] = []
+var reduced_motion := false
+# The booking owns the seven possible mesh sets. Poses remain independent.
+var _guest_meshes := {}
 var _feeds: Array[Broadcast] = []
 var _heat := 0
 var _rest := 0.0
@@ -156,7 +159,8 @@ func admit():
 
 func _spawn(look: int, spot: Vector3, target: Vector3, playing := false):
 	var start := Time.get_ticks_usec()
-	var actor := Fan.new(look)
+	var actor := Fan.new(look,"",_guest_meshes.get_or_add(look,[]))
+	actor.reduced_motion = reduced_motion
 	_spectators.add_child(actor)
 	actor.position = spot
 	actor.rotation.y = atan2(target.x-spot.x,target.z-spot.z)
@@ -241,8 +245,9 @@ func _process(delta: float):
 					game.reset_lap()
 		_frame = 0
 	for i in _actors.size():
+		_actors[i].reduced_motion = reduced_motion
 		if i < _feeds.size():
 			_actors[i].pose(delta,false,false,false,false,true)
 		else:
 			var wave := maxf(0,sin(_time*2.28-i*.66))
-			_actors[i].watch(delta,wave*wave*wave)
+			_actors[i].watch(delta,0.0 if reduced_motion else wave*wave*wave)

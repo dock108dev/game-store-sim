@@ -13,10 +13,63 @@ func run():
 	await need(DirAccess.make_dir_absolute(out)==OK,"isolated review")
 	print("OUTPUT ",out)
 	check_seller_marks()
+	check_guided_grip()
+	await check_grip()
 	for id in MARKS:
 		await trace(id)
 	print("Copy marks ",checks," checks, ",pressed," clicks, failures ",failures)
 	quit(int(failures>0))
+
+
+# A rotated rack catches screen-space offsets that only work facing north.
+# Check the actual ray to each pocket against the carried package.
+func check_guided_grip():
+	root.size = WIDE
+	var room := preload("res://first_person/floor.gd").new()
+	root.add_child(room)
+	room.rebuild([],{"0":[0,0,1]})
+	var frame := room.Plan.transform(0,room.plan)
+	for product in ["curb","gx"]:
+		room.sync({"items":{"1":{"product":product,"location":"backroom","price":2000}},"carried":"1"})
+		var half := Vector3(.145 if product=="gx" else .0725,.099,room.held.get_meta("half_depth"))
+		var package := AABB(-half,half*2)
+		for left in [false,true]:
+			room.handling(left,true)
+			room.travel("rack0")
+			for i in 60:
+				room.walk(Vector2.ZERO,1.0/30)
+			check(room.path.is_empty(),"Guided approach completes")
+			var eye := room.held.to_local(room.camera.global_position)
+			for slot in 8:
+				var point := frame*room.Interior.slot_position(slot)
+				check(package.intersects_segment(eye,room.held.to_local(point))==null,
+					"%s blocks slot %d, left=%s"%[product,slot,left])
+	room.free()
+
+
+func check_grip():
+	s = Shop.instantiate()
+	s.save_path = out.path_join("grip.json")
+	root.add_child(s)
+	await frames()
+	await tap("receive_")
+	await tap("pick_")
+	var floor_node = s.shop
+	for left in [false, true]:
+		floor_node.handling(left,false)
+		floor_node.flip()
+		# Editing before the tween completes replaces the mesh. The new
+		# grip must still turn over and the same copy must stay in hand.
+		s.act("adjust","-1")
+		await frames()
+		check(floor_node.flipped and floor_node.held.basis.z.z<0,"Sticker preserves reverse")
+		check(floor_node.held.get_node("Grip").scale.x==(-1 if left else 1),"Mirror only the grip")
+		floor_node.flip()
+		floor_node.handling(left,true)
+		check(not floor_node.flipped and floor_node.held.basis.z.z>0,"Reduced motion ends flip")
+		check(s.store.data.carried=="1" and s.store.data.items["1"].price==1900,"Same $19 copy")
+		s.act("adjust","1")
+		await frames()
 
 
 func check_seller_marks():
@@ -100,6 +153,20 @@ func trace(id: String):
 	var variant = d.items[id].variant.duplicate()
 	for key in MARKS:
 		await need(marked(shelf(key),key),"shelf after reopening "+key)
+	var original := shelf(id)
+	s.shop.sync(d)
+	await need(shelf(id)==original, "Keep unchanged shelf models")
+	var preview := d.duplicate(true)
+	preview.items[id].price = 1234
+	s.shop.sync(preview)
+	var replacement := shelf(id)
+	await need(replacement!=original and replacement.get_children().any(
+		func(n): return n is Label3D and n.text=="$12.34"), "Changed sticker replaces cached model")
+	preview.items[id].variant.printing = 5
+	s.shop.sync(preview)
+	await need(shelf(id)!=replacement, "Nested jacket changes invalidate cached model")
+	s.shop.sync(d)
+	await need(marked(shelf(id),id), "Restore original copy after preview")
 	await tap("page_Desk")
 	await tap("page_Stock")
 	await tap("pick_"+id)
