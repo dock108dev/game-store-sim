@@ -64,12 +64,16 @@ var _browse := 0.0
 var _contact := 0.0
 var _playing := 0.0
 var _look: int
+var _style := 0
+var _casual := false
+var _pom := false
 var _height: float
 var _time: float
 var _phase := 0.0
 var _stride := 0.0
 var _reach := 0.0
 var _hold := [0.0,0.0]
+var _grasp := [Vector3.ZERO,Vector3.ZERO]
 var _hips := Node3D.new()
 var _body := Node3D.new()
 var _head := Node3D.new()
@@ -99,6 +103,7 @@ class Part:
 		var geometry := ArrayMesh.new()
 		geometry.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface)
 		var mesh := MeshInstance3D.new()
+		mesh.name = "Surface"
 		mesh.mesh = geometry
 		mesh.material_override = material
 		mesh.scale.x = width
@@ -162,13 +167,21 @@ class Part:
 		shape(color, [[0, 0, 0], [0, width, width], [length, tip, tip], [length, 0, 0]], start, 6, basis)
 
 
-func _init(appearance: int, customer := ""):
+func _init(appearance: int, customer := "", guest_meshes = null):
 	var outfit: Array = WARDROBE.get(customer, [])
-	if outfit: appearance = outfit[0]
+	if outfit:
+		appearance = outfit[0]
+		# Permanent appearance accents for each of the returning walk-ins.
+		# Keep the same face even if this visit has a different saved role.
+		_style = customer.hash()
+		_casual = customer in ["Morgan","Rae","Jamie","Nell","Max","Jo","Lou","Chris","Drew","Mari"]
+		_pom = customer in ["June","Charlie","Vida","Kit"]
 	_look = appearance
 	var palette = LOOKS[appearance]
 	var skin := Color(palette[0])
 	var hair := Color(palette[1])
+	if outfit:
+		hair = hair.lightened(.05*(_style%4)) if _style%2 else hair.darkened(.09*(_style%5))
 	var top := Color(outfit[1] if outfit else palette[2])
 	var trim := Color(outfit[2] if outfit else palette[3])
 	var denim := Color(palette[4])
@@ -191,12 +204,33 @@ func _init(appearance: int, customer := ""):
 	_head.scale = [Vector3(.94,1.025,1),Vector3(1.025,.96,1),Vector3(.95,1,1),
 		Vector3.ONE,Vector3.ONE,Vector3.ONE,Vector3(1.065,1.015,1)][appearance]
 	_head.scale *= Vector3(.80,.84,.82)
+	if outfit:
+		_head.scale.x *= .92+.04*(_style%5)
+		_head.scale.y *= .96+.02*((_style>>4)%5)
 	_head.add_child(_eyes)
 	_eyes.position.y = -.016
-	_face(appearance, skin, hair, top, trim, mat)
-	_shirt(appearance, skin, top, trim, denim, mat, width)
-	for side in [-1, 1]:
-		_limbs(side, appearance, skin, top, trim, denim, mat)
+	for side in [-1,1]:
+		var arm := _joint(_body,_arms,Vector3(.199*side,.416,0))
+		var elbow := _joint(arm,_forearms,Vector3(0,-.267,0))
+		_joint(elbow,_grips,Vector3(0,-.273,0))
+		var thigh := _joint(_hips,_thighs,Vector3(.093*side,0,0))
+		var shin := _joint(thigh,_shins,Vector3(0,-LEG,0))
+		_joint(shin,_feet,Vector3(0,-LEG,0))
+	var joints := [_head,_eyes,_body]+_arms+_forearms+_grips+_thighs+_shins+_feet
+	if guest_meshes:
+		for i in joints.size():
+			var visual := MeshInstance3D.new()
+			visual.mesh = guest_meshes[i]
+			visual.material_override = mat
+			joints[i].add_child(visual)
+	else:
+		_face(appearance,skin,hair,top,trim,mat)
+		_shirt(appearance,skin,top,trim,denim,mat,width)
+		for i in 2:
+			_limbs(i,appearance,skin,top,trim,denim,mat)
+		if guest_meshes!=null:
+			for joint in joints:
+				guest_meshes.append(joint.get_node("Surface").mesh)
 	_grips[1].add_child(hand)
 	hand.position = Vector3(-.083, .048, .022)
 	hand.scale = Vector3.ONE/_height
@@ -209,6 +243,8 @@ func _face(look: int, skin: Color, hair: Color, top: Color, trim: Color, mat: Ma
 	var brow := hair.darkened(.28)
 	var cheek := skin.lerp(Color("df745b"),.15)
 	var jaw := .119 if look==6 else .098 if look in [0,2] else .108
+	if _style:
+		jaw = .09+.005*((_style>>2)%7)
 	# Narrow temples, a brow ridge and a warmer cheek over a recessed jaw.
 	head.shape(skin, [
 		[-.158,0,0,.079],[-.148,.051,.059,.061,skin.darkened(.14)],
@@ -233,7 +269,9 @@ func _face(look: int, skin: Color, hair: Color, top: Color, trim: Color, mat: Ma
 		var arch := point+Vector3(.002*s,.015,.007)
 		eyes.line(brow,point+Vector3(-.023*s,.002,.009),arch,.0015,.003)
 		eyes.line(brow,arch,point+Vector3(.028*s,.005,-.006),.003,.002)
-		var peak := Vector3(.066*s,.024+(s*.004 if look==0 else 0.0),.131)
+		var arch_height: float = .024+(s*.004 if look==0 else 0.0)
+		if _style: arch_height = .015+.004*((_style>>5)%5)
+		var peak := Vector3(.066*s,arch_height,.131)
 		head.line(brow,Vector3(.027*s,.014,.142),peak,.007,.008)
 		head.line(brow,peak,Vector3(.091*s,.013,.11),.008,.002)
 		if look==2:
@@ -241,10 +279,11 @@ func _face(look: int, skin: Color, hair: Color, top: Color, trim: Color, mat: Ma
 				head.bead(skin.darkened(.4),Vector3((.054+j*.011)*s,-.05-.007*(j%2),.134-j*.007),Vector3(.0028,.003,.003))
 		if look in [1,2,5]:
 			head.bead(trim,ear+Vector3(.011*s,-.026,.012),Vector3(.009,.01,.009))
-		if look in [3,6]:
-			_spectacles(head,s,trim,look==6)
+		if look in [3,6] or _style%4==1:
+			_spectacles(head,s,trim,look==6 or _style%8==1)
 		# Slightly upturned corners over the rounder lower lip.
 		var smile := .012 if look in [0,1] else .006
+		if _style: smile = .002+.003*((_style>>3)%5)
 		var mouth := skin.darkened(.63)
 		head.line(mouth,Vector3(0,-.094,.145),Vector3(.018*s,-.092,.144),.0034,.0038)
 		head.line(mouth,Vector3(.018*s,-.092,.144),Vector3(.036*s,-.094+smile,.139),.0037,.0015)
@@ -302,16 +341,34 @@ func _hair(head: Part, look: int, hair: Color, top: Color, trim: Color):
 			head.line(hair,Vector3(.056*s,-.136,.122),Vector3(0,-.138,.136),.021,.017)
 			head.line(hair,Vector3(.002*s,-.077,.145),Vector3(.033*s,-.08,.141),.006,.003)
 	elif look == 1:
-		for j in 10:
-			var a := TAU*j/10
-			head.bead(shade if j%2 else hair, Vector3(cos(a)*.109, .133+cos(a*4)*.017, sin(a)*.108), Vector3(.08, .084, .078))
-		# Blair's yellow hair band and high puff are visible above the shelf.
-		head.shape(trim, [[.078,.185,.183],[.104,.184,.187],[.121,.175,.177]],Vector3.ZERO,20)
-		head.bead(hair, Vector3(0, .21, -.086), Vector3(.131, .107, .118))
+		# A broad elastic holds Blair's curls behind the temples.
+		for j in 11:
+			var a := TAU*j/11
+			head.bead(hair if j%2 else shade,Vector3(cos(a)*.113,.128,sin(a)*.095),Vector3(.062,.07,.057))
+		head.shape(trim,[[.069,.157,.162],[.075,.177,.174],[.116,.176,.175],[.12,.158,.166]],Vector3.ZERO,20)
+		head.shape(top,[[.084,.179,.176],[.094,.179,.177]],Vector3.ZERO,20)
+		var crown := Vector3(0,.213,-.095)
+		head.bead(hair,crown,Vector3(.131,.107,.118))
+		for j in 9:
+			var a := TAU*j/9
+			var curl := Vector3(.105*cos(a),.052*sin(a)+.034,.046*cos(3*a))
+			head.bead(shade if j%3==0 else hair,crown+curl,Vector3(.054,.055,.057))
+	elif look==4 and _casual:
+		head.shape(hair,[[.031,.146,.144],[.088,.16,.153],[.14,.142,.134],
+			[.192,.102,.106],[.202,0,0]],Vector3.ZERO,16)
+		for j in 7:
+			var a := TAU*j/7
+			head.bead(shade,Vector3(.092*cos(a),.15,.086*sin(a)),Vector3(.06,.054,.058))
 	elif look == 4:
-		head.shape(top, [[.047, .17, .17], [.092, .19, .18], [.17, .152, .148], [.222, .086, .09], [.229, 0, 0]])
-		head.shape(trim, [[.042, .172, .17], [.048, .2, .193], [.117, .2, .194], [.123, .178, .17]])
-		head.bead(CREAM, Vector3(.015, .079, .193), Vector3(.031, .022, .003))
+		if _pom:
+			head.bead(trim,Vector3(0,.233,-.033),Vector3(.058,.055,.057))
+		var slouch := -.033 if _style%3 else .0
+		head.shape(top,[[.047,.17,.17],[.092,.19,.18],[.17,.152,.148,slouch],
+			[.222,.086,.09,slouch],[.229,0,0,slouch]],Vector3.ZERO,18)
+		head.shape(trim,[[.042,.172,.17],[.048,.19,.183],[.107,.19,.184],[.113,.173,.17]],Vector3.ZERO,18)
+		head.shape(top,[[.055,.191,.185],[.065,.191,.186]],Vector3.ZERO,18)
+		head.bead(CREAM,Vector3(.015,.079,.182),Vector3(.031,.022,.004))
+		head.line(top,Vector3(.001,.078,.186),Vector3(.028,.078,.186),.005)
 	else:
 		for j in 5:
 			var x := (j-2)*.054
@@ -337,15 +394,26 @@ func _hair(head: Part, look: int, hair: Color, top: Color, trim: Color):
 			for i in 5:
 				head.bead(INK,Vector3((i-2)*.018,.084,.191),Vector3(.003,.003,.001))
 		elif look == 2:
-			head.bead(hair, Vector3(0, -.064, -.108), Vector3(.189, .228, .091))
-			for s in [-1, 1]:
-				head.bead(shade, Vector3(.145*s, -.042, .022), Vector3(.04, .163, .065))
+			# Casey's shoulder-length bob, parted to one side and pinned.
+			var length := .185 if _style%2 else .235
+			head.bead(hair,Vector3(0,-.058,-.101),Vector3(.184,length,.11))
+			for s in [-1,1]:
+				head.shape(hair,[[-length,0,0,-.016],[-length+.029,.034,.057,-.026],
+					[-.087,.035,.084],[.056,.034,.071,.009],[.123,0,0]],
+					Vector3(.144*s,-.01,.021),12)
+				head.line(shade,Vector3(.141*s,.082,.089),Vector3(.15*s,-.133,.091),.009,.002)
+			head.line(trim,Vector3(.091,.078,.138),Vector3(.137,.04,.105),.007)
+		elif look==5 and _casual:
+			for j in 5:
+				var x := (j-2)*.049
+				head.line(shade if j%2 else hair,Vector3(x,.134,.043),Vector3(x+.04,.224-absf(x)*.48,.069),.053,.006)
 		elif look == 5:
 			for s in [-1, 1]:
 				head.line(INK, Vector3(s*.167, .001, 0), Vector3(s*.14, .18, 0), .016)
 				head.line(INK, Vector3(s*.14, .18, 0), Vector3(-s*.005, .224, 0), .016)
 				head.bead(INK, Vector3(s*.171, -.025, 0), Vector3(.046, .077, .068))
 				head.bead(trim, Vector3(s*.203, -.025, 0), Vector3(.021, .058, .048))
+				head.bead(INK,Vector3(s*.219,-.025,0),Vector3(.009,.035,.033))
 
 
 func _shirt(look: int, skin: Color, top: Color, trim: Color, denim: Color, mat: Material, width: float):
@@ -407,13 +475,21 @@ func _shirt(look: int, skin: Color, top: Color, trim: Color, denim: Color, mat: 
 	else:
 		if look == 2:
 			# Casey keeps a cross-body bag on during quick pickups.
-			part.line(INK,Vector3(.162,.462,.083),Vector3(-.151,.092,.136),.019)
-			part.line(trim,Vector3(.162,.462,.099),Vector3(-.151,.092,.152),.006)
+			part.line(INK,Vector3(.162,.462,.099),Vector3(-.151,.092,.164),.022)
+			part.line(trim,Vector3(.162,.462,.12),Vector3(-.151,.092,.185),.005)
 			part.bead(INK,Vector3(-.172,.08,.121),Vector3(.109,.097,.058))
 			part.line(trim,Vector3(-.24,.118,.17),Vector3(-.1,.118,.17),.008)
+			part.line(trim,Vector3(-.119,.115,.17),Vector3(-.11,.086,.184),.006)
 		# Printed graphic tees.
 		match look:
+			4,5 when _casual:
+				# Contrast raglan seams with a small two-tone chest emblem.
+				for side in [-1,1]:
+					part.line(trim,Vector3(side*.068,.497,.076),Vector3(side*.177,.362,.068),.009)
+				part.bead(trim,Vector3(-.082,.354,.117),Vector3(.036,.041,.006))
+				part.line(top,Vector3(-.102,.341,.123),Vector3(-.062,.367,.123),.006)
 			1:
+				part.shape(top.darkened(.2),[[.478,.12,.1],[.507,.092,.085],[.53,.074,.076]],Vector3.ZERO,16)
 				for offset in [0, .051]:
 					for side in [-1, 1]:
 						part.line(trim, Vector3(0, .262+offset, .124), Vector3(.076*side, .328+offset, .119), .016)
@@ -439,12 +515,13 @@ func _joint(parent: Node3D, joints: Array[Node3D], offset: Vector3) -> Node3D:
 	return joint
 
 
-func _limbs(side: int, look: int, skin: Color, top: Color, trim: Color, denim: Color, mat: Material):
-	var arm := _joint(_body, _arms, Vector3(.199*side, .416, 0))
-	var elbow := _joint(arm, _forearms, Vector3(0, -.267, 0))
-	var thigh := _joint(_hips, _thighs, Vector3(.093*side, 0, 0))
-	var shin := _joint(thigh, _shins, Vector3(0, -LEG, 0))
-	var foot := _joint(shin, _feet, Vector3(0, -LEG, 0))
+func _limbs(index: int, look: int, skin: Color, top: Color, trim: Color, denim: Color, mat: Material):
+	var side := -1 if index==0 else 1
+	var arm := _arms[index]
+	var elbow := _forearms[index]
+	var thigh := _thighs[index]
+	var shin := _shins[index]
+	var foot := _feet[index]
 	var shirt := Part.new()
 	var long_sleeve := look in [0, 3, 6]
 	var sleeve_color := CREAM if look == 6 else top
@@ -473,15 +550,17 @@ func _limbs(side: int, look: int, skin: Color, top: Color, trim: Color, denim: C
 	elif side==-1:
 		sleeve.shape(INK,[[-.231,.043,.045],[-.199,.05,.051]])
 	sleeve.mount(elbow, mat)
-	var grip := _joint(elbow, _grips, Vector3(0,-.273,0))
+	var grip := _grips[index]
 	var fingers := Part.new()
 	fingers.bead(skin, Vector3.ZERO, Vector3(.033, .053, .031))
 	for i in 4:
 		var start := Vector3(.009*side, .027-i*.018, .023)
-		var tip := Vector3(-.026*side, .024-i*.018, .042)
+		var length: float = [.026,.032,.028,.02][i]
+		var tip := Vector3(-length*side,.024-i*.018,.042)
 		var tone := skin.darkened(i*.025)
 		fingers.line(tone,start,tip,.011,.008)
 		fingers.bead(tone,tip,Vector3(.009,.008,.008))
+		fingers.bead(tone.lightened(.2),tip+Vector3(.002*side,0,.007),Vector3(.006,.005,.0015))
 	fingers.bead(skin, Vector3(-side*.03, .026, -.004), Vector3(.019, .034, .016))
 	fingers.mount(grip, mat)
 	var jeans := Part.new()
@@ -499,7 +578,8 @@ func _limbs(side: int, look: int, skin: Color, top: Color, trim: Color, denim: C
 	pants.mount(shin, mat)
 	var shoe := Part.new()
 	shoe.shape(INK, [[-.093, .074, .143, .05], [-.056, .079, .148, .05], [.014, .073, .084], [.031, 0, 0]], Vector3.ZERO, 12)
-	shoe.shape(CREAM, [[-.095, 0, 0, .05], [-.094, .078, .146, .05], [-.067, .082, .151, .05]], Vector3.ZERO, 12)
+	shoe.shape(top.darkened(.26),[[-.088,.08,.147,.05],[-.082,.081,.15,.05]],Vector3.ZERO,12)
+	shoe.shape(CREAM, [[-.095, 0, 0, .05], [-.094, .078, .146, .05], [-.069, .081, .149, .05]], Vector3.ZERO, 12)
 	for z in [.077, .102, .127]:
 		shoe.line(CREAM, Vector3(-.032, -.01-(z-.077)*.6, z), Vector3(.032, -.01-(z-.077)*.6, z), .006)
 	for s in [-1, 1]:
@@ -544,6 +624,10 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 		_browse = float(browsing)
 		_reach = float(carrying)
 		_contact = float(contact)
+	# The shopper already has a hand raised at the rack or register. A new
+	# parcel starts there, even on the frame payment returns the basket.
+	if carrying and not hand.visible and (_browse>0 or _contact>0):
+		_reach = 1.0
 	_reach = move_toward(_reach, 1.0 if carrying else 0.0, delta*4.5)
 	_browse = move_toward(_browse, 1.0 if browsing else 0.0, delta*4)
 	_contact = move_toward(_contact, 1.0 if contact else 0.0, delta*2.75)
@@ -592,12 +676,12 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 		var rest := _contact*(.71 if i==0 else .48)
 		_arms[i].rotation = Vector3(sign_x*.36*swing+.11,0,sign_x*.107)
 		_forearms[i].rotation = Vector3(-.31-rest-.03*breath,0,0)
-		if reach>0:
+		if carrying and engaged:
 			# Extend the elbows for the handoff. Reach around the second pad
 			# when it is stacked on the front of the purchase.
 			var x := grip_x if two_hands else .168-.055*_contact
 			var target := Vector3(sign_x*x,.354-.07*_stride+.026*offer,.337+.094*_contact-.04*_stride)
-			if _support==0:
+			if i==0 and _support==0:
 				target.x = -grip_x-.201/_height
 				target.z += .063/_height
 				target.y -= .014/_height
@@ -607,7 +691,10 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 				target.y += pad.position.y/_height
 			if i==1 and _browse>0:
 				target = target.lerp(Vector3(.087,.302,.483),_browse)
-			_reach_for(i,target,reach)
+			_grasp[i] = target
+		# Release the wrist from its own last target, never the other arm’s.
+		if reach>0:
+			_reach_for(i,_grasp[i],reach)
 		# At the aisle extend the free palm toward the shelf before taking
 		# the reserved copy. At the register relax as the clerk takes it.
 		if i==1 and _browse>0 and not playing:
@@ -618,7 +705,7 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 		var upright := (_arms[i].basis*_forearms[i].basis).inverse()
 		var wrist := Basis.IDENTITY.slerp(upright, maxf(reach,_browse if i==1 else 0.0))
 		if _playing>0:
-			var tap := .85+.11*sin(_time*13+i*2)
+			var tap := .85+.11*sin(_time*13+i*2)*motion
 			wrist = wrist.slerp(upright*Basis(Vector3.RIGHT,tap),_playing)
 		_grips[i].basis = wrist
 		_step(i,sign_x)
