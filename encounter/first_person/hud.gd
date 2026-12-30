@@ -535,16 +535,17 @@ func show_page(which: String, keep := false):
 		pending_scroll = scroll.scroll_vertical
 	clipped_scroll = -1
 	_build_page(which,keep)
-	if pending_scroll > 0:
-		_restore_scroll.call_deferred(scroll)
+	if pending_scroll > 0 and is_instance_valid(scroll):
+		_restore_scroll.call_deferred(weakref(scroll))
 
 
-func _restore_scroll(panel: ScrollContainer):
+func _restore_scroll(target: WeakRef):
 	# A shorter list can temporarily clamp a portrait offset. Wait for the
 	# actual wrapped row heights, then remember the request until a deliberate
 	# scroll replaces it or the page changes.
 	await get_tree().process_frame
-	if is_instance_valid(panel) and panel == scroll:
+	var panel := target.get_ref() as ScrollContainer
+	if panel and panel == scroll:
 		panel.scroll_vertical = pending_scroll
 		if panel.scroll_vertical < pending_scroll:
 			clipped_scroll = panel.scroll_vertical
@@ -659,15 +660,19 @@ func _build_page(which: String, keep: bool):
 		else:
 			note(tender,"Cash "+money(store.data.cash)+" · Ready tomorrow",SKY)
 		button(tender,"Pass","refuse")
-	list.minimum_size_changed.connect(_fit_page.bind(panel,w,h,person))
-	_fit_page.call_deferred(panel,w,h,person)
+	# A preview can replace this panel before the deferred layout runs.
+	# Resolve the target inside the callback, after Godot checks its arguments.
+	var fit := _fit_page.bind(weakref(panel),w,h,person)
+	list.minimum_size_changed.connect(fit)
+	fit.call_deferred()
 	position_alert()
 
 
-func _fit_page(panel: PanelContainer, width: float, limit: float, person: bool):
+func _fit_page(target: WeakRef, width: float, limit: float, person: bool):
 	# Wrapped labels publish their final minimum only after receiving a
 	# width. The outer minimum includes chrome but not the scroll content.
-	if not is_instance_valid(panel) or panel.is_queued_for_deletion() or panel.get_parent()!=overlay:
+	var panel := target.get_ref() as PanelContainer
+	if not panel or panel.is_queued_for_deletion() or panel.get_parent()!=overlay:
 		return
 	panel.size = Vector2(width,minf(limit,panel.get_combined_minimum_size().y+list.get_combined_minimum_size().y))
 	panel.position.y = size.y-panel.size.y-12 if person else floorf((size.y-panel.size.y)*.5)
