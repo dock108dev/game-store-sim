@@ -138,3 +138,8 @@ func trace(id: String):
 	d = s.store.data
 	await need(d.cash==8700 and d.receipts.size()==1 and d.receipts[0].lines[0].id==id
 		and d.receipts[0].lines[0].variant==variant and not d.items.has(id),"paid once with marks")
+	s.hud.show_page("Receipt math")
+	var title = s.store.catalog[d.receipts[0].lines[0].product].name
+	var expected = title+" · #03/12" if id=="7" else title
+	var labels = s.hud.list.find_children("*","Label",true,false)
+	await need(labels.any(func(l): return l.text==expected),"Receipt shows only a real copy number")

@@ -29,6 +29,8 @@ var touch_origin = {}
 var touched_slot = {}
 var cache = []
 var paused = false
+var page_hidden := false
+var page_listener
 var receipt = ""
 var preview = preload("res://first_person/preview.gd").new()
 var walk_offer := ""
@@ -53,6 +55,28 @@ func _ready():
 	loading = false
 	get_viewport().size_changed.connect(resize)
 	restore_shop()
+	if OS.has_feature("web"):
+		var document = JavaScriptBridge.get_interface("document")
+		page_listener = JavaScriptBridge.create_callback(page_visibility_changed)
+		document.addEventListener("visibilitychange",page_listener)
+		page_visibility_changed([])
+
+
+func _exit_tree():
+	if page_listener != null:
+		JavaScriptBridge.get_interface("document").removeEventListener("visibilitychange",page_listener)
+
+
+# WKWebView can continue drawing without sending Godot an app focus event.
+func page_visibility_changed(_args):
+	set_page_hidden(JavaScriptBridge.get_interface("document").hidden)
+
+
+func set_page_hidden(hidden: bool):
+	if page_hidden == hidden:
+		return
+	page_hidden = hidden
+	_notification(NOTIFICATION_APPLICATION_PAUSED if hidden else NOTIFICATION_APPLICATION_RESUMED)
 
 
 func restore_shop():
@@ -234,6 +258,7 @@ func _notification(what):
 			cancel_drag()
 			save_progress()
 		NOTIFICATION_APPLICATION_RESUMED,NOTIFICATION_APPLICATION_FOCUS_IN:
+			if page_hidden: return
 			paused = false
 			if demo: demo.set_process(true)
 			refresh_hud()
@@ -549,6 +574,12 @@ func act(cmd: String, arg: String):
 		hud.cash_note = mini(999900,hud.cash_note+int(arg)*100) if arg!="0" else 0
 		hud.show_page("Tabletop",true)
 		return
+	if cmd=="review_return" and hud.page=="Service desk":
+		hud.return_line = arg
+		hud.show_page("Exchange" if arg.count("|")==2 else "Refund")
+		return
+	if cmd in ["exchange","refund"] and (hud.page!=cmd.capitalize() or arg!=hud.return_line):
+		return
 	if cmd=="review_delivery":
 		if arg in ["gx","zip","arc"] and d.phase=="prep" and d.day==store.catalog[arg].release-1:
 			hud.allocation = arg
@@ -590,7 +621,13 @@ func act(cmd: String, arg: String):
 		hud.show_page(arg)
 		return
 	if cmd=="back":
-		if hud.page=="Floor plan":
+		if hud.page in ["Refund","Exchange"]:
+			hud.show_page("Service desk")
+		elif hud.page=="Shift details":
+			hud.show_page("Report")
+		elif hud.page=="Bundles":
+			hud.show_page("Supplier")
+		elif hud.page=="Floor plan":
 			hud.show_page("Upgrades")
 		elif hud.page=="Break the seal?":
 			hud.show_page("Trade-in")
@@ -680,10 +717,9 @@ func dispatch(cmd: String, arg: String):
 			return
 		"receive":
 			ok = store.receive()
-			msg = "Unpacked. Pick a case to set its price."
 		"stack":
 			ok = store.load_stack()
-			if ok: msg = "Tray loaded · Walk to a bay and tap each spot."
+			if ok: msg = "Tray ready · Tap a spot for each item"
 		"pick":
 			ok = store.pick(arg)
 			if ok:
@@ -695,7 +731,6 @@ func dispatch(cmd: String, arg: String):
 			ok = store.stock(int(arg) if arg else -1)
 			if ok:
 				feedback("stock")
-				msg = "On display  ·  %d of %d spaces filled"%[store.occupied_spaces(),store.capacity()]
 		"put": ok = store.pick("")
 		"adjust","suggest":
 			keep = hud.page=="Case"
@@ -705,7 +740,6 @@ func dispatch(cmd: String, arg: String):
 			ok = store.open()
 			if ok:
 				shop.travel("register")
-				msg = "Open for business"
 		"scan":
 			keep = hud.page=="Tabletop"
 			ok = store.scan(arg)
@@ -718,7 +752,9 @@ func dispatch(cmd: String, arg: String):
 			ok = store.sale(arg)
 			if ok:
 				receipt = "PAID %s\n%s" % [d.customers[arg].name,HUD.money(d.customers[arg].offer)]
-				msg = "+"+HUD.money(received)+"   /   "+str(d.sold)+" sold"
+				msg = d.customers[arg].name+" paid "+HUD.money(received)
+				if received < d.customers[arg].offer:
+					msg += " + "+HUD.money(d.customers[arg].offer-received)+" credit"
 				clear_scan()
 				feedback("receipt")
 		"trade":
@@ -733,7 +769,7 @@ func dispatch(cmd: String, arg: String):
 		"collect","release_copy":
 			ok = Store.Collection.move(store,arg,cmd == "collect")
 			keep = true
-			msg = "Display updated • No cash moved"
+			msg = "Off sale · On display" if cmd=="collect" else "Back in stock"
 		"invite_rory":
 			ok = Store.Collection.invite(store,arg)
 			msg = "Reserved • Open up and serve Rory"
@@ -764,11 +800,11 @@ func dispatch(cmd: String, arg: String):
 		"exchange":
 			var fields = arg.split("|")
 			ok = fields.size() == 3 and Store.Service.exchange(store,fields[0],fields[1],fields[2])
-			msg = "Exchanged • Original held for service"
+			msg = "Exchanged · Returned item off sale"
 		"refund":
 			var fields = arg.split("|")
 			ok = fields.size() == 2 and Store.Service.refund(store,fields[0],fields[1])
-			msg = "Refunded • Copy held for service"
+			msg = "Refunded · Returned item off sale"
 		"repair":
 			ok = Store.Service.repair(store,arg)
 			msg = "Parts bought • Retest tomorrow"

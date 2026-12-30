@@ -203,6 +203,18 @@ func travel(key: String):
 	var start = Vector2(camera.position.x,camera.position.z)
 	var to: Vector3 = targets[key][0]
 	look_at_end = targets[key][1]
+	# On portrait screens the case sits below the shelf. Aim a little lower
+	# on guided approaches so that even the bottom price rail clears it.
+	if key.begins_with("rack"):
+		var aspect := get_viewport().get_visible_rect().size.aspect()
+		if aspect < .8:
+			look_at_end.y -= .14
+		else:
+			# Offset the guided gaze in shelf space, also for rotated fixtures.
+			# A console occupies the right third of the landscape viewport.
+			var right := (look_at_end-to).cross(Vector3.UP).normalized()
+			var wide := held and held.has_meta("console")
+			look_at_end += right*(minf(.28,.18*aspect) if wide else .09)
 	path.clear()
 	var nearest = Vector2i((start*10).round())
 	if nav.is_point_solid(nearest):
@@ -271,12 +283,12 @@ func sync(data: Dictionary):
 		art.at(Vector3(-4.26,1.44,1.18),PI/2)
 		art.box(Vector3.ZERO,Vector3(1.12,.045,.23),Color("8e573c"))
 		art.box(Vector3(0,.16,-.096),Vector3(1.12,.32,.025),Color("315158"))
-		art.sign_text(Vector3(0,.268,-.08),"OWNER’S COPIES   /   NOT FOR SALE",.043,Art.WHITE)
+		art.sign_text(Vector3(0,.268,-.08),"PERSONAL   •   NOT FOR SALE",.043,Art.WHITE)
 		for n in display.size():
-			var copy := Art.unit(data.items[display[n]])
+			var copy := Art.unit(data.items[display[n]],false)
 			copy.set_meta("display_id",display[n])
 			stock.add_child(copy)
-			copy.transform = art.local * Transform3D(Basis.IDENTITY,Vector3((n-1.5)*.244,.123,.02))
+			copy.transform = art.local * Transform3D(Basis.IDENTITY,Vector3((n-(display.size()-1)*.5)*.244,.123,.02))
 		art.at()
 	if data.get("demo",[]):
 		art.install_demo(data.items[data.demo[1]],Interior.DEMO)
@@ -296,16 +308,17 @@ func sync(data: Dictionary):
 			var frame := Plan.transform(item.slot/8,plan)
 			game.transform = frame*Transform3D(Basis.IDENTITY,Interior.slot_position(item.slot,width))
 			slots[id] = game.position
-			var price_pos := Interior.slot_position(item.slot)+Vector3(.012,-.114,Interior.RAIL+.018)
+			var price_pos := Interior.slot_position(item.slot,width)+Vector3(0,-.114,Interior.RAIL+.018)
 			art.local = frame
-			# Whole-dollar prices can use the full rail height. Keep every
-			# cent visible on fractional prices and the slot number clear.
+			# One paper ticket per item, centred across both slots for a console.
 			var price := preload("res://first_person/hud.gd").money(item.price)
-			art.sign_text(price_pos,price,.034 if price.length()<=4 else .026,Art.INK)
+			var paper_width := .107 if price.length()<=4 else .139
+			art.box(price_pos-Vector3.BACK*.004,Vector3(paper_width,.036,.005),Art.WHITE)
+			art.sign_text(price_pos,price,.034 if price.length()<=4 else .026,Art.INK).name = "Ticket"+id
 			if data.get("hold",{}).get("unit")==id:
-				var tab := price_pos+Vector3(-.012,.043,.004)
+				var tab := price_pos+Vector3(0,.043,.004)
 				art.box(tab,Vector3(.149,.036,.002),Art.YELLOW)
-				art.sign_text(tab+Vector3(0,0,.002),"%s #%s"%[data.hold.name,id],.017,Art.INK).name = "Pickup"
+				art.sign_text(tab+Vector3(0,0,.002),"For "+data.hold.name,.020,Art.INK).name = "Pickup"
 		if item.location=="backroom" and id!=data.carried and id not in data.get("stack",[]) and back<(3 if boxes else 9):
 			var copy = Art.unit(item)
 			stock.add_child(copy)
@@ -364,9 +377,9 @@ func frame_hand():
 		else:
 			# Keep the label clear of the central action strip, including square windows.
 			var projection := 2.0 * tan(deg_to_rad(camera.fov*.5)) * aspect
-			distance = maxf(distance,(1.0 if console else .72)/projection)
-			offset = projection*distance*(.234 if console else .29)
-			carry_height = -.016 if aspect>1.75 else -.045
+			distance = maxf(distance,(1.19 if console else .72)/projection)
+			offset = projection*distance*(.274 if console else .29)
+			carry_height = -.005 if aspect>1.75 else -.015
 		held.position = Vector3(offset,carry_height,-distance)
 		held.rotation = Vector3(-.15,-.33 if aspect>=.8 else -.1,-.11)
 		held.rotation.y += PI if flipped else 0.0

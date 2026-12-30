@@ -45,7 +45,7 @@ func _ready():
 	stack.add_child(top)
 	var title := Label.new()
 	_label(top,title,21,GOLD)
-	title.text = "GX  /  TEAM RALLY" if rally else "TOAST  /  PATROL"
+	title.text = "GX Team Rally" if rally else "Toast Patrol"
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	_button(top,Button.new(),"Exit",_exit,MILK)
 	_label(stack,headline,17,MINT)
@@ -64,7 +64,7 @@ func _ready():
 		pin = LineEdit.new()
 		for field in [address,pin]:
 			field.max_length = 15 if field == address else 6
-			field.placeholder_text = "Host IPv4" if field == address else "Code"
+			field.placeholder_text = "Host address" if field == address else "Code"
 			field.custom_minimum_size = Vector2(170 if field == address else 110,46)
 			field.size_flags_horizontal = SIZE_EXPAND_FILL
 			field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_DEFAULT if field == address else LineEdit.KEYBOARD_TYPE_NUMBER
@@ -125,7 +125,7 @@ func _refresh():
 	setup.visible = not done and not link.peer and not link.server.is_listening()
 	start.visible = setup.visible
 	choices.visible = link.playing and not done
-	headline.text = "TEAM   %d / %d   •   %s  %d" % [link.points,Link.ORDERS,"Gates" if rally else "Served",link.served]
+	headline.text = "Team   %d / %d   •   %s  %d" % [link.points,Link.ORDERS,"Gates" if rally else "Served",link.served]
 	if done:
 		prompt.text = "Finish line!\n%d clean gates" % link.points if rally else "Breakfast served!\n%d perfect pairs" % link.points
 		result.text = "Return to the shop to see the result." if hosting else "The host keeps the shop result."
@@ -133,7 +133,7 @@ func _refresh():
 		if _turn != link.served:
 			_turn = link.served
 			_next_pick = Time.get_ticks_msec() + 450
-		prompt.text = "Tell your partner to tap  %s\nTap the %s they tell you." % [options[link.hint].to_upper(),"lane" if rally else "flavor"]
+		prompt.text = "Tell your partner “%s”\nTap the %s they call." % [options[link.hint].to_upper(),"lane" if rally else "flavor"]
 		result.text = "Both cars through for a point" if rally else "Both halves right for a point"
 		if link.served:
 			result.text = "Perfect pair!  +1" if link.last_hit else "Wrong topping  •  No point"
@@ -145,8 +145,8 @@ func _refresh():
 		prompt.text = "%s   /   %s\nShare with your guest." % [addresses.front(),link.code]
 		result.text = link.message if link.message else "Waiting for your partner to join…"
 	else:
-		headline.text = ("GX LINK   /   " if rally else "ZIP LINK   /   ") + ("HOST" if hosting else "GUEST")
-		prompt.text = "Use trusted Wi-Fi. Both devices\nneed local network access."
+		headline.text = "Host" if hosting else "Guest"
+		prompt.text = "Trusted Wi-Fi only · Unencrypted\nAllow local network access."
 		if hosting:
 			var ip: String = addresses.front()
 			setup.get_child(0).text = ("Local test only" if ip == "127.0.0.1" else ip) + "  /  Change"

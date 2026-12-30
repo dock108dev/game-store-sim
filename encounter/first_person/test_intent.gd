@@ -25,6 +25,32 @@ func walk_in():
 	await frames()
 
 
+func press_key(code: Key):
+	for down in [true,false]:
+		var key = InputEventKey.new()
+		key.pressed = down
+		key.keycode = code
+		root.push_input(key,true)
+		await frames(2)
+
+
+func check_desk():
+	await click("page_Desk")
+	for index in 24:
+		await press_key(KEY_TAB)
+		var focused = root.gui_get_focus_owner()
+		check(focused and s.hud.overlay.is_ancestor_of(focused),"Tab stays in Desk")
+		if index==2 and focused and not s.hud.overlay.is_ancestor_of(focused):
+			await press_key(KEY_ENTER)
+	check(s.store.data.cash==7500 and s.store.data.receipts.is_empty() and s.scan_ready(),"Desk cannot settle Alex")
+	await press_key(KEY_ESCAPE)
+	await press_key(KEY_ESCAPE)
+	await press_key(KEY_TAB)
+	var first = root.gui_get_focus_owner()
+	check(first and s.hud.overlay.is_ancestor_of(first),"Desk opened by keyboard has reachable controls")
+	await press_key(KEY_ESCAPE)
+
+
 func run():
 	Engine.time_scale = 2
 	for size in [Vector2i(390,844), Vector2i(1024,700)]:
@@ -48,6 +74,7 @@ func run():
 		check(s.scan_ready() and s.store.data.cash==7500,"Second tap cannot charge")
 		await restart()
 		await walk_in()
+		await check_desk()
 		s.touch = true
 		s.refresh_hud()
 		await frames()
@@ -122,8 +149,9 @@ func run():
 			await casey()
 		s.queue_free()
 		await frames()
-	for display in [Vector2i(382,644),Vector2i(390,844),Vector2i(1024,700)]:
+	for display in [Vector2i(320,568),Vector2i(568,320),Vector2i(844,390),Vector2i(382,644),Vector2i(390,844),Vector2i(1024,700)]:
 		await direct_offer(display,display.x==382)
+	await check_returns()
 	print("INTENT ",checks," failures ",failures)
 	quit(int(failures>0))
 
@@ -173,12 +201,19 @@ func direct_offer(size: Vector2i, credit: bool):
 	var st = s.store
 	var d = st.data
 	d.seed = 7
+	d.settings.large = size.x in [320,568,844]
 	check(st.receive() and st.pick("1") and st.price(2000) and st.stock(0) and st.open(),"Direct offer fixture")
 	s.visitors.step(11)
 	check(st.scan("day1-00") and st.sale("day1-00"),"One paid sale before Sam")
 	s.refresh()
 	await frames()
 	await click("trade_")
+	var panel = s.hud.scroll.get_parent().get_parent()
+	var bounds = panel.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,panel.size)
+	var eye = root.get_camera_3d()
+	for height in [1.42,1.53,1.68]:
+		var face = eye.unproject_position(s.crowd.INTAKE+Vector3.UP*height)
+		check(root.get_visible_rect().has_point(face) and not bounds.has_point(face),"Sam clear of trade at "+str(size))
 	var offer = button(s.hud,"offer_800")
 	if not offer:
 		check(false,"Visible offer")
@@ -209,3 +244,36 @@ func direct_offer(size: Vector2i, credit: bool):
 	check(d.service.balances.get("Sam",0)==(960 if credit else 0),"One liability")
 	s.queue_free()
 	await frames()
+
+
+func check_returns():
+	root.size = Vector2i(390,844)
+	s = Shop.instantiate()
+	s.save_path = "user://returns-%d.json"%Time.get_ticks_usec()
+	root.add_child(s)
+	await frames(5)
+	var st = s.store
+	var d = st.data
+	check(st.receive() and st.pick("1") and st.price(2000) and st.stock() and st.open(),"Return fixture")
+	s.visitors.step(11)
+	check(st.scan("day1-00") and st.sale("day1-00") and st.close(),"Alex paid before return")
+	s.visitors.step(10)
+	check(st.finalize() and st.advance(),"Next morning")
+	s.refresh()
+	var line = "1|"+d.service.sales["1"].receipt
+	var spare = st.Service.replacement(d,"1")
+	var before = d.duplicate(true)
+	await click("page_Desk")
+	await click("page_Service desk")
+	await click("review_return_"+line+"|"+spare)
+	check(s.hud.page=="Exchange" and before==d,"Preview the specific replacement")
+	await click("back_")
+	await click("review_return_"+line)
+	await click("back_")
+	s.act("refund",line)
+	check(before==d,"Back cancels both and prevents a stale refund")
+	await click("review_return_"+line)
+	check(s.hud.page=="Refund" and before==d,"Review tender without spending")
+	await click("refund_"+line)
+	s.act("refund",line)
+	check(d.cash==7500 and not d.service.sales.has("1") and d.items["1"].location=="quarantine","Refund once")

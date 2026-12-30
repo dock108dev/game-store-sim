@@ -180,13 +180,13 @@ static func footprint(product: String) -> int:
 	return products[product].width
 
 
-static func unit(item: Dictionary) -> Node3D:
+static func unit(item: Dictionary, for_sale := true) -> Node3D:
 	var price: int = item.get("price",0)
-	var tag := "$%.2f"%(price*.01) if price else ""
+	var tag := "$%.2f"%(price*.01) if price and for_sale else ""
 	return make_case(item.product,tag,item.get("kind","new")=="used",item.get("condition","good"),item.get("variant",{}))
 
 
-# The same jacket and condition strips are used on the rack, at inspection
+# The same edition and condition marks are used on the rack, at inspection
 # and at the till. Unknown tournament stock has no implied release or seal.
 static func jacket(v: Dictionary) -> String:
 	if v.inaugural: return "CUP 1/1"
@@ -205,7 +205,7 @@ static func binding(v: Dictionary, wear: String) -> String:
 
 
 static func jacket_ink(v: Dictionary) -> Color:
-	if v.serial or v.inaugural: return Color("f5cf87")
+	if v.serial or v.inaugural: return Color("f4b153")
 	if v.printing == 2: return Color("99e1df")
 	return WHITE
 
@@ -258,7 +258,7 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 		art.box(Vector3(0,-.048,depth+.0005),Vector3(.14,.028,.0005),INK)
 		art.sign_text(Vector3(0,-.048,depth+.001),title,.013 if title.length()<13 else .010,WHITE,true)
 	if not wide and not variant:
-		art.sign_text(Vector3(0,.09,depth+.0005),platform+"   /   "+info.type.to_upper(),.009)
+		art.sign_text(Vector3(0,.09,depth+.0005),platform,.012,WHITE,true)
 	# Spine type reads top to bottom. The reverse includes a manufacturer's label,
 	# product-specific feature line, compatibility strip and scannable side.
 	if depth > .02:
@@ -291,30 +291,42 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 		art.box(Vector3(label_x-.025+i*.003,-.07,.002),Vector3(stripe,.026,.001),INK)
 	art.at(Vector3(0,0,depth+.001))
 	if variant:
-		var band := Vector3(0,.081,.002)
-		art.box(band,Vector3(.142,.031,.001),jacket_ink(variant))
-		art.sign_text(band+Vector3.BACK*.001,jacket(variant),.021,INK).name = "Jacket"
+		# Foil tab on the upper edge, above the printed title.
+		var numbered: bool = variant.serial > 0 or variant.inaugural > 0
+		var band := Vector3(-.022,.087,.002)
+		art.box(band,Vector3(.091,.019,.001),jacket_ink(variant))
+		art.box(band+Vector3(-.042,0,.0007),Vector3(.004,.019,.0003),Color("b86728") if numbered else RED)
+		art.sign_text(band+Vector3(.003,0,.001),jacket(variant),.018 if numbered else .015,INK).name = "Jacket"
+		art.sign_text(Vector3(.046,.087,.002),platform,.014,WHITE,true)
 		if variant.manual:
 			art.box(Vector3(-half+.003,0,0),Vector3(.004,.13,.003),WHITE)
 		var state := binding(variant,condition)
 		if state:
-			var tape := Vector3(0,-.045,.002)
-			art.box(tape,Vector3(.14,.026,.001),INK)
-			art.sign_text(tape+Vector3.BACK*.001,state,.017 if state.length()>8 else .02,WHITE).name = "Binding"
+			var long_mark := state.length()>8
+			var width := .093 if long_mark else .064
+			var tape := Vector3(-.069+width*.5,-.054,.002)
+			art.box(tape,Vector3(width,.018,.001),Color("056662") if variant.seal else INK)
+			art.sign_text(tape+Vector3.BACK*.001,state,.012 if long_mark else .014,WHITE).name = "Binding"
 		if variant.seal:
 			# Unbroken tear strip and folded plastic on the opening edge.
-			art.box(Vector3(0,-.028,.002),Vector3(.142,.005,.001),WHITE)
-			art.box(Vector3(.068,.014,.002),Vector3(.005,.104,.001),METAL)
+			art.box(Vector3(0,-.042,.002),Vector3(.142,.0015,.001),WHITE)
+			art.box(Vector3(.068,.014,.002),Vector3(.002,.158,.001),METAL)
+			art.box(Vector3(.061,.084,.002),Vector3(.023,.002,.001),WHITE,Basis(Vector3.BACK,.85))
 		elif condition == "worn":
 			# A split corner and scuffs on the clear plastic above the insert.
 			for i in 3:
-				art.box(Vector3(-.05+i*.012,-.009+i*.007,.001),Vector3(.047,.003,.001),WHITE,Basis(Vector3.BACK,.68))
+				art.box(Vector3(-.05+i*.012,-.009+i*.007,.001),Vector3(.038,.0015,.001),WHITE,Basis(Vector3.BACK,.68))
 	if tag:
 		# Keep the sticker inboard of the shopper's fingers, clear of
 		# the accessory title above it and the wear along the left edge.
-		var pos := Vector3(.076 if wide else .009,-.078,0)
-		art.box(pos,Vector3(.083,.032,.001),YELLOW)
-		art.sign_text(pos+Vector3.BACK*.001,tag,.017 if tag.length()>6 else .019,INK)
+		var pos := Vector3(.076,-.059,0) if wide else Vector3(.021,-.078,0)
+		var sticker := Basis(Vector3.BACK,.085)
+		art.box(pos,Vector3(.079,.029,.001),Color("ffdb70"),sticker)
+		for side in [-1,1]:
+			art.box(pos+sticker*Vector3(.036*side,0,.0006),Vector3(.002,.029,.0002),RED,sticker)
+		var amount := art.sign_text(pos+Vector3.BACK*.001,tag,.016 if tag.length()>6 else .019,INK)
+		amount.name = "Price"
+		amount.basis *= sticker
 	if used and not variant:
 		art.box(Vector3(-half+.034,.068,0),Vector3(.065,.028,.001),RED)
 		art.sign_text(Vector3(-half+.034,.068,.001),"USED\n"+condition.to_upper(),.009)
