@@ -4,10 +4,11 @@ const Part = preload("res://first_person/shopper.gd").Part
 const SKIN = Color("d8905e")
 
 
-static func attach(package: Node3D, console: bool, sleeve := Color("243550"), scanning := false):
+static func attach(package: Node3D, console: bool, sleeve := Color("243550"), scanning := false, left := false):
 	var depth: float = package.get_meta("half_depth",.06 if console else .0095)
 	var hands := Node3D.new()
 	hands.name = "Grip"
+	hands.scale.x = -1 if left else 1
 	package.add_child(hands)
 	var hand := Node3D.new()
 	hands.add_child(hand)
@@ -22,35 +23,54 @@ static func attach(package: Node3D, console: bool, sleeve := Color("243550"), sc
 		[-.083,.051,.049],[-.078,.056,.051],[-.062,.042,.04]], heel, 12, wrist)
 	part.shape(sleeve.darkened(.31), [[-.068,.044,.042],[-.042,.04,.038],[-.038,.036,.034],[-.038,0,0]], heel, 12, wrist)
 	part.shape(Color("e99739"), [[-.056,.043,.041],[-.051,.043,.041]], heel, 12, wrist)
+	# Knit ribs on the cuff follow the wrist even when the package turns.
+	for i in 22:
+		var radial := wrist*Vector3(cos(i*TAU/22),0,sin(i*TAU/22))
+		part.line(sleeve.darkened(.16),heel+radial*.042-wrist.y*.065,
+			heel+radial*.039-wrist.y*.041,.001)
 	# Palm outside the edge. Fingers wrap behind the thin case or along the carton.
 	var base := Vector3(.022,.0,-.004)
 	part.shape(SKIN, [
 		[-.045,0,0],[-.033,.019,.018],[-.022,.025,.024],[.016,.024,.021],
 		[.03,.019,.017],[.036,.015,.014],[.04,.01,.012],[.041,0,0]
 	], base, 12, Basis(Vector3.BACK,.23))
+	# Taper each finger as one skin surface. Depth is measured from the
+	# cover, so a thin guide, clamshell and pad box need different curls.
+	var pad := depth > .02
 	for i in 4:
-		var p := Vector3(.012, .033-i*.018, -.016)
-		# The pad carton is thick enough to hook the tips just over the rear lip.
-		var joint := Vector3(.012,p.y,-.046) if depth>.02 else Vector3(-.004,p.y,-.029)
-		var tip := Vector3(-.031,p.y+.002,-.028)
-		if depth>.02:
-			tip = Vector3(.008,p.y,-.081) if console else Vector3(.003,p.y,-.068)
-		var tone := SKIN.darkened(.035*i)
-		part.bead(tone, p, Vector3(.012,.0095,.012))
-		part.line(tone, p, joint, .01, .009)
-		part.line(tone, joint, tip, .009, .008)
-		part.bead(tone, joint, Vector3(.009,.009,.009))
-		part.bead(tone, tip, Vector3(.008,.008,.008))
+		var y := .034 - i*.018
+		var r := .0095 - i*.00055
+		var tone := SKIN.darkened(.028*i)
+		var reach: float = [.050,.056,.051,.042][i]
+		var bend := Basis(Vector3.BACK,PI/2+.06*(i-1))
+		var base_joint := Vector3(.012,y,-.008 if pad else -2*depth-r)
+		if pad:
+			bend = Basis(Vector3.RIGHT,-PI/2)*Basis(Vector3.BACK,.09)
+			reach += .018 if console else .006
+		else:
+			part.bead(tone,Vector3(.012,y,-depth),Vector3(r,r,depth+.009))
+		part.shape(tone, [
+			[-.009,0,0],[-.005,r*.91,r], [.002,r,r*1.08],
+			[reach*.34,r*.94,r], [reach*.39,r*.91,r*.94],
+			[reach*.46,r*.95,r], [reach*.68,r*.88,r*.9],
+			[reach*.74,r*.82,r*.86], [reach*.85,r*.85,r*.87],
+			[reach*.93,r*.69,r*.7], [reach,0,0]
+		],base_joint,12,bend)
+		if not pad:
+			# Nails face out on the reverse and follow the fingertip fan.
+			part.bead(Color("edac86"),base_joint+bend*Vector3(0,reach*.826,-r*.83),
+				Vector3(r*.59,.0056,.0011),bend)
 	# Bent thumb rests above the price sticker. The nail follows the thumb tip.
 	var bend := Basis(Vector3.BACK, .66 if console else .79)
-	var knuckle := Vector3(.007, .012, .017)
+	var knuckle := Vector3(.008, .012, .014)
 	part.bead(SKIN, Vector3(.019, -.003, .014), Vector3(.019,.031,.015), wrist)
 	part.shape(SKIN.lightened(.045), [
 		[-.014,0,0],[-.008,.014,.011],[0,.014,.013],[.009,.012,.011],
-		[.022,.012,.011,-.003],[.029,.01,.01,-.005],[.033,.006,.007,-.005],[.035,0,0,-.005]
+		[.015,.011,.012,-.001],[.021,.0115,.011,-.002],[.027,.0105,.010,-.003],
+		[.031,.0085,.009,-.003],[.034,.005,.006,-.003],[.035,0,0,-.003]
 	], knuckle, 12, bend)
-	var nail := knuckle + bend * Vector3(0,.023,.007)
-	part.bead(Color("f6bc94"), nail, Vector3(.0077,.0085,.0022), bend * Basis(Vector3.RIGHT,-.18))
+	var nail := knuckle + bend * Vector3(0,.024,.008)
+	part.bead(Color("efac86"), nail, Vector3(.0077,.0085,.0022), bend * Basis(Vector3.RIGHT,-.18))
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true

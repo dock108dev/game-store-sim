@@ -13,10 +13,36 @@ func run():
 	await need(DirAccess.make_dir_absolute(out)==OK,"isolated review")
 	print("OUTPUT ",out)
 	check_seller_marks()
+	await check_grip()
 	for id in MARKS:
 		await trace(id)
 	print("Copy marks ",checks," checks, ",pressed," clicks, failures ",failures)
 	quit(int(failures>0))
+
+
+func check_grip():
+	s = Shop.instantiate()
+	s.save_path = out.path_join("grip.json")
+	root.add_child(s)
+	await frames()
+	await tap("receive_")
+	await tap("pick_")
+	var floor_node = s.shop
+	for left in [false, true]:
+		floor_node.handling(left,false)
+		floor_node.flip()
+		# Editing before the tween completes replaces the mesh. The new
+		# grip must still turn over and the same copy must stay in hand.
+		s.act("adjust","-1")
+		await frames()
+		check(floor_node.flipped and floor_node.held.basis.z.z<0,"Sticker preserves reverse")
+		check(floor_node.held.get_node("Grip").scale.x==(-1 if left else 1),"Mirror only the grip")
+		floor_node.flip()
+		floor_node.handling(left,true)
+		check(not floor_node.flipped and floor_node.held.basis.z.z>0,"Reduced motion ends flip")
+		check(s.store.data.carried=="1" and s.store.data.items["1"].price==1900,"Same $19 copy")
+		s.act("adjust","1")
+		await frames()
 
 
 func check_seller_marks():
