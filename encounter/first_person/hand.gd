@@ -95,8 +95,9 @@ static func pass_back(package: Node3D, sleeve: Color, left: bool, single: bool, 
 	if not package.has_node("Grip"):
 		attach(package,package.has_meta("console"),sleeve,true,left,single)
 	var grip := package.get_node("Grip") as Node3D
-	var release := 1.0-smoothstep(0,.15,t)+smoothstep(.64,1,t)
-	grip.position = Vector3(0,-.44,.32)*release
+	# Approach low over the glass. Retreat along the upright cover.
+	var approach := Vector3(0,-.24,.032)*(1.0-smoothstep(0,.15,t))
+	grip.position = approach+Vector3(0,-.44,.32)*smoothstep(.64,1,t)
 	for palm in grip.get_children():
 		palm.rotation.x = -acos(clampf(package.global_basis.z.y,0,1))
 
