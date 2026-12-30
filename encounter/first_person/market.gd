@@ -4,6 +4,7 @@ extends RefCounted
 const Catalog = preload("res://first_person/catalog.gd")
 static var products := Catalog.products()
 const TAP_LAST_ORDER = 365
+const EXPRESS_FEE = 400
 const LOCAL = {"chain":0, "used":0, "club":0, "fulfilled":{}}
 
 
@@ -160,7 +161,7 @@ static func allowed_basis(product: String, acquired_day: int, cost: int) -> bool
 	var title: Dictionary = products[product]
 	# Migrated stock has no order date and predates variable wholesale.
 	if acquired_day == 0:
-		return cost == title.cost or (title.type == "Game" and cost == title.cost + 400)
+		return cost == title.cost or (title.type == "Game" and cost == title.cost + EXPRESS_FEE)
 	var age: int = acquired_day - title.release
 	if title.type != "Game":
 		return (product != "tap" or acquired_day <= TAP_LAST_ORDER) and cost == title.cost and (age >= 0 or (title.type == "Console" and age == -1))
@@ -169,7 +170,7 @@ static func allowed_basis(product: String, acquired_day: int, cost: int) -> bool
 		if not rate:
 			return false
 		var wholesale := _percent(title.cost, rate)
-		if cost == wholesale or (age > 0 and cost == wholesale + 400):
+		if cost == wholesale or (age > 0 and cost == wholesale + EXPRESS_FEE):
 			return true
 	return false
 

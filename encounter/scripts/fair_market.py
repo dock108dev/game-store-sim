@@ -16,7 +16,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICIES = ("guide", "markup", "discount", "premium", "reader", "used", "collector", "speculator", "cash",
-            "pricing", "selective")
+            "pricing", "selective", "reserve", "rescue", "keeper")
+PICKUP_POLICIES = ("guide", "selective", "reserve", "rescue", "keeper")
 HORIZONS = (7, 28, 90, 365)
 ENGINE = "4.6.2.stable.official.71f334935"
 SPLITS = {"development": (12001, 12), "pilot": (2001, 12), "evaluation": (30001, 100), "parity": (2001, 1)}
@@ -78,8 +79,8 @@ def batch(engine, project, policy, start, count, days, parity):
     return [json.loads(line[6:]) for line in run.stdout.splitlines() if line.startswith("MATCH ")]
 
 
-def grouped(rows, seeds, horizons):
-    results = {(p, d): {} for p in POLICIES for d in horizons}
+def grouped(rows, seeds, horizons, policies=None):
+    results = {(p, d): {} for p in (policies or POLICIES) for d in horizons}
     for row in rows:
         key = row["policy"], row["day"]
         seed = row["seed"]
@@ -92,15 +93,16 @@ def grouped(rows, seeds, horizons):
     return results
 
 
-def summarize(rows, seeds, horizons):
-    groups = grouped(rows, seeds, horizons)
+def summarize(rows, seeds, horizons, policies=None):
+    policies = policies or POLICIES
+    groups = grouped(rows, seeds, horizons, policies)
     for day in horizons:
         base = groups["guide", day]
         yield f"### Day {day}"
         yield ""
         yield "| Shop | Failed | Profit | P10 | Cash | Stock | Turns | Paired Δ | Δ SD | Wins | Ties |"
         yield "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
-        for policy in POLICIES:
+        for policy in policies:
             group = groups[policy, day]
             fail = sum(bool(row["failed_day"]) for row in group.values())
             profits = sorted(row["profit"] / 100 for row in group.values())
@@ -114,6 +116,28 @@ def summarize(rows, seeds, horizons):
             yield (f"| {policy} | {fail} | {mean(profits):.2f} | {low:.2f} | {cash:.2f} | {stock:.2f} | "
                    f"{turns:.2f} | {mean(diffs):.2f} | {spread} | {wins} | {diffs.count(0)} |")
         yield ""
+        if set(PICKUP_POLICIES).issubset(policies):
+            yield from pickup_summary(groups, seeds, day)
+
+
+def pickup_summary(groups, seeds, day):
+    """Report the cost of protecting sales, including failed shops and outstanding holds."""
+    base = groups["selective", day]
+    yield "Pickup comparison against selective stocking. Means include all matched worlds."
+    yield ""
+    yield "| Shop | Kept | Broken | Pending | No-shows | Overnight | Rush | Paid for both | Δ kept | Δ profit | Both higher |"
+    yield "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+    for policy in PICKUP_POLICIES:
+        group = groups[policy, day]
+        kept = [group[s]["promises"] - base[s]["promises"] for s in seeds]
+        profit = [group[s]["profit"] - base[s]["profit"] for s in seeds]
+        both = sum(k > 0 and p > 0 for k, p in zip(kept, profit))
+        counts = [mean(row[k] for row in group.values()) for k in
+                  ("promises", "broken", "pending", "no_shows", "bookings", "rushes")]
+        spend = mean(r["booking_cost"] + r["rush_cost"] for r in group.values()) / 100
+        yield (f"| {policy} | " + " | ".join(f"{n:.2f}" for n in counts)
+               + f" | {spend:.2f} | {mean(kept):.2f} | {mean(profit)/100:.2f} | {both} |")
+    yield ""
 
 
 def main():
@@ -124,6 +148,8 @@ def main():
     parser.add_argument("--workers", type=int, default=3, choices=range(1, 9))
     parser.add_argument("--split", choices=SPLITS, default="pilot")
     parser.add_argument("--start", type=int, help="First world in an explicitly reserved block, using the split size")
+    parser.add_argument("--pickups", action="store_true",
+                        help="Run only guide, selective and the three pickup strategies")
     parser.add_argument("--raw", type=Path, help="New JSON file for seed-level results")
     args = parser.parse_args()
     version = subprocess.check_output([args.engine, "--version"], text=True).strip()
@@ -137,6 +163,7 @@ def main():
     parity = args.split == "parity"
     horizons = HORIZONS[:2] if parity else HORIZONS
     seeds = range(start, start + count)
+    policies = PICKUP_POLICIES if args.pickups else POLICIES
     with tempfile.TemporaryDirectory(prefix="replay-fair-") as temp:
         project = Path(temp)
         model = snapshot(project)
@@ -147,10 +174,10 @@ def main():
         with concurrent.futures.ThreadPoolExecutor(args.workers) as pool:
             jobs = [pool.submit(batch, engine, project, policy, first, min(10, start + count - first),
                                 horizons[-1], parity)
-                    for first in seeds[::10] for policy in POLICIES]
+                    for first in seeds[::10] for policy in policies]
             for job in concurrent.futures.as_completed(jobs):
                 rows.extend(job.result())
-    report = list(summarize(rows, seeds, horizons))
+    report = list(summarize(rows, seeds, horizons, policies))
     if args.raw:
         with args.raw.open("x") as file:
             json.dump({"engine": version, "runtime": runtime, "model": model, "split": args.split,

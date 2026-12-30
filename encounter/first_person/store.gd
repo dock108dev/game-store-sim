@@ -14,6 +14,7 @@ const Week = preload("res://week_content.gd")
 const Campaign = preload("res://first_person/campaign.gd")
 const RENT = 15000
 const WAGE = 1200
+const EXPRESS_FEE = Market.EXPRESS_FEE
 const MAX_COPIES = 128
 const MAX_SAVE = 512 * 1024
 const CONDITION = {"good": 80, "fair": 60, "worn": 40}
@@ -310,27 +311,41 @@ func rush(product: String) -> bool:
 	return _supply(product, 1, true)
 
 
-func _supply(product: String, qty: int, express: bool) -> bool:
-	error = ""
+# Previewing a pickup and placing the order use the same supply checks.
+# A blocked order may still have a price worth showing.
+func _supply_blocker(product: String, qty: int, express: bool, cost: int) -> String:
 	if data.phase != "prep" or not catalog.has(product) or not catalog[product].active:
-		return _fail("Order active titles before opening.")
+		return "Order active titles before opening."
 	var title: Dictionary = catalog[product]
 	var advance: bool = product in ["gx","zip","arc"] and data.day == title.release - 1
 	if advance or (product in ["zip","arc"] and data.day == title.release):
 		if qty != 1 or data.items.values().any(func(i): return i.product == product):
-			return _fail("Only one launch allocation. Reorder the day after launch.")
+			return "Only one launch allocation. Reorder the day after launch."
 	elif title.release > data.day or (product == "gx" and data.day == 3):
-		return _fail("Next delivery window starts day %d." % (4 if product == "gx" else title.release))
+		return "Next delivery window starts day %d." % (4 if product == "gx" else title.release)
 	if express and (data.rush_day == data.day or title.release >= data.day or title.type != "Game"):
-		return _fail("One express refill of an older game per day.")
+		return "One express refill of an older game per day."
 	if qty < 1 or qty > MAX_COPIES - data.items.size():
-		return _fail("Check the order size and storage.")
-	var quote: int = wholesale(product)
-	if not quote:
-		return _fail("Discontinued. Look for a trade instead.")
-	var cost: int = quote + (400 if express else 0)
+		return "Check the order size and storage."
+	if not cost:
+		return "Discontinued. Look for a trade instead."
 	if qty * cost > data.cash:
-		return _fail("Short by $%.2f. Remove an item or wait." % ((qty * cost - data.cash) * .01))
+		return "Short by $%.2f. Remove an item or wait." % ((qty * cost - data.cash) * .01)
+	return ""
+
+
+func _supply_cost(product: String, express: bool) -> int:
+	var quote := wholesale(product) if catalog.has(product) else 0
+	return quote + EXPRESS_FEE if express and quote else quote
+
+
+func _supply(product: String, qty: int, express: bool) -> bool:
+	error = ""
+	var cost := _supply_cost(product, express)
+	var reason := _supply_blocker(product, qty, express, cost)
+	if reason:
+		return _fail(reason)
+	var title: Dictionary = catalog[product]
 	_pay(qty * cost)
 	if data.reorder == product:
 		data.reorder = ""
@@ -480,17 +495,72 @@ func pin(who: String) -> bool:
 	return true
 
 
-func _reserve_hold():
-	if not data.hold or data.hold.unit:
-		return
+# Preserve the original first eligible copy, except when a club pickup
+# planned before opening can use an already paid delivery instead.
+func _hold_stock(who: String, day: int) -> Dictionary:
+	var stock := {"unit":"", "ready":0, "on_hand":0}
+	var prefer_delivery: bool = data.day > 28 and data.phase == "prep" and who in Campaign.CLUB
 	for id in data.items:
-		var i = data.items[id]
-		if i.product != data.hold.product or i.available_day > data.hold.day or i.location in ["customer","demo","quarantine","collection"]:
+		var item: Dictionary = data.items[id]
+		if item.product != PICKUPS[who] or item.available_day > day \
+				or item.location in ["customer","demo","quarantine","collection"]:
 			continue
-		if data.hold.name == "Blair" and i.kind != "used":
+		if who == "Blair" and item.kind != "used":
 			continue
-		data.hold.unit = id
-		return
+		if not stock.unit or (prefer_delivery and item.location == "transit"):
+			stock.unit = id
+			if item.location == "transit":
+				prefer_delivery = false
+		stock.ready += 1
+		if item.available_day <= data.day:
+			stock.on_hand += 1
+	return stock
+
+
+func _reserve_hold():
+	if data.hold and not data.hold.unit:
+		data.hold.unit = _hold_stock(data.hold.name, data.hold.day).unit
+
+
+# A public offer for one of the club's standard games. No future visitor
+# information, inventory mutation or new save fields are needed.
+func pickup_plan() -> Dictionary:
+	if data.phase != "prep" or data.day <= 28 or data.hold.get("unit", ""):
+		return {}
+	var who: String = data.hold.name if data.hold else request_name()
+	if who not in Campaign.CLUB:
+		return {}
+	var day: int = data.hold.day if data.hold else data.day + 1
+	var product: String = PICKUPS[who]
+	var express: bool = day == data.day
+	var cost := _supply_cost(product, express)
+	var reason := _supply_blocker(product, 1, express, cost)
+	var stock := _hold_stock(who, day)
+	if data.hold and stock.unit:
+		# An older business may have released demo stock after pinning.
+		cost = 0
+		reason = "Copy #%s can fill this pickup. Label and display it." % stock.unit
+	elif stock.ready > 1 or stock.ready > stock.on_hand:
+		reason = "Reserve a copy you already own."
+	stock.merge({"name":who, "product":product, "day":day, "cost":cost, "express":express,
+		"available":not reason, "reason":reason, "price":catalog[product].reference,
+		"rent":rent_due(data)})
+	return stock
+
+
+# Only an unassigned request may buy a replacement. Check the live offer
+# again at dispatch. _supply fails before spending or creating any copy.
+func cover(who: String) -> bool:
+	var plan := pickup_plan()
+	if not plan or plan.name != who:
+		return _fail("Check the current pickup before ordering.")
+	if not plan.available:
+		return _fail(plan.reason)
+	if not _supply(plan.product, 1, plan.express):
+		return false
+	data.hold = {"name":who, "product":plan.product, "day":plan.day,
+		"unit":str(data.next_id - 1)}
+	return true
 
 
 # The order is part of the checkpoint. A handheld includes its own AA pair.
@@ -1356,6 +1426,7 @@ func finalize() -> bool:
 			data.rep = maxi(0, data.rep - 2)
 		data.hold = {}
 	_release(data.demo)
+	_reserve_hold()
 	data.rent = rent_due(data) if data.day % 7 == 0 else 0
 	if data.cash < data.rent:
 		data.phase = "bankrupt"

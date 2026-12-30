@@ -14,6 +14,12 @@ var quotes := {}
 var launches := {}
 var cash_trade_count := 0
 var bad_bids := 0
+var bookings := 0
+var rushes := 0
+var booking_cost := 0
+var rush_cost := 0
+
+const PICKUP_POLICIES = ["reserve", "rescue", "keeper"]
 
 
 func check(ok: bool, action: String) -> bool:
@@ -47,7 +53,7 @@ func sticker(id: String) -> int:
 				target += 100
 			elif ad.signal == "quiet" or (ad.rival and ad.rival < guide):
 				target = maxi(item.cost + 100, guide - 200)
-		"pricing", "selective":
+		"pricing", "selective", "reserve", "rescue", "keeper":
 			# Never discount a promised copy because of a mall ad. Stay
 			# at guide for the January appointments and for open copies.
 			if shop.data.day <= 28 or shop.data.hold.get("unit") == id or item.kind != "new":
@@ -99,6 +105,33 @@ func refill(product: String, owned: Dictionary, count := 1) -> void:
 		owned[product] = owned.get(product, 0) + 1
 
 
+# Compare three responses to the same public request. Everyone still
+# accepts a request after service if it couldn't be pinned earlier.
+func plan_pickup() -> void:
+	var plan: Dictionary = shop.pickup_plan()
+	if not plan:
+		return
+	if (plan.express and policy == "reserve") or (not plan.express and policy == "rescue"):
+		return
+	var d: Dictionary = shop.data
+	# Keep today's last copy available only when there is likely demand
+	# and room to carry both if the walk-in sale never happens.
+	var leave_for_sale: bool = policy == "keeper" and plan.ready == 1 and plan.on_hand == 1 \
+		and not plan.express and d.items.size() < shop.capacity() \
+		and quote(plan.product).signal != "quiet"
+	if (plan.ready == 0 or leave_for_sale) and plan.available and plan.cost < plan.price \
+			and d.cash - plan.cost >= reserve_cash():
+		if check(shop.cover(plan.name), "cover pickup"):
+			if plan.express:
+				rushes += 1
+				rush_cost += plan.cost
+			else:
+				bookings += 1
+				booking_cost += plan.cost
+	elif not d.hold:
+		check(shop.pin(plan.name), "reserve before service")
+
+
 func prepare() -> void:
 	var d: Dictionary = shop.data
 	quotes.clear()
@@ -109,6 +142,8 @@ func prepare() -> void:
 	else:
 		if "rack" not in d.upgrades and d.cash >= 16000 and shop.can_upgrade("rack"):
 			check(shop.upgrade("rack"), "second rack")
+		if policy in PICKUP_POLICIES and d.day > 28:
+			plan_pickup()
 		var owned := {}
 		for unit in d.items.values():
 			owned[unit.product] = owned.get(unit.product, 0) + 1
@@ -119,8 +154,9 @@ func prepare() -> void:
 			refill("pad", owned)
 		for product in launches.get(d.day, []):
 			refill(product, owned)
-		if policy == "reader" or (policy == "selective" and d.day > 28):
-			if policy == "selective":
+		var selective := policy == "selective" or policy in PICKUP_POLICIES
+		if policy == "reader" or (selective and d.day > 28):
+			if selective:
 				for product in shop.catalog:
 					if shop.catalog[product].type == "Game" and quote(product).get("featured",false):
 						if d.items.size() < shop.capacity() - 2 and quote(product).signal != "quiet":
@@ -294,6 +330,10 @@ func run(world: int, days: int, motion: bool) -> Array:
 			launches[title.release].append(product)
 	cash_trade_count = 0
 	bad_bids = 0
+	bookings = 0
+	rushes = 0
+	booking_cost = 0
+	rush_cost = 0
 	var initial := inventory()
 	var stock_sum := initial
 	var profit := 0
@@ -332,7 +372,9 @@ func run(world: int, days: int, motion: bool) -> Array:
 			rows.append({"policy": policy, "seed": world, "day": day, "failed_day": failed_day,
 				"profit": profit, "cash": d.cash, "stock": inventory(), "costs": costs,
 				"trades": cash_trade_count, "lost_bids": bad_bids,
-				"stock_sum": stock_sum, "elapsed": elapsed, "units": d.total_sold, "promises": d.kept})
+				"stock_sum": stock_sum, "elapsed": elapsed, "units": d.total_sold, "promises": d.kept,
+				"broken":d.broken, "pending":int(not d.hold.is_empty()), "no_shows":d.no_shows,
+				"bookings":bookings, "rushes":rushes, "booking_cost":booking_cost, "rush_cost":rush_cost})
 		if not failed_day and day < days and not check(shop.advance(), "next day"):
 			break
 	return rows
