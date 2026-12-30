@@ -336,7 +336,7 @@ func mall(booth: bool, back: float):
 	box(Vector3(0,.003,0),Vector3(2.44,.012,.065),METAL)
 	concourse()
 	if signs:
-		hanging(-2.98,-.49,"TRADE IN",YELLOW)
+		hanging(-2.54,2.49,"TRADE IN",YELLOW)
 		if not booth:
 			hanging(2.98,-.49,"GX / 128",BLUE)
 
@@ -411,8 +411,9 @@ func rack(index: int, title: String, col: Color):
 	if signs:
 		box(Vector3(0,.492,.25),Vector3(.748,.484,.024),INK)
 		print_face(Vector3(0,.492,.263),Vector2(.732,.47),BAY_ART,Rect2(.002,.002,.996,.64))
-		sign_text(Vector3(0,.463,.265),"REPLAY",.117,WHITE,true)
-		sign_text(Vector3(0,.386,.265),"J U N C T I O N",.047,YELLOW,true)
+		# Repeat the racing stripe, not the wall logo, across the kick panels.
+		for dx in [-.064,0,.064]:
+			box(Vector3(dx,.464,.265),Vector3(.043,.089,.002),YELLOW if dx>0 else RED,Basis(Vector3.BACK,-.69))
 	else:
 		# Faded powder coating and a flush service door under the bottom shelf.
 		box(Vector3(0,.49,.245),Vector3(.71,.44,.008),INK)
@@ -450,9 +451,9 @@ func rack(index: int, title: String, col: Color):
 	box(Vector3(0,1.397,.014),Vector3(width-.002,.036,.354),SHELF)
 	box(Vector3(0,1.38,.135),Vector3(.68,.01,.064),WHITE)
 	box(Vector3(0,1.502,0),Vector3(width,.176,.344),INK)
-	box(Vector3(0,1.501,.17),Vector3(width-.016,.142,.029),col)
-	print_face(Vector3(0,1.501,.186),Vector2(.74,.14),BAY_ART,Rect2(.002,.646,.996,.15),col)
-	sign_text(Vector3(0,1.501,.188),title,.079,WHITE,true)
+	box(Vector3(0,1.501,.17),Vector3(width-.016,.105,.029),col)
+	print_face(Vector3(0,1.501,.186),Vector2(.74,.104),BAY_ART,Rect2(.002,.646,.996,.15),col)
+	sign_text(Vector3(0,1.501,.188),title,.062,WHITE,true)
 	for y in [1.414,1.585]:
 		box(Vector3(0,y,.171),Vector3(width,.01,.035),METAL)
 	for row in 2:
@@ -478,9 +479,8 @@ func rack(index: int, title: String, col: Color):
 				box(Vector3(x+dx,y+.013,z-.083),Vector3(.005,.005,.143),METAL)
 				box(Vector3(x+dx,y+.022,z-.012),Vector3(.005,.02,.005),METAL)
 			box(Vector3(x,y+.032,z-.012),Vector3(.116,.005,.005),METAL)
-			box(Vector3(x,y-.006,z+.007),Vector3(.153,.042,.012),INK)
-			box(Vector3(x,y-.006,z+.014),Vector3(.147,.036,.005),WHITE)
-			sign_text(Vector3(x-.056,y-.006,z+.017),str(row*4+n+1),.025,INK)
+		# Empty clips stay bare. Floor.sync inserts one ticket per stocked item.
+		box(Vector3(0,y-.006,z+.007),Vector3(width-.005,.042,.012),INK)
 		for dy in [-.029,.018]:
 			box(Vector3(0,y+dy,z+.006),Vector3(width,.006,.02),METAL)
 		box(Vector3(0,y-.038,z+.003),Vector3(width,.01,.008),col)
@@ -519,8 +519,10 @@ func counter():
 		box(Vector3(0,.51,.46),Vector3(2.05,.60,.035),YELLOW)
 		sign_text(Vector3(0,.619,.48),"CASH FOR",.23,INK,true)
 		sign_text(Vector3(0,.38,.48),"YOUR GAMES",.215,INK,true)
-		for x in [-1.447,1.447]:
-			print_face(Vector3(x,.53,.436),Vector2(.706,.71),SURFACES,AD)
+	else:
+		# Mark the seller's end, leaving the actual handover clear.
+		box(Vector3(-.9,.69,.46),Vector3(.84,.25,.035),TEAL)
+		sign_text(Vector3(-.9,.69,.48),"TRADE IN",.115,WHITE,true)
 	box(Vector3(0,.97,0),Vector3(3.87,.075,1.03),WOOD)
 	countertop(Vector3(0,1.009,0),Vector2(3.87,1.03))
 	for x in [-1.45,.6]:
@@ -535,23 +537,16 @@ func counter():
 		sign_text(Vector3(0,.001,.04),"CHECKOUT",.084,WHITE,true)
 	at(TILL,-PI/2)
 	screen = preload("res://first_person/register.gd").new().build(self)
-	# Standing date card beside the till. Its face changes with the launch window.
-	box(Vector3(1.56,1.18,.01),Vector3(.55,.34,.035),INK)
-	box(Vector3(1.56,1.18,.03),Vector3(.51,.30,.009),YELLOW)
-	box(Vector3(1.56,1.022,.01),Vector3(.57,.028,.20),INK)
-	var date_card = sign_text(Vector3(1.56,1.18,.039),"",.062,INK)
+	# Keep the launch card beside the printer, outside the seller's sightline.
+	box(Vector3(-1.06,1.022,-.27),Vector3(.32,.026,.16),INK)
+	box(Vector3(-1.06,1.113,-.27),Vector3(.045,.17,.022),METAL)
+	box(Vector3(-1.06,1.32,-.27),Vector3(.45,.26,.035),INK)
+	box(Vector3(-1.06,1.32,-.25),Vector3(.42,.23,.009),YELLOW)
+	var date_card = sign_text(Vector3(-1.06,1.32,-.241),"",.047,INK)
 	date_card.name = "Calendar"
 	date_card.transform = screen.transform.affine_inverse() * date_card.transform
 	date_card.reparent(screen, false)
 	badge = sign_text(Vector3(.54,1.069,.258),"OWNER",.021,WHITE)
-	box(Vector3(-1.45,1.17,0),Vector3(.57,.32,.1),RED if signs else INK)
-	at(TILL,PI/2)
-	if signs:
-		print_face(Vector3(1.45,1.17,.051),Vector2(.57,.32),SURFACES,AD)
-	else:
-		sign_text(Vector3(1.45,1.17,.051),"TRADE IN",.086,WHITE)
-	at(TILL,-PI/2)
-	sign_text(Vector3(-1.45,1.173,.055),"TRADE IN",.086,WHITE,true)
 
 
 # A permanent souvenir on the counter, outside the scan and tray areas.
