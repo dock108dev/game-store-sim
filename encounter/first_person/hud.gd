@@ -2,7 +2,7 @@ extends Control
 ## Screen-space controls only. All prices and availability come from Store.
 signal action(name: String, arg: String)
 const INK = Color("122039")
-const HAZE = Color("14233bf5")
+const HAZE = Color("112138ec")
 const SKY = Color("aaccdf")
 const WHITE = Color("fff9ed")
 const GOLD = Color("ffd149")
@@ -50,7 +50,7 @@ func _ink(tint: Color) -> Color:
 func _ready():
 	mouse_filter = MOUSE_FILTER_IGNORE
 	bold.base_font = ThemeDB.fallback_font
-	bold.variation_embolden = .8
+	bold.variation_embolden = .55
 
 
 static func money(value: int) -> String:
@@ -64,10 +64,6 @@ func style(bg: Color, radius := 12, border := Color.TRANSPARENT, inset := 0) -> 
 	s.set_border_width_all(1)
 	s.border_color = border
 	s.set_content_margin_all(inset)
-	if radius < 30:
-		s.shadow_size = 4
-		s.shadow_offset = Vector2(0,2)
-		s.shadow_color = Color("040f2240")
 	return s
 
 
@@ -102,7 +98,7 @@ func row(node: Node, vertical := false, gap := 8) -> BoxContainer:
 
 func card(node: Node, inset := 12, bg := HAZE) -> PanelContainer:
 	var c = PanelContainer.new()
-	c.add_theme_stylebox_override("panel",style(bg,14,Color("8096b966"),inset))
+	c.add_theme_stylebox_override("panel",style(bg,6,Color.TRANSPARENT,inset))
 	node.add_child(c)
 	return c
 
@@ -133,9 +129,19 @@ func _input(event):
 	elif event is InputEventKey and event.pressed:
 		pointer_origin = Vector2.INF
 		valid_press = not event.echo
+		if event.keycode == KEY_TAB and not event.echo and not get_viewport().gui_get_focus_owner():
+			var scope = overlay if page else main
+			if not is_instance_valid(scope): return
+			for control in scope.find_children("*","Button",true,false):
+				if control.is_visible_in_tree() and not control.disabled and control.focus_mode != FOCUS_NONE:
+					control.grab_focus()
+					get_viewport().set_input_as_handled()
+					return
 
 
 func activate(b: Button, cmd: String, arg: String):
+	if page and (not is_instance_valid(overlay) or not overlay.is_ancestor_of(b)):
+		return
 	if not b.is_visible_in_tree() or b.disabled:
 		return
 	if cmd == "filter" and page == "Supplier":
@@ -165,22 +171,22 @@ func button(node: Node, value: String, cmd: String, arg := "", highlight := fals
 	b.custom_minimum_size = Vector2(44,44)
 	b.add_theme_font_override("font",bold)
 	b.add_theme_font_size_override("font_size",(15 if narrow else 16) + (2 if large else 0))
-	var base = GOLD if highlight else Color("284162")
+	var base = GOLD if highlight else (Color("183249") if contrast else Color("28416260"))
 	for key in ["normal","hover","pressed","disabled","focus"]:
 		var tint = base
 		if key=="hover": tint = base.lightened(.13)
 		if key=="pressed": tint = base.darkened(.15)
-		if key=="disabled": tint = Color("26344b")
-		var box = style(tint,10,Color("ffffff31"),7)
-		box.content_margin_left = 11
-		box.content_margin_right = 11
+		if key=="disabled": tint = Color("14233b90")
+		var box = style(tint,5,SKY if contrast else Color.TRANSPARENT,5)
+		box.content_margin_left = 9
+		box.content_margin_right = 9
 		if key=="focus":
 			box.draw_center = false
 			box.border_color = WHITE
 			box.set_border_width_all(2)
 		b.add_theme_stylebox_override(key,box)
 	for key in ["font_color","font_focus_color","font_hover_color","font_pressed_color"]:
-		b.add_theme_color_override(key,INK if highlight else WHITE)
+		b.add_theme_color_override(key,INK if highlight else Color("d2ecff"))
 	b.add_theme_color_override("font_disabled_color",Color("b2c0d3"))
 	b.pressed.connect(activate.bind(b,cmd,arg))
 	node.add_child(b)
@@ -212,66 +218,59 @@ func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 	main.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(main)
 	main.size = size
-	var edge = 10 if narrow or tight else 20
-	var top = row(main,false,4 if narrow else 8)
-	set_place(top,edge,edge,size.x-2*edge,48)
-	var day = row(card(top,6),false,7)
-	var icon = TextureRect.new()
-	icon.texture = ICON
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.custom_minimum_size = Vector2(38,38)
-	if not narrow:
-		day.add_child(icon)
-	else:
-		icon.free()
-	var day_text = row(day,true,0)
-	var phase = {"prep":"Setting up","open":"Open","closing":"Closing","report":"Closed","bankrupt":"Closed"}[d.phase]
-	if store.event_active(): phase = "Race night"
-	text(day_text,"Day %d"%d.day,16,WHITE,true)
-	clock = text(day_text,phase,12,GOLD,true)
-	var cash = row(card(top,7),true,1)
-	text(cash,money(d.cash),18,MINT,true)
-	text(cash,money(store.rent_due(d)) + (" rent" if narrow else " weekly rent"),12,WHITE)
-	var level = row(card(top,7),true,2)
-	text(level,"Rep  %d"%d.rep,14,WHITE,true)
-	var rent = (7-d.day%7)%7
-	text(level,"Rent today" if rent==0 else "Rent in %dd"%rent,12,SKY)
+	var edge = 10 if narrow or tight else 14
+	var top = row(main,false,6)
+	set_place(top,edge,edge,size.x-2*edge,44)
+	var strip = row(card(top,7),narrow,0 if narrow else 16)
+	var day = row(strip,false,9)
+	text(day,"Day %d"%d.day,15,WHITE,true)
+	clock = text(day,phase_name(),15,SKY)
+	text(day,money(d.cash),16,MINT,true)
+	var due = (7-d.day%7)%7
+	var rent = "Rent %s %s" % [money(store.rent_due(d)),"today" if due==0 else "in %d days"%due]
+	if due == 1: rent = "Rent %s tomorrow"%money(store.rent_due(d))
+	if d.phase=="report" and d.rent: rent = "Rent paid"
+	text(strip,rent,14,GOLD if due<=1 else SKY)
 	var gap = Control.new()
 	gap.size_flags_horizontal = SIZE_EXPAND_FILL
 	gap.mouse_filter = MOUSE_FILTER_IGNORE
 	top.add_child(gap)
-	if size.x>=940:
-		if d.hold or store.request_name():
-			button(top,"Requests","page","Requests")
-		button(top,"Supplier","page","Supplier")
-	if size.x>=710:
-		button(top,"Stock","page","Stock")
-		button(top,"Upgrades","page","Upgrades")
-	button(top,"Desk ! " if no_save else "Desk","page","Desk",no_save)
-	var contents = card(main,10)
-	var col = row(contents,true,7)
-	var w = minf(size.x-2*edge,430 if tight else 470)
+	var nav = row(card(top,0),false,2)
+	if not travel and not d.carried and d.phase=="prep" and size.x>=820:
+		button(nav,"Supplier","page","Supplier")
+		if d.day>1: button(nav,"Upgrades","page","Upgrades")
+	button(nav,"Unsaved · Desk" if no_save else "Desk","page","Desk",no_save)
+	var contents = card(main,6)
+	var col = row(contents,true,4)
+	var w = minf(size.x-2*edge,372 if d.carried else 394)
 	if travel:
-		text(col,"Walking…",17,WHITE,true)
-		primary = button(col,"Stop","stop")
+		w = 150
+		primary = button(col,"Stop walking","stop")
 	elif d.phase=="prep" or d.carried:
 		prep(col)
 	elif d.phase in ["open","closing"]:
 		trading(col,scanning)
 	else:
 		primary = button(col,"View closing report","page","Report",true)
+	# A long title can wrap after the row has its actual width.
+	contents.resized.connect(func(): contents.position.y = size.y-contents.size.y-edge)
 	var height = contents.get_combined_minimum_size().y
 	set_place(contents,(size.x-w)*.5,size.y-height-edge,w,height)
 	if touch:
 		make_stick(edge,contents.position.y)
-	elif not narrow and size.x>970 and d.settings.hints:
-		var hints = row(card(main,9),true,1)
-		text(hints,"WASD  Walk     Drag  Look",13,WHITE,true)
-		text(hints,"E  Interact     Esc  Desk",13,SKY)
-		hints.get_parent().position = Vector2(edge,size.y-edge-58)
+	elif size.x>970 and d.settings.hints and d.day==1 and count_at("box"):
+		var hints = row(card(main,8),true,1)
+		text(hints,"WASD  Walk     Drag  Look",14,WHITE)
+		text(hints,"E  Interact     Esc  Desk",14,SKY)
+		hints.get_parent().position = Vector2(edge,size.y-edge-60)
 	position_alert()
 	if page!="":
 		show_page(page,true)
+
+
+func phase_name() -> String:
+	if store.event_active(): return "Race night"
+	return {"prep":"Setting up","open":"Open","closing":"Closing","report":"Closed","bankrupt":"Closed"}[store.data.phase]
 
 
 func count_at(location: String, product := "") -> int:
@@ -288,53 +287,47 @@ func prep(col: BoxContainer):
 	if d.hold and d.hold.unit and d.carried!=d.hold.unit:
 		var unit = d.items[d.hold.unit]
 		var cue = "Ready" if unit.location=="shelf" else "Unpack" if unit.location=="box" else "Due day %d"%unit.available_day if unit.available_day>d.day else "Display"
-		note(col,"%s • %s #%s for day %d"%[d.hold.name,cue,d.hold.unit,d.hold.day],GOLD)
+		note(col,"%s • %s %s for day %d"%[d.hold.name,cue,store.catalog[unit.product].name,d.hold.day],GOLD)
 	if d.carried!="":
 		var item = d.items[d.carried]
 		var info = store.catalog[item.product]
-		var label = item.condition.capitalize()+"  ·  "+money(item.cost)+" cost"
-		if d.day == 1 and d.settings.hints and d.total_sold==0:
-			label = "Tap a free slot"
-		if d.day >= 29 and store.Market.featured(d) == item.product:
-			label = "Club pick · "+money(item.cost)+" cost"
-		if d.stack:
-			label = "Tray · %d left"%(d.stack.size()+1)
-		if d.hold.get("unit")==d.carried:
-			label = "%s #%s"%[d.hold.name,d.carried]
-		var title = row(col)
-		note(title,info.name,WHITE,16)
-		text(title,label,13,SKY)
-		var price = row(col)
+		var price = row(col,false,5)
+		note(price,info.name,WHITE,16)
+		var guide = store.resale(item.product,item.condition)
+		if item.price != guide:
+			button(price,"Guide "+money(guide),"suggest")
 		button(price,"−","adjust","-1")
-		var value = text(price,money(item.price),20,GOLD,true)
-		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		value.size_flags_horizontal = SIZE_EXPAND_FILL
+		text(price,money(item.price),18,GOLD,true).custom_minimum_size.x = 36
 		button(price,"+","adjust","1")
-		button(price,"Guide "+money(store.resale(item.product,item.condition)),"suggest")
-		var place = row(col)
+		if d.hold.get("unit")==d.carried:
+			note(col,"For "+d.hold.name,GOLD)
+		elif d.stack:
+			note(col,"Tray · %d left"%(d.stack.size()+1),SKY)
+		elif d.day >= 29 and store.Market.featured(d)==item.product:
+			note(col,"Club pick · Cost "+money(item.cost),SKY)
+		elif d.day > 1 or item.condition!="new":
+			note(col,item.condition.capitalize()+" · Cost "+money(item.cost),SKY)
+		var place = row(col,false,4)
 		button(place,"Return","put")
 		button(place,"Flip","flip")
 		if info.type=="Game":
-			button(place,"Case","page","Case")
+			button(place,"Inspect","page","Case")
 		var place_label = "To bay" if d.stack else "Place"
 		primary = button(place,place_label if store.free_slot()>=0 else "Racks full","to_bay" if d.stack else "stock","",true)
 		primary.disabled = store.free_slot()<0
 		primary.size_flags_horizontal = SIZE_EXPAND_FILL
 		return
 	if copies:
-		text(col,"Two starter packs" if d.day==1 and d.next_id==7 and copies==6 else "Delivery ready",19,WHITE,true)
-		text(col,("%d copy"%copies if copies==1 else "%d copies"%copies) + ("  •  Walk to delivery" if d.settings.hints else ""),14,SKY)
-		primary = button(col,"Unpack delivery","receive","",true)
-		if d.day==1 and d.settings.hints:
-			button(col,"Preview $8 posters  ·  Desk / Upgrades","preview","posters")
+		primary = button(col,"Unpack delivery · %d %s"%[copies,"item" if copies==1 else "items"],"receive","",true)
 		return
 	var line = row(col)
-	text(line,"Shelf  %d / %d"%[occupied,store.capacity()],16,WHITE,true).size_flags_horizontal = SIZE_EXPAND_FILL
-	text(line,"%d in back"%remaining,14,SKY)
-	var starter_set = count_at("shelf","curb") and count_at("shelf","tide") and count_at("shelf","orbit")
-	if d.settings.hints and d.day==1 and not starter_set:
-		text(col,"Label Curb at $20" if not occupied else "Display Curb, Tidebound and Orbit",14,GOLD)
-	elif d.day==2 and not occupied:
+	if d.day==1 and d.settings.hints and not occupied:
+		note(line,"Start with Curb Circuit 02 · Try $20",WHITE)
+	else:
+		note(line,"%d on display · %d in back"%[occupied,remaining],SKY)
+		if occupied>=store.capacity(): text(line,"Full",15,GOLD)
+	var starter_set = count_at("shelf","curb")>0
+	if d.day==2 and not occupied:
 		button(col,"Choose Friday stock","page","Supplier")
 	var actions = row(col)
 	var ready = remaining>0 and store.free_slot()>=0
@@ -370,7 +363,7 @@ func trading(col: BoxContainer, scanning: bool):
 	else:
 		for buyer in d.customers.values():
 			if buyer.state in ["arriving","browsing","queued"]:
-				status = buyer.name+"  /  "+store.catalog[buyer.product].name
+				status = buyer.name+" · "+store.catalog[buyer.product].name
 				break
 	if not first and trade:
 		status = d.seller.name+" offers "+store.catalog[d.seller.product].name
@@ -380,13 +373,15 @@ func trading(col: BoxContainer, scanning: bool):
 				status = buyer.name + " • " + store.miss_text(buyer)
 				break
 	if first:
-		status = first.name+"  /  "+store.catalog[d.items[first.item].product].name
+		status = first.name+" · "+store.catalog[d.items[first.item].product].name
 		if d.hold.get("unit") in first.basket:
-			status = "%s • Pickup #%s"%[first.name,d.hold.unit]
+			status = first.name+" • "+store.catalog[d.items[d.hold.unit].product].name+" pickup"
 		if first.basket.size()==3: status += " ×2"
 		if first.addon!="": status += " + "+store.catalog[first.addon].name
 	note(title,status,WHITE)
-	text(title,"%d sold"%d.sold,14,MINT,true)
+	if first and scanning:
+		var credit = store.credit_tender(first)
+		text(title,money(credit)+" credit" if credit else "Scanned",14,MINT,true)
 	var actions = row(col)
 	if first and first.settled:
 		var scan = "Scan " + money(first.offer)
@@ -465,13 +460,13 @@ func position_alert():
 		return
 	# Keep live confirmations clear of the order form, including after rotation.
 	var space = size.x-DOCK_WIDTH-DOCK_MARGIN if side_panel() else size.x
-	var w = minf(space-22,406)
-	set_place(alert,(space-w)*.5,83,w,38)
+	var w = minf(space-22,alert.get_theme_font("font").get_string_size(alert.text,HORIZONTAL_ALIGNMENT_LEFT,-1,alert.get_theme_font_size("font_size")).x+28)
+	set_place(alert,(space-w)*.5,76,w,38)
 	alert.move_to_front()
 
 
 func _process(delta):
-	if is_instance_valid(clock) and store and store.data.phase=="open":
+	if is_instance_valid(clock) and store and store.data.phase=="open" and not store.event_active():
 		var seconds = int(store.data.clock)
 		clock.text = "Open %d:%02d"%[seconds/60,seconds%60]
 	if alert_timer > 0:
@@ -524,7 +519,7 @@ func _build_page(which: String, keep: bool):
 	overlay.color = Color("08122fab")
 	add_child(overlay)
 	overlay.size = size
-	main.visible = which not in ["Pocket","Case","Tabletop","Load shop","Recover"]
+	main.hide()
 	if which=="Case" and store.data.carried:
 		if not keep: case_side = ""
 		overlay.color = Color("08122fee")
