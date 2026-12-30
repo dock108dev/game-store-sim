@@ -74,6 +74,14 @@ func run():
 	await check_scroll(4)
 	await click("scan_day1-00")
 	check(s.scan_ready() and s.store.data.cash==7500,"Unpaid Alex")
+	var before = s.store.data.clock
+	s.set_page_hidden(true)
+	s._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	s._process(12.0)
+	s.act("sale","day1-00")
+	check(s.paused and s.store.data.clock==before and s.store.data.cash==7500,"Hidden page blocks the clock and payment even on early focus")
+	s.set_page_hidden(false)
+	check(not s.paused and s.scan_ready(),"Visible page resumes the same unpaid scan")
 	await frames(10)
 	for preset in [0,2,3,4]:
 		await change(preset)
