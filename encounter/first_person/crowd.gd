@@ -5,6 +5,8 @@ const Interior = preload("res://first_person/interior.gd")
 const Visitors = preload("res://first_person/visitors.gd")
 const BOOTH := Interior.DEMO - Vector3.RIGHT*.96
 const LAP_TIME := 2.2
+const TRIAL_INSPECTION := .76
+const PAID_RETURN := .14
 const Art = preload("res://first_person/fixtures.gd")
 const Shopper = preload("res://first_person/shopper.gd")
 const TILL_LINE = Interior.TILL + Vector3(.97, 0, 0)
@@ -21,6 +23,9 @@ var _trial: Curve3D
 
 
 var plan := {}
+var _floor: Node3D
+var _rest := {}
+var _paid := {}
 
 
 func _init():
@@ -28,6 +33,8 @@ func _init():
 
 
 func configure(floor_node):
+	_restore_display()
+	_floor = floor_node
 	plan = floor_node.plan if floor_node else {}
 	_racks.clear()
 	var entry := [Vector3(.59, 0, FRONT + 1.2), Vector3(.56, 0, FRONT),
@@ -98,7 +105,7 @@ func _position(v: Dictionary) -> Vector3:
 			if not v.get("demo",false):
 				return _racks[v.fixture].browse
 			var duration: float = Visitors.DEMO_BROWSE[v.fixture]
-			var t := clampf((v.t*duration-LAP_TIME)/(duration-LAP_TIME),0,1)
+			var t := clampf((v.t*duration-LAP_TIME)/(duration-LAP_TIME-TRIAL_INSPECTION),0,1)
 			path = _racks[v.fixture].trial
 			return path.sample_baked(path.get_baked_length()*t,true)
 		"queue": return TILL_LINE - Vector3.BACK * QUEUE_GAP * v.line
@@ -118,7 +125,49 @@ func presented(id: String, unit_id: String) -> Node3D:
 	return null
 
 
+# Only one buyer browses at once. Keep the shelf model in its stock node
+# until Store decides. A cancelled or interrupted visit cannot strand it.
+func _restore_display():
+	for model in _rest:
+		if is_instance_valid(model):
+			model.transform = _rest[model]
+	_rest.clear()
+
+
+func _shelf_copy(id: String) -> Node3D:
+	return _floor.display_models.get(id) if _floor else null
+
+
+func _align(v: Dictionary, pos: Vector3, spot: Vector3, progress: float) -> Vector3:
+	match v.route:
+		"in": return pos.lerp(spot,smoothstep(.82,1,v.t))
+		"browse": return pos.lerp(spot,smoothstep(-.16,0,progress))
+		"out":
+			var path: Curve3D = _racks[v.fixture].out
+			var t := clampf((v.t-.18)/.82,0,1)
+			return spot.lerp(path.sample_baked(path.get_baked_length()*t,true),smoothstep(0,.15,t))
+		"to_counter":
+			var path: Curve3D = _racks[v.fixture].to_counter
+			var ease := smoothstep(0,.62,v.t)
+			var walk := path.sample_baked(path.get_baked_length()*v.t*lerpf(.38,1,ease),true)
+			return walk+(spot-_racks[v.fixture].browse)*(1.0-ease)
+	return pos
+
+
+func _spot(frame: Transform3D, wide: bool) -> Vector3:
+	var offset := 0.0 if wide else .0895
+	return frame.origin+frame.basis*Vector3(offset,-frame.origin.y,.444)
+
+
+# Settlement already succeeded. Only the initial pose is transient, so a
+# restart during this return simply shows the paid order in the buyer's hands.
+func paid_order(id: String, scanner: Node3D):
+	if scanner and not reduced_motion:
+		_paid[id] = scanner.get_children().map(func(m): return m.global_transform)
+
+
 func people(visitors: Array, delta: float):
+	_restore_display()
 	var active := []
 	for v in visitors:
 		var spawned := not actors.has(v.id)
@@ -130,27 +179,33 @@ func people(visitors: Array, delta: float):
 		var actor = actors[v.id]
 		active.append(v.id)
 		var pos := _position(v)
+		if v.route=="out" and v.carrying and not reduced_motion:
+			var walk := maxf(0,(v.t-PAID_RETURN)/(1.0-PAID_RETURN))
+			pos = _exit.sample_baked(walk*_exit.get_baked_length(),true)
+		var progress: float = v.t
+		if v.get("demo",false) and v.route=="browse":
+			progress = 1.0-(1.0-v.t)*Visitors.DEMO_BROWSE[v.fixture]/TRIAL_INSPECTION
+		var model: Node3D
+		var extra: Node3D
+		if not reduced_motion and v.get("preview",[]) and progress>=-.16:
+			model = _shelf_copy(v.preview[0])
+			if model:
+				_rest[model] = model.transform
+				pos = _align(v,pos,_spot(model.transform,model.has_meta("console")),progress)
+				if v.preview.size()>1:
+					extra = _shelf_copy(v.preview[1])
+					if extra: _rest[extra] = extra.transform
+		var taking: bool = not reduced_motion and v.route=="to_counter" and v.get("lines",[]).size()>0
+		if taking:
+			var line: Dictionary = v.lines[0]
+			var frame := Interior.Plan.transform(v.fixture,plan)
+			var width := Art.footprint(line.product)
+			frame.origin = frame*Interior.slot_position(line.slot,width)
+			pos = _align(v,pos,_spot(frame,width==2),progress)
 		var shift: Vector3 = pos - actor.position
 		var moving := not spawned and shift.length() > .0001
 		var playing: bool = v.get("demo",false) and v.route=="browse" and pos.is_equal_approx(BOOTH)
-		var angle := PI
-		if moving:
-			angle = atan2(shift.x, shift.z)
-		elif playing:
-			angle = PI/2
-		elif v.route=="browse":
-			angle += Interior.Plan.transform(v.fixture,plan).basis.get_euler().y
-		elif v.route == "queue" or (v.route == "seller" and v.t == 1.0):
-			angle = 0.0 if v.line > 0.0 else -PI / 2
-		elif v.route == "out":
-			angle = 0.0
-		# Begin turning toward the destination before stopping. Position stays
-		# on the visitor's path and no payment waits for the turn.
-		if moving and v.route=="in" and not v.get("demo",false):
-			var rack_angle := PI+Interior.Plan.transform(v.fixture,plan).basis.get_euler().y
-			angle = lerp_angle(angle,rack_angle,smoothstep(.88,1,v.t))
-		if moving and v.route=="queue":
-			angle = lerp_angle(angle,-PI/2,1.0-smoothstep(0,.7,v.line))
+		var angle := _direction(v,moving,shift,playing,taking,model)
 		actor.rotation.y = lerp_angle(actor.rotation.y,angle,1.0 if spawned else 1.0-exp(-delta*13))
 		actor.position = pos
 		var scanning: bool = v.route == "queue" and v.id == scanning_id
@@ -164,25 +219,7 @@ func people(visitors: Array, delta: float):
 				lines.append(v.unit)
 				if v.get("extra",{}):
 					lines.append(v.extra)
-		var identity := lines.map(func(line): return [line.get("id",""),line.product,line.price,line.get("condition",""),line.get("variant",{})])
-		if identity != actor.get_meta("basket",[]):
-			actor.set_meta("basket",identity.duplicate(true))
-			for child in actor.hand.get_children():
-				child.free()
-			var stack := 0.0
-			actor.two_hands = lines.size()>0 and Art.footprint(lines[0].product)==2
-			for i in lines.size():
-				var model := Art.unit(lines[i])
-				model.set_meta("unit_id",lines[i].get("id",""))
-				actor.hand.add_child(model)
-				var depth: float = model.get_meta("half_depth")
-				if i:
-					stack += depth + .003
-					# The spare pad rests across the corner instead of hiding
-					# the system name on the face of the console.
-					model.position = Vector3(-.201 if actor.two_hands else -.029*i,-.014*i,stack)
-					model.rotation.z = .025*i
-				stack += depth
+		_basket(actor,lines,taking)
 		var browsing: bool = v.route == "browse" and not playing
 		var contact: bool = (v.route == "queue" and v.line == 0) or (v.route == "seller" and v.t == 1)
 		actor.reduced_motion = reduced_motion
@@ -190,10 +227,106 @@ func people(visitors: Array, delta: float):
 			actor.support_pad(lines.size()==1 and v.get("scanned",0)>0 and Art.footprint(v.lines[0].product)==2)
 		var departure := 0.0
 		if v.route=="out":
-			departure = sin(PI*minf(v.t/.17,1))*(1.0 if v.carrying else -1.0)
-		actor.pose(delta,moving,not lines.is_empty(),browsing,contact,playing,spawned,
+			departure = sin(PI*minf(v.t/.33,1))*(1.0 if v.carrying else -1.0)
+		actor.pose(delta,moving,not lines.is_empty(),browsing and not model,contact,playing,spawned,
 			shift.length() if moving else 0.0,departure)
+		if model and v.route in ["browse","out"]:
+			actor.examine_case(model,extra,progress,v.route=="out")
+		elif taking:
+			actor.leave_shelf(v.t)
+			actor.set_meta("turning",true)
+		elif lines and actor.get_meta("turning",false):
+			for unit in actor.hand.get_children():
+				unit.rotation.y = 0
+			actor.remove_meta("turning")
+		match v.get("trade_status",""):
+			"counter": actor.react_to_price(0,.48)
+			"refused": actor.react_to_price(0,.9)
+			"accepted","completed": actor.react_to_price(.75,0)
+		_return_order(actor,v)
 	for id in actors.keys():
 		if id not in active:
 			actors[id].queue_free()
 			actors.erase(id)
+			_paid.erase(id)
+
+
+func _basket(actor: Shopper, lines: Array, taking: bool):
+	if not lines and not actor.get_meta("basket",[]):
+		return
+	var identity := lines.map(func(line): return [line.get("id",""),line.product,line.price,
+		line.get("condition",""),line.get("variant",{})])
+	if identity != actor.get_meta("basket",[]):
+		actor.set_meta("basket",identity.duplicate(true))
+		for child in actor.hand.get_children():
+			child.free()
+		var stack := 0.0
+		actor.two_hands = lines.size()>0 and Art.footprint(lines[0].product)==2
+		for i in lines.size():
+			var model: Node3D
+			if taking:
+				model = _shelf_copy(lines[i].id)
+			if model:
+				_floor.display_models.erase(lines[i].id)
+				model.get_parent().remove_child(model)
+				model.transform = Transform3D.IDENTITY
+			else:
+				model = Art.unit(lines[i])
+			model.set_meta("unit_id",lines[i].get("id",""))
+			actor.hand.add_child(model)
+			var depth: float = model.get_meta("half_depth")
+			if i:
+				stack += depth + .003
+				# The spare pad rests across the corner instead of hiding
+				# the system name on the face of the console.
+				model.position = Shopper.stack_offset(actor.two_hands,stack,i)
+			stack += depth
+
+
+func _return_order(actor: Shopper, v: Dictionary):
+	if _paid.has(v.id):
+		if reduced_motion or v.t>=PAID_RETURN or v.route!="out":
+			for model in actor.hand.get_children():
+				if model.has_meta("grip"):
+					model.transform = model.get_meta("grip")
+			_paid.erase(v.id)
+		else:
+			var origins: Array = _paid[v.id]
+			for i in mini(origins.size(),actor.hand.get_child_count()):
+				var model: Node3D = actor.hand.get_child(i)
+				if not model.has_meta("grip"):
+					model.set_meta("grip",model.transform)
+				var goal: Transform3D = actor.hand.global_transform*model.get_meta("grip")
+				var t := smoothstep(0,PAID_RETURN,v.t)
+				model.global_transform = origins[i].interpolate_with(goal,t)
+				model.global_position.y += sin(PI*t)*.12
+
+
+func _direction(v: Dictionary, moving: bool, shift: Vector3, playing: bool,
+		taking: bool, model: Node3D) -> float:
+	var angle := PI
+	if moving:
+		angle = atan2(shift.x, shift.z)
+	elif playing:
+		angle = PI/2
+	elif v.route=="browse":
+		angle += Interior.Plan.transform(v.fixture,plan).basis.get_euler().y
+	elif v.route == "queue" or (v.route == "seller" and v.t == 1.0):
+		angle = 0.0 if v.line > 0.0 else -PI / 2
+	elif v.route == "out":
+		angle = 0.0
+	# Begin turning toward the destination before stopping. Position stays
+	# on the visitor's path and no payment waits for the turn.
+	if moving and v.route=="in" and not v.get("demo",false):
+		var rack_angle := PI+Interior.Plan.transform(v.fixture,plan).basis.get_euler().y
+		angle = lerp_angle(angle,rack_angle,smoothstep(.88,1,v.t))
+	if moving and v.route=="queue":
+		angle = lerp_angle(angle,-PI/2,1.0-smoothstep(0,.7,v.line))
+	if taking:
+		var start := Interior.Plan.transform(v.fixture,plan).basis.get_euler().y+PI
+		angle = lerp_angle(start,angle,smoothstep(0,.4,v.t))
+	if model and v.route=="out":
+		angle = lerp_angle(model.basis.get_euler().y+PI,angle,smoothstep(.18,.31,v.t))
+	if v.route=="out" and v.carrying and not reduced_motion:
+		angle = lerp_angle(-PI/2,angle,smoothstep(PAID_RETURN,.29,v.t))
+	return angle

@@ -190,7 +190,7 @@ func shell(back: float):
 # strip into the vertices. No wall lights, shadow maps or light probes.
 func plaster(width: float, x: float):
 	var tool := surface(stipple)
-	var paint := Color("eeeae2") if remodeled else Color("f5e7cf")
+	var paint := Color("eeeae2") if remodeled else Color("fbe6c5")
 	var half := width*.5
 	var heights := [0.0,.16,.34,.85,1.08,1.98,2.62,3.18,3.5]
 	var cove_light := [.48,.66,.86,.91,1.0,1.0,.96,.8,.56]
@@ -212,18 +212,41 @@ func plaster(width: float, x: float):
 				tool.add_vertex(pos)
 
 
-func stripe(width: float, x: float):
+# The rear posters are taller than the side displays. Set the light
+# rail above their frames, clear of the artwork and service door.
+func stripe(width: float, x: float, valance: float):
 	box(Vector3(x,2.73,.018),Vector3(width,.91,.035),INK)
 	for h in [2.32,3.13]:
 		box(Vector3(x,h,.04),Vector3(width,.053,.02),TEAL if remodeled else RED)
 		box(Vector3(x,h-.055,.04),Vector3(width,.027,.02),YELLOW)
 	box(Vector3(x,.13,.05),Vector3(width,.26,.1),INK)
+	# The upgraded unit gets tongue-and-groove wall panels. A chamfer and
+	# the dark return of each groove replace the old solid grey bars.
+	var tool := surface(null)
 	for i in 23:
-		box(Vector3(x,.32+i*.085,.012),Vector3(width,.009,.02),Color("898581"))
+		var pos := local*Vector3(x,.32+i*.085,.015)
+		face(tool,pos,local.basis.x*width,Vector3.UP*.012,Color("5f6466"))
+		face(tool,pos+Vector3.UP*.011+local.basis.z*.004,
+			local.basis.x*width,Vector3.UP*.01+local.basis.z*.008,WHITE)
+	for i in range(1,ceili(width/1.5)):
+		var joint := x-width*.5+i*1.5
+		box(Vector3(joint,1.26,.018),Vector3(.054,2.021,.036),METAL)
+		face(tool,local*Vector3(joint,1.26,.037),local.basis.x*.019,Vector3.UP*2,INK)
+	box(Vector3(x,.221,.062),Vector3(width,.044,.108),TEAL)
+	box(Vector3(x,valance,.061),Vector3(width,.066,.122),INK)
+	face(diffusers,local*Vector3(x,valance-.034,.09),local.basis.x*width,
+		local.basis.z*.056,Color("ffe4af"))
 
 
 func poster(x: float, idx: int, y := 1.48, w := .9):
 	box(Vector3(x,y,.07),Vector3(w+.056,w*1.5+.056,.05),INK)
+	if remodeled:
+		for side in [-1,1]:
+			box(Vector3(x+side*(w*.5+.026),y,.081),Vector3(.042,w*1.5+.092,.054),METAL)
+			box(Vector3(x+side*(w*.5+.026),y,.11),Vector3(.015,w*1.5+.086,.005),TRIM)
+		box(Vector3(x,y+w*.75+.031,.1),Vector3(w+.115,.069,.167),INK)
+		face(diffusers,local*Vector3(x,y+w*.75-.005,.142),
+			local.basis.x*w,local.basis.z*.057,Color("fff1c1"))
 	print_face(Vector3(x,y,.097),Vector2(w,w*1.5),COVERS,cover(idx))
 
 
@@ -237,9 +260,22 @@ func bare_wall(width: float, x: float):
 	# purchased poster. Keep all of the exposed wall panels replaceable.
 	for rail in [[.8,.033,.017,SHELF],[.84,.066,.033,Color("c4baa0")],[.874,.013,.038,TRIM]]:
 		box(Vector3(x,rail[0],rail[2]*.5),Vector3(width,rail[1],rail[2]),rail[3])
-	for i in range(1,ceili(width/1.5)):
-		box(Vector3(x-width*.5+i*1.5,.84,.025),Vector3(.042,.078,.022),METAL)
-		box(Vector3(x-width*.5+i*1.5,1.76,.002),Vector3(.006,3.21,.005),Color("96948a"))
+	# Replaceable laminate sheets with aluminium channels. The worktop
+	# grain and brushed metal share the existing texture batches.
+	for i in ceili(width/1.5):
+		var length := minf(1.5,width-i*1.5)
+		var joint := x-width*.5+i*1.5
+		print_face(Vector3(joint+length*.5,.479,.004),Vector2(length-.015,.616),
+			SURFACES,COUNTER,Color("2f80e0") if i%2 else Color("2b78cf"))
+		if i==0: continue
+		box(Vector3(joint,.84,.025),Vector3(.042,.078,.022),METAL)
+		box(Vector3(joint,.48,.011),Vector3(.034,.625,.021),Color("415764"))
+		print_face(Vector3(joint,.48,.023),Vector2(.026,.614),BAY_ART,Rect2(.05,.84,.9,.03))
+		box(Vector3(joint,1.692,.012),Vector3(.038,1.634,.023),Color("b19a7d"))
+		face(surface(null),local*Vector3(joint-.009,1.692,.026),
+			local.basis.x*.016,Vector3.UP*1.63,Color("f8dfba"))
+	if not signs:
+		lease_trim(width,x)
 	for offset in [-.31,.31]:
 		var outlet := Vector3(x+width*offset,.37,.01)
 		box(outlet,Vector3(.09,.144,.01),Color("827f74"))
@@ -249,14 +285,47 @@ func bare_wall(width: float, x: float):
 				box(outlet+Vector3(dx,y,.01),Vector3(.004,.013,.003),INK)
 
 
+# A stepped bulkhead wraps the corner of the original unit.
+func lease_trim(width: float, x: float):
+	box(Vector3(x,2.775,.046),Vector3(width,.51,.091),Color("155565"))
+	box(Vector3(x,2.546,.09),Vector3(width,.092,.074),Color("0c3442"))
+	box(Vector3(x,2.615,.097),Vector3(width,.044,.038),Color("ff9233"))
+	box(Vector3(x,2.674,.092),Vector3(width,.026,.028),Color("ffe5a5"))
+	box(Vector3(x,2.998,.104),Vector3(width,.068,.084),Color("396978"))
+	box(Vector3(x,3.029,.143),Vector3(width,.012,.021),TRIM)
+	for i in range(1,ceili(width/1.5)):
+		var joint := x-width*.5+i*1.5
+		face(surface(null),local*Vector3(joint,2.826,.094),
+			local.basis.x*.013,Vector3.UP*.258,Color("0b3542"))
+
+
+func launch_banner():
+	# This distributor insert comes down for purchased wall displays.
+	# Arrange two crops of the existing sleeve so the title also fits the
+	# portrait view, where the camera faces the receiving bench.
+	var p := Vector3(.424,2.74,.23)
+	box(p,Vector3(3.59,.812,.024),INK)
+	print_face(p+Vector3(-.98,0,.014),Vector2(1.2,.78),COVERS,Rect2(.002,.219,.328,.218))
+	print_face(p+Vector3(.6,0,.014),Vector2(1.96,.78),COVERS,Rect2(.002,.022,.328,.139))
+	box(p+Vector3(-.38,0,.022),Vector3(.042,.802,.006),RED,Basis(Vector3.BACK,-.11))
+	for side in [-1,1]:
+		box(p+Vector3(1.43*side,.56,0),Vector3(.012,.321,.011),SHELF)
+		box(p+Vector3(1.43*side,.414,0),Vector3(.081,.061,.044),METAL)
+		box(p+Vector3(0,.406*side,0),Vector3(3.604,.026,.038),TRIM)
+		for n in 8:
+			var offset := Vector3((1.632+(n%2)*.096)*side,.343-n*.098,.016)
+			face(surface(null),local*(p+offset),local.basis.x*.096,Vector3.UP*.098,WHITE)
+
+
 func rear_wall():
 	plaster(9,0)
 	if remodeled:
-		stripe(9,0)
+		stripe(9,0,2.531)
 	else:
 		bare_wall(9,0)
-	# Permanent fittings of the rented unit. Purchased decor stays optional.
-	if not signs:
+	if not signs and not remodeled and not posters:
+		launch_banner()
+	if not signs and remodeled:
 		box(Vector3(0,2.594,.028),Vector3(9,.133,.055),Color("23566b"))
 		box(Vector3(0,2.50,.026),Vector3(9,.022,.05),Color("d88030"))
 		box(Vector3(0,2.67,.034),Vector3(9,.016,.061),METAL)
@@ -280,12 +349,12 @@ func rear_wall():
 		box(Vector3(3.278,y,.102),Vector3(.034,.138,.042),METAL)
 	if not signs and not remodeled:
 		# The return grille sits above the top of a purchased poster.
-		var grille := Vector3(-2.24,2.96,.03)
-		box(grille,Vector3(.91,.32,.038),TRIM)
-		box(grille+Vector3.BACK*.023,Vector3(.84,.26,.009),SHELF)
+		var grille := Vector3(-2.32,2.828,.115)
+		box(grille,Vector3(.91,.254,.038),TRIM)
+		box(grille+Vector3.BACK*.023,Vector3(.84,.206,.009),SHELF)
 		for n in range(-4,5):
-			face(surface(null),local*(grille+Vector3(0,n*.028,.031)),
-				local.basis.x*.84,Vector3.UP*.018,METAL)
+			face(surface(null),local*(grille+Vector3(0,n*.022,.031)),
+				local.basis.x*.84,Vector3.UP*.012,METAL)
 	if not posters:
 		# Square quartz clock and cork bulletin board in the starter lease.
 		var clock := Vector3(-1.62,1.984,.049)
@@ -323,10 +392,10 @@ func side_wall(back: float, left: bool, booth := false):
 	var middle := (FRONT+back)*(-.5 if left else .5)
 	plaster(FRONT-back,middle)
 	if remodeled:
-		stripe(FRONT-back,middle)
+		stripe(FRONT-back,middle,2.235)
 	else:
 		bare_wall(FRONT-back,middle)
-	if not signs:
+	if not signs and remodeled:
 		box(Vector3(middle,2.594,.028),Vector3(FRONT-back,.133,.055),Color("23566b"))
 		box(Vector3(middle,2.50,.026),Vector3(FRONT-back,.022,.05),Color("d88030"))
 	if posters:
@@ -343,9 +412,24 @@ func side_wall(back: float, left: bool, booth := false):
 
 func mall(booth: bool, back: float):
 	at(Vector3(0,0,FRONT),PI)
-	box(Vector3(0,3.08,0),Vector3(9,.82,.14),INK if signs else SHELF)
+	# An inset transom runs into the side bulkheads. Leave the economy
+	# version visible behind the taped sign until the owner buys signage.
+	box(Vector3(0,3.08,0),Vector3(9,.82,.14),INK if signs else Color("144859"))
+	box(Vector3(0,3.389,.109),Vector3(9,.085,.112),METAL)
+	box(Vector3(0,3.335,.118),Vector3(9,.019,.069),TRIM)
+	box(Vector3(0,2.712,.1),Vector3(9,.078,.091),INK)
+	for side in [-1,1]:
+		var fascia := Vector3(3.12*side,3,.083)
+		for n in 3:
+			box(fascia+Vector3.UP*(n-.5)*.064,Vector3(2.74,.039,.021),
+				[TEAL,Color("ed8b35"),Color("ffce76")][n])
+		box(fascia+Vector3(0,-.283,.011),Vector3(2.72,.093,.189),SHELF)
+		face(diffusers,local*(fascia+Vector3(0,-.332,.064)),local.basis.x*2.57,
+			local.basis.z*.072,Color("fff2ce"))
 	if signs:
-		sign = sign_text(Vector3(0,3.06,.08),"REPLAY JUNCTION",.32,YELLOW,true)
+		box(Vector3(0,3.063,.101),Vector3(4.41,.506,.047),TEAL)
+		box(Vector3(0,3.063,.13),Vector3(4.356,.443,.031),SHELF)
+		sign = sign_text(Vector3(0,3.06,.156),"REPLAY JUNCTION",.32,YELLOW,true)
 	else:
 		# Keep the owner's name visible on a temporary taped banner.
 		box(Vector3(0,3.06,.078),Vector3(3.3,.39,.01),WHITE)
@@ -378,6 +462,12 @@ func mall(booth: bool, back: float):
 		box(Vector3(x,1.08,0),Vector3(3.19,.055,.12),SHELF)
 		box(Vector3(x,1.103,.062),Vector3(3.19,.009,.006),METAL)
 		box(Vector3(x,.334,.064),Vector3(3.19,.034,.018),METAL)
+		# Anodised lower panels and a timber rail below the glass.
+		print_face(Vector3(x,.174,.071),Vector2(3.071,.228),BAY_ART,
+			Rect2(.002,.803,.996,.193),Color("9196a9"))
+		box(Vector3(x,.321,.095),Vector3(3.19,.047,.127),WOOD)
+		box(Vector3(x,.294,.136),Vector3(3.19,.014,.038),Color("7c492e"))
+		box(Vector3(x,.071,.073),Vector3(3.19,.048,.034),SHELF)
 		if signs:
 			box(Vector3(x,1.79,0),Vector3(1.13,.75,.146),RED)
 			sign_text(Vector3(x,1.9,.08),"TRADE",.235,WHITE,true)
@@ -415,8 +505,8 @@ func concourse():
 	box(Vector3(0,2.829,-1.62),Vector3(2.47,.357,.088),Color("dbad6b"))
 	box(Vector3(0,2.829,-1.57),Vector3(2.434,.317,.024),Color("18414a"))
 	sign_text(Vector3(0,2.828,-1.548),"←  FOOD COURT     |     CINEMA  →",.122,WHITE)
-	for side in [-1,1]:
-		bench(Vector3(side*3.42,0,-3.9))
+	directory(Vector3(-3.51,0,-3.9))
+	bench(Vector3(3.42,0,-3.9))
 	cinema_poster(Vector3(2.45,1.846,-4.328))
 	for i in range(-3,4):
 		var x = i*4.9
@@ -470,8 +560,34 @@ func cinema_poster(base: Vector3):
 	sign_text(base+Vector3(0,-.277,.043),"NOW\nPLAYING",.075,YELLOW,true)
 
 
+# A lightbox outside the coffee shop. Coloured shop footprints and
+# the red pin read as a directory without a second set of tiny labels.
+func directory(base: Vector3):
+	face(surface(null),local*(base-Vector3.UP*.001),-local.basis.x*1.38,
+		local.basis.z*.51,Color("958375"))
+	box(base+Vector3.UP*.126,Vector3(1.144,.249,.38),INK)
+	box(base+Vector3.UP*.415,Vector3(.863,.307,.213),TEAL)
+	box(base+Vector3.UP*.257,Vector3(1.078,.042,.342),Color("dfa757"))
+	box(base+Vector3.UP*1.213,Vector3(1.111,1.314,.196),Color("243953"))
+	box(base+Vector3.UP*1.178,Vector3(1.154,1.254,.132),Color("dfa757"))
+	var board := base+Vector3(0,1.139,.103)
+	face(diffusers,local*board,local.basis.x*1.007,Vector3.UP*1.025,Color("e9dfc2"))
+	for i in 3:
+		for j in 4:
+			var shop := board+Vector3(-.335+.334*i,-.342+.228*j,.004)
+			var col: Color = [TEAL,BLUE,Color("fea444")][(i+j)%3]
+			face(surface(null),local*shop,local.basis.x*(.176 if i==1 else .258),
+				Vector3.UP*(.102 if j==2 else .173),col)
+	var pin := board+Vector3(.195,.057,.009)
+	var mark := local.basis*Basis(Vector3.BACK,PI/4)
+	face(surface(null),local*pin,mark.x*.144,mark.y*.144,RED)
+	face(surface(null),local*(pin+Vector3.BACK*.003),mark.x*.044,mark.y*.044,WHITE)
+	face(diffusers,local*(board+Vector3.UP*.615),local.basis.x*.053,Vector3.UP*.079,WHITE)
+	face(diffusers,local*(board+Vector3.UP*.692),local.basis.x*.053,Vector3.UP*.042,WHITE)
+
+
 func bench(base: Vector3):
-	# Pair of oak benches on two cast legs, clear of the centre aisle.
+	# Oak bench on two cast legs, clear of the centre aisle.
 	face(surface(null),local*(base-Vector3.UP*.001),-local.basis.x*1.39,
 		local.basis.z*.48,Color("958375"))
 	for x in [-.571,.571]:
@@ -528,7 +644,11 @@ func rack(index: int, title: String, col: Color):
 	box(Vector3(0,.075,.014),Vector3(width-.054,.06,.44),INK)
 	box(Vector3(0,.411,.015),Vector3(width,.652,.456),SHELF)
 	box(Vector3(0,.167,.247),Vector3(width-.004,.146,.012),METAL)
-	print_face(Vector3(0,.167,.254),Vector2(.753,.144),BAY_ART,Rect2(.002,.803,.996,.193))
+	print_face(Vector3(0,.167,.254),Vector2(.753,.144),BAY_ART,Rect2(.002,.803,.996,.193),Color("c1c4cb"))
+	for side in [-1,1]:
+		box(Vector3(.348*side,.167,.258),Vector3(.057,.145,.026),SHELF)
+		face(surface(null),local*Vector3(.348*side,.167,.272),
+			local.basis.x*.046,Vector3.UP*.128,INK)
 	if signs:
 		box(Vector3(0,.492,.25),Vector3(.748,.484,.024),INK)
 		print_face(Vector3(0,.492,.263),Vector2(.732,.47),BAY_ART,Rect2(.002,.002,.996,.64))
@@ -539,6 +659,18 @@ func rack(index: int, title: String, col: Color):
 		# Faded powder coating and a flush service door under the bottom shelf.
 		box(Vector3(0,.49,.245),Vector3(.71,.44,.008),INK)
 		box(Vector3(0,.49,.251),Vector3(.699,.429,.008),Color("465670"))
+		print_face(Vector3(0,.49,.2555),Vector2(.696,.422),BAY_ART,
+			Rect2(.047,.212,.893,.312),Color("ffefd6"))
+		for side in [-1,1]:
+			print_face(Vector3(.331*side,.49,.256),Vector2(.017,.329),BAY_ART,Rect2(.075,.858,.82,.075))
+		# Recessed cam lock with a separate key slot and an inventory decal.
+		box(Vector3(.101,.637,.261),Vector3(.033,.033,.007),INK,Basis(Vector3.BACK,PI/4))
+		box(Vector3(.101,.637,.265),Vector3(.026,.026,.005),METAL)
+		box(Vector3(.101,.637,.268),Vector3(.004,.015,.002),INK)
+		box(Vector3(.224,.346,.258),Vector3(.122,.051,.004),TRIM)
+		for n in 10:
+			face(surface(null),local*Vector3(.178+n*.01,.346,.261),
+				local.basis.x*(.003 if n%3 else .007),Vector3.UP*.031,INK)
 		box(Vector3(0,.639,.256),Vector3(.139,.038,.005),INK)
 		box(Vector3(0,.656,.26),Vector3(.145,.009,.01),METAL)
 		for dx in [-.328,.328]:
@@ -560,13 +692,16 @@ func rack(index: int, title: String, col: Color):
 	for i in 15:
 		var y := .753+i*.044
 		var shade := .33 if i in [7,8,14] else .15 if i in [6,13] else .0
-		box(Vector3(0,y,.018),Vector3(.713,.039,.016),Color("57677c").darkened(shade))
-		box(Vector3(0,y+.017,.027),Vector3(.71,.003,.005),Color("7994a6").darkened(shade))
+		box(Vector3(0,y,.018),Vector3(.713,.037,.016),Color("344355").darkened(shade))
+		face(surface(null),local*Vector3(0,y+.017,.03),local.basis.x*.71,
+			Vector3(0,.007,0)-local.basis.z*.009,Color("7994a6").darkened(shade))
 	for side in [-1,1]:
 		var x: float = side*.36
 		box(Vector3(x,1.059,-.042),Vector3(.034,.64,.286),METAL)
 		box(Vector3(x,1.059,.082),Vector3(.036,.64,.041),SHELF)
 		box(Vector3(x+side*.018,1.06,-.083),Vector3(.003,.607,.129),SHELF)
+		face(surface(BAY_ART),local*Vector3(x+side*.02,1.06,-.083),
+			-local.basis.z*.106*side,Vector3.UP*.591,TRIM,Rect2(.034,.818,.912,.127))
 		for n in 18:
 			face(surface(null),local*Vector3(x,.754+n*.035,.104),local.basis.x*.012,Vector3.UP*.017,INK)
 	# A laminated promo strip under a white fluorescent diffuser.
@@ -585,13 +720,15 @@ func rack(index: int, title: String, col: Color):
 		for dy in [-.05,.05]:
 			box(Vector3(.352*side,1.502+dy,.194),Vector3(.012,.012,.004),METAL)
 		box(Vector3(.245*side,1.388,.194),Vector3(.148,.009,.008),WHITE)
+		face(surface(BAY_ART),local*Vector3(.381*side,1.502,0),
+			-local.basis.z*.314*side,Vector3.UP*.097,col,Rect2(.002,.646,.996,.15))
 	for row in 2:
 		var first := index*8+row*4
 		var pos := slot_position(first)-origin
 		var y := pos.y-.108
 		var z := pos.z+RAIL
 		box(Vector3(0,y,z*.5),Vector3(width-.013,.018,z),SHELF)
-		box(Vector3(0,y+.011,z*.5),Vector3(.675,.004,z-.022),Color("435267"))
+		box(Vector3(0,y+.011,z*.5),Vector3(.675,.004,z-.022),Color("2c374b"))
 		# Flanged brackets stay outside the 680 mm usable width.
 		for side in [-1,1]:
 			var x: float = .354*side
@@ -609,17 +746,26 @@ func rack(index: int, title: String, col: Color):
 			if index == 4 and n==3: continue
 			var x := (slot_position(first+n)-origin).x
 			# Flush felt pads also support consoles spanning a pair of pockets.
-			face(surface(null),local*Vector3(x,y+.014,z-.084),
-				local.basis.x*.156,-local.basis.z*.136,INK)
+			face(surface(stipple),local*Vector3(x,y+.014,z-.084),
+				local.basis.x*.156,-local.basis.z*.136,Color("111523"))
+			# Dark recess under the case and a rolled front lip, flush with
+			# the felt so a console still spans two adjacent pockets.
+			face(surface(null),local*Vector3(x,y+.015,pos.z),
+				local.basis.x*.148,-local.basis.z*.032,Color("05091a"))
 			for dx in [-.056,.056]:
 				box(Vector3(x+dx,y+.013,z-.083),Vector3(.006,.005,.143),METAL)
 				box(Vector3(x+dx,y+.022,z-.012),Vector3(.006,.02,.006),METAL)
 			box(Vector3(x,y+.032,z-.012),Vector3(.116,.005,.006),METAL)
 		# Empty clips stay bare. Floor.sync inserts one ticket per stocked item.
 		box(Vector3(0,y-.006,z+.007),Vector3(width-.005,.042,.012),INK)
-		for dy in [-.029,.018]:
-			box(Vector3(0,y+dy,z+.006),Vector3(width,.006,.02),METAL)
-		box(Vector3(0,y-.038,z+.003),Vector3(width,.01,.008),col)
+		for edge in [-1,1]:
+			# Fold the metal around the channel without entering the ticket.
+			var lip := Vector3(0,y-.006+.024*edge,z+.008)
+			box(lip,Vector3(width,.006,.018),METAL)
+			face(surface(null),local*(lip+Vector3.BACK*.009),local.basis.x*width,
+				Vector3.UP*.006-local.basis.z*.005*edge,TRIM if edge>0 else SHELF)
+		print_face(Vector3(0,y-.038,z+.008),Vector2(width,.01),BAY_ART,
+			Rect2(.002,.646,.996,.15),col)
 
 
 func receiving():
@@ -642,6 +788,12 @@ func receiving():
 	box(Vector3(0,.235,0),Vector3(1.32,.072,.801),INK)
 	box(Vector3(0,.236,.404),Vector3(1.32,.025,.011),METAL)
 	box(Vector3(0,.541,0),Vector3(1.315,.631,.744),INK)
+	for side in [-1,1]:
+		print_face(Vector3(.32*side,.372,.395),Vector2(.602,.235),BAY_ART,
+			Rect2(.052,.245,.891,.24),Color("c1cfea"))
+		print_face(Vector3(.32*side,.409,.42),Vector2(.214,.018),BAY_ART,Rect2(.045,.857,.91,.076))
+		face(surface(SURFACES),local*Vector3(.662*side,.55,0),
+			-local.basis.z*.658*side,Vector3.UP*.536,Color("b87f60"),COUNTER)
 	box(Vector3(0,.68,.38),Vector3(1.292,.32,.026),Color("334557"))
 	box(Vector3(0,.68,.396),Vector3(1.076,.249,.01),TRIM)
 	box(Vector3(0,.68,.402),Vector3(1.05,.222,.007),TEAL)
@@ -671,7 +823,15 @@ func counter():
 	box(Vector3(0,.5,.397),Vector3(3.7,.81,.035),INK)
 	for j in 10:
 		box(Vector3(0,.2+.072*j,.42),Vector3(3.68,.012,.012),SHELF)
+	# Scuffed anodised nosing and maple end panels on the original counter.
+	for panel in [-1,0,1]:
+		print_face(Vector3(panel*1.206,.104,.433),Vector2(1.202,.124),BAY_ART,Rect2(.003,.803,.994,.193))
+	for x in [-.603,.603]:
+		box(Vector3(x,.522,.429),Vector3(.032,.708,.023),SHELF)
+		print_face(Vector3(x,.522,.442),Vector2(.025,.699),BAY_ART,Rect2(.054,.834,.884,.042))
 	for side in [-1,1]:
+		face(surface(SURFACES),local*Vector3(1.881*side,.513,0),
+			-local.basis.z*.712*side,Vector3.UP*.742,Color("b58060"),COUNTER)
 		box(Vector3(side*1.84,.495,.419),Vector3(.047,.809,.024),METAL)
 	box(Vector3(0,.118,.421),Vector3(3.68,.055,.023),SHELF)
 	box(Vector3(0,.15,.43),Vector3(3.69,.006,.009),METAL)
@@ -712,16 +872,19 @@ func counter():
 	for side in [-1,1]:
 		box(Vector3(1.42+.129*side,1.022,-.025),Vector3(.007,.002,.325),Color("9fbfba"))
 		box(Vector3(1.42,1.022,-.025+.162*side),Vector3(.267,.002,.007),Color("9fbfba"))
-	# Keep the launch card beside the printer, outside the seller's sightline.
-	box(Vector3(-1.06,1.022,-.27),Vector3(.32,.026,.16),INK)
-	box(Vector3(-1.06,1.113,-.27),Vector3(.045,.17,.022),METAL)
-	box(Vector3(-1.06,1.32,-.27),Vector3(.45,.26,.035),INK)
-	box(Vector3(-1.06,1.32,-.25),Vector3(.42,.23,.009),YELLOW)
-	var date_card = sign_text(Vector3(-1.06,1.32,-.241),"",.047,INK)
+	badge = sign_text(Vector3(.54,1.069,.258),"OWNER",.021,WHITE)
+	# A low, tilted calendar stand leaves a clear view of the top shelf
+	# from the register and of the seller from the inspection mat.
+	at(TILL+Vector3(.247,1.016,-1.202),-PI/2+.51)
+	box(Vector3.ZERO,Vector3(.289,.014,.129),INK)
+	local = local.translated_local(Vector3(0,.088,0))
+	local.basis *= Basis(Vector3.RIGHT,-.205)
+	box(Vector3.ZERO,Vector3(.342,.167,.018),INK)
+	box(Vector3.BACK*.009,Vector3(.328,.148,.005),YELLOW)
+	var date_card = sign_text(Vector3(-.039,0,.013),"",.029,INK)
 	date_card.name = "Calendar"
 	date_card.transform = screen.transform.affine_inverse() * date_card.transform
 	date_card.reparent(screen, false)
-	badge = sign_text(Vector3(.54,1.069,.258),"OWNER",.021,WHITE)
 
 
 # A permanent souvenir on the counter, outside the scan and tray areas.

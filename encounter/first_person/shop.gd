@@ -129,6 +129,7 @@ func scan_ready() -> bool:
 
 
 func restore_scan():
+	var prior := scan_case
 	clear_scan()
 	var d = store.data
 	if not d.queue:
@@ -154,6 +155,10 @@ func restore_scan():
 			var depth := float(model.get_meta("half_depth"))
 			model.position = Interior.TILL+Vector3(-.315,stack_height+depth,-.308)
 			stack_height += 2*depth+.003
+			if prior and not shop.reduced_motion and i<prior.get_child_count():
+				var target := model.transform
+				model.global_transform = prior.get_child(i).global_transform
+				model.create_tween().tween_property(model,"transform",target,.22).set_trans(Tween.TRANS_SINE)
 	var total := 0
 	for i in buyer.scanned:
 		total += d.items[buyer.basket[i]].price
@@ -763,6 +768,7 @@ func dispatch(cmd: String, arg: String):
 				msg = d.customers[arg].name+" paid "+HUD.money(received)
 				if received < d.customers[arg].offer:
 					msg += " + "+HUD.money(d.customers[arg].offer-received)+" credit"
+				crowd.paid_order(arg,scan_case)
 				clear_scan()
 				feedback("receipt")
 		"trade":

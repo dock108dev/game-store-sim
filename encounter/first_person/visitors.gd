@@ -120,9 +120,17 @@ func people() -> Array:
 					break
 		var unit = lines[0] if lines else {}
 		var extra = lines[1] if lines.size()>1 else {}
+		# Presentation only. Use Store's current choice, without pre-reserving
+		# the unit or guessing whether the shopper will accept the sticker.
+		var preview := []
+		if (route=="in" and c.t>.8 and not c.demo) or route=="browse" or (route=="out" and c.decision=="decline"):
+			for key in state.selection(c):
+				if state.data.items[key].slot/8!=c.fixture:
+					break
+				preview.append(key)
 		result.append({
 			"id": id, "name": c.name, "appearance": c.appearance, "product": c.product,
-			"fixture": c.fixture, "slot": state.data.queue.find(id), "line": c.line,
+			"preview":preview, "fixture": c.fixture, "slot": state.data.queue.find(id), "line": c.line,
 			"lines":lines, "scanned":c.scanned, "demo":c.demo, "unit":unit, "extra":extra, "from_till":c.decision in ["sold","declined"],
 			"carrying": c.decision in ["buy","sold"], "route": route, "t": c.t,
 		})
@@ -141,7 +149,7 @@ func people() -> Array:
 			"id": "seller-%d" % state.data.day, "name": row.name, "appearance": 6 if row.name == "Sam" else 5, "product": row.product,
 			"unit":offered, "extra":second,
 			"fixture": 0, "slot": -1, "line": -1.0, "carrying": row.status != "completed" or (row.name == "Sam" and state.data.day == 2 and not row.variant.is_empty()),
-			"route": "seller", "t": row.t,
+			"route": "seller", "t": row.t, "trade_status":row.status,
 		})
 	return result
 

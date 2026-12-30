@@ -30,6 +30,7 @@ var path := PackedVector3Array()
 var look_at_end: Vector3
 var carrying_key := ""
 var slots := {}
+var display_models := {}
 var tray := {}
 var movement_time := 0.0
 var targets := {}
@@ -112,6 +113,7 @@ func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false):
 		lamp.light_color = Color("fff2dd") if p.z>1 else Color("e1efff")
 		if wood: lamp.light_color = Color("ffcb89")
 		lamp.light_energy = .75 if p.z>=0 else (.52 if "posters" in upgrades else .24)
+		lamp.visible = not is_instance_valid(league)
 		room.add_child(lamp)
 		overheads.append(lamp)
 	terminal = interior.screen
@@ -198,14 +200,10 @@ func show_league(attendance: int, linked: bool, cup: bool, booked := 0):
 		return
 	path.clear()
 	guests.clear()
-	# Dim the sales floor lights for the CRTs and restore them after the last lap.
+	# Dimming the diffuser still renders its shadow map for every spectator.
+	# Switch off the ceiling circuit entirely during the CRT light show.
 	for lamp in overheads:
-		if attendance:
-			if not was_live:
-				lamp.set_meta("day_energy",lamp.light_energy)
-			lamp.light_energy = .015
-		else:
-			lamp.light_energy = lamp.get_meta("day_energy",lamp.light_energy)
+		lamp.visible = attendance == 0
 	lights.light_energy = .08 if attendance else .21
 	var env = camera.environment
 	env.ambient_light_color = Color("a3bafa") if attendance else Color("f4f3ff")
@@ -234,10 +232,11 @@ func travel(key: String):
 			look_at_end.y -= .14
 		else:
 			# Offset the guided gaze in shelf space, also for rotated fixtures.
-			# A console occupies the right third of the landscape viewport.
+			# Look toward the occupied hand to keep both rows in the clear.
 			var right := (look_at_end-to).cross(Vector3.UP).normalized()
 			var wide := held and held.has_meta("console")
-			look_at_end += right*(minf(.28,.18*aspect) if wide else .09)
+			var shift := minf(.28,.18*aspect) if wide else .09
+			look_at_end += right*(-shift if held and left_grip else shift)
 	path.clear()
 	var nearest = Vector2i((start*10).round())
 	if nav.is_point_solid(nearest):
@@ -302,6 +301,7 @@ func sync(data: Dictionary):
 	stock = Node3D.new()
 	add_child(stock)
 	slots.clear()
+	display_models.clear()
 	tray.clear()
 	var boxes = data.items.values().filter(func(i): return i.location=="box").size()
 	var back = 0
@@ -342,6 +342,7 @@ func sync(data: Dictionary):
 			var frame := Plan.transform(item.slot/8,plan)
 			game.transform = frame*Transform3D(Basis.IDENTITY,Interior.slot_position(item.slot,width))
 			slots[id] = game.position
+			display_models[id] = game
 			var price_pos := Interior.slot_position(item.slot,width)+Vector3(0,-.114,Interior.RAIL+.018)
 			art.local = frame
 			# One paper ticket per item, centred across both slots for a console.
@@ -485,7 +486,11 @@ func scan(package: Node3D, source: Node3D = null):
 	pass_over.parallel().tween_property(package,"position",Interior.TILL+Vector3(.12,level+.054,0),.24)
 	pass_over.parallel().tween_property(package,"quaternion",face_up.get_rotation_quaternion(),.24).set_trans(Tween.TRANS_SINE)
 	pass_over.tween_property(package,"position",on_glass,.14).set_trans(Tween.TRANS_SINE)
-	pass_over.tween_property(grip,"position",Vector3(.04,-.18,.032),.13)
+	# Both palms clear their own edge, including the mirrored checkout.
+	pass_over.tween_property(grip,"position",Vector3(0,-.18,.032),.13)
+	for hand in grip.get_children():
+		var x: float = hand.position.x
+		pass_over.parallel().tween_property(hand,"position:x",x+signf(x)*.04,.13)
 	pass_over.tween_callback(grip.hide)
 
 

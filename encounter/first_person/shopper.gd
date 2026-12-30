@@ -51,6 +51,7 @@ const WARDROBE = {
 	"Drew":[4, "773622", "edc28e"], "Leon":[4, "3b4658", "b4cfdf"],
 	"Rae":[5, "8c5425", "f8eeca"], "Charlie":[4, "345387", "e4edfa", 1.021, 1.035]
 }
+const Part = preload("res://first_person/shopper_part.gd")
 const INK = Color("231e2a")
 const CREAM = Color("fff4e0")
 const HIP_HEIGHT = .844
@@ -64,6 +65,9 @@ var _browse := 0.0
 var _contact := 0.0
 var _playing := 0.0
 var _look: int
+var _guest := false
+var _expression_mesh: MeshInstance3D
+var _expression_weights := Vector2.ZERO
 var _style := 0
 var _casual := false
 var _pom := false
@@ -86,87 +90,6 @@ var _feet: Array[Node3D] = []
 var _grips: Array[Node3D] = []
 
 
-# Batch details in a single opaque mesh per articulated part.
-class Part:
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	var indices := PackedInt32Array()
-
-	func mount(parent: Node3D, material: Material, width := 1.0):
-		var surface := []
-		surface.resize(Mesh.ARRAY_MAX)
-		surface[Mesh.ARRAY_VERTEX] = vertices
-		surface[Mesh.ARRAY_NORMAL] = normals
-		surface[Mesh.ARRAY_COLOR] = colors
-		surface[Mesh.ARRAY_INDEX] = indices
-		var geometry := ArrayMesh.new()
-		geometry.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface)
-		var mesh := MeshInstance3D.new()
-		mesh.name = "Surface"
-		mesh.mesh = geometry
-		mesh.material_override = material
-		mesh.scale.x = width
-		parent.add_child(mesh)
-
-	# Height, X/Z radii, optional forward offset and optional tint. Write each
-	# ring once. The two profile tangents give smooth normals without rebuilding
-	# and welding thousands of faces each time a customer enters.
-	func shape(color: Color, profile: Array, offset := Vector3.ZERO, sides := 10, basis := Basis.IDENTITY):
-		var previous := 0
-		var last_size := 0
-		for i in profile.size():
-			var row: Array = profile[i]
-			var lower: Array = profile[maxi(0,i-1)]
-			var upper: Array = profile[mini(profile.size()-1,i+1)]
-			var dx: float = upper[1]-lower[1]
-			var dz: float = upper[2]-lower[2]
-			var dy: float = upper[0]-lower[0]
-			var shift: float = (upper[3] if upper.size()>3 else 0.0)-(lower[3] if lower.size()>3 else 0.0)
-			var start := vertices.size()
-			var count := 1 if row[1]==0 and row[2]==0 else sides
-			var z: float = row[3] if row.size()>3 else 0.0
-			for j in count:
-				var angle := TAU*j/sides
-				var x := sin(angle)
-				var f := cos(angle)
-				vertices.append(offset + basis * Vector3(x*row[1], row[0], f*row[2]+z))
-				var normal := Vector3.DOWN if i==0 else Vector3.UP
-				if count>1:
-					normal = Vector3(f*row[1],0,-x*row[2]).cross(Vector3(x*dx,dy,f*dz+shift)).normalized()
-				normals.append(basis*normal)
-				colors.append(row[4] if row.size()>4 else color)
-			if i:
-				for j in sides:
-					var k := (j+1)%sides
-					if last_size>1:
-						indices.append(previous+j)
-						indices.append(start+j%count)
-						indices.append(previous+k)
-					if count>1:
-						indices.append(previous+k%last_size)
-						indices.append(start+j)
-						indices.append(start+k)
-			previous = start
-			last_size = count
-
-	func bead(color: Color, center: Vector3, radius: Vector3, basis := Basis.IDENTITY):
-		var x := radius.x
-		var y := radius.y
-		var z := radius.z
-		shape(color, [[-y, 0, 0], [-y*.65, x*.76, z*.76], [0, x, z], [y*.65, x*.76, z*.76], [y, 0, 0]], center, 8, basis)
-
-	func line(color: Color, start: Vector3, end: Vector3, width: float, tip := -1.0):
-		var delta := end-start
-		var axis := delta.normalized()
-		var side := Vector3.BACK if absf(axis.z)<.9 else Vector3.RIGHT
-		var across := axis.cross(side).normalized()
-		var basis := Basis(across, axis, across.cross(axis))
-		if tip < 0: tip = width
-		var length := delta.length()
-		shape(color, [[0, 0, 0], [0, width, width], [length, tip, tip], [length, 0, 0]], start, 6, basis)
-
-
 func _init(appearance: int, customer := "", guest_meshes = null):
 	var outfit: Array = WARDROBE.get(customer, [])
 	if outfit:
@@ -176,6 +99,7 @@ func _init(appearance: int, customer := "", guest_meshes = null):
 		_style = customer.hash()
 		_casual = customer in ["Morgan","Rae","Jamie","Nell","Max","Jo","Lou","Chris","Drew","Mari"]
 		_pom = customer in ["June","Charlie","Vida","Kit"]
+	_guest = guest_meshes != null
 	_look = appearance
 	var palette = LOOKS[appearance]
 	var skin := Color(palette[0])
@@ -194,16 +118,16 @@ func _init(appearance: int, customer := "", guest_meshes = null):
 	_height = outfit[3] if outfit.size()>3 else [1.0, 1.025, .975, 1.04, .99, .986, 1.018][appearance]
 	# Widen just the shirt mesh. Scaling the skeleton here would stretch
 	# merchandise and move the wrists off the edges of the console.
-	var width: float = outfit[4] if outfit.size()>4 else 1.0
+	var width: float = outfit[4] if outfit.size()>4 else [1.0,.96,.962,1.0,1.075,1.0,1.09][appearance]
 	add_child(_hips)
 	_hips.scale = Vector3.ONE*_height
 	_hips.add_child(_body)
 	_body.add_child(_head)
 	_head.position = Vector3(0, .701 if appearance==0 else .715, .013)
 	# Preserve each silhouette and posture even when the player returns on a later day.
-	_head.scale = [Vector3(.94,1.025,1),Vector3(1.025,.96,1),Vector3(.95,1,1),
-		Vector3.ONE,Vector3.ONE,Vector3.ONE,Vector3(1.065,1.015,1)][appearance]
-	_head.scale *= Vector3(.80,.84,.82)
+	_head.scale = [Vector3(.793,.848,.815),Vector3(.82,.84,.82),
+		Vector3(.762,.863,.82),Vector3(.806,.85,.824),
+		Vector3(.846,.818,.835),Vector3(.796,.84,.82),Vector3(.87,.854,.834)][appearance]
 	if outfit:
 		_head.scale.x *= .92+.04*(_style%5)
 		_head.scale.y *= .96+.02*((_style>>4)%5)
@@ -221,6 +145,8 @@ func _init(appearance: int, customer := "", guest_meshes = null):
 		for i in joints.size():
 			var visual := MeshInstance3D.new()
 			visual.mesh = guest_meshes[i]
+			if joints[i]==_body:
+				visual.scale.x = width
 			visual.material_override = mat
 			joints[i].add_child(visual)
 	else:
@@ -237,64 +163,129 @@ func _init(appearance: int, customer := "", guest_meshes = null):
 	pose(0, false, false)
 
 
+# Keep the skull, hair and ears static. Blinks and expression keys each
+# operate on a small area of the face, without a second animation clock.
 func _face(look: int, skin: Color, hair: Color, top: Color, trim: Color, mat: Material):
-	var head := Part.new()
-	var eyes := Part.new()
-	var brow := hair.darkened(.28)
-	var cheek := skin.lerp(Color("df745b"),.15)
-	var jaw := .119 if look==6 else .098 if look in [0,2] else .108
+	var head := Part.new(_guest)
+	var eyes := Part.new(_guest)
+	var warm := skin.lerp(Color("e66650"),.23)
+	var shadow := skin.darkened(.13)
+	var jaw: float = [.107,.109,.099,.103,.114,.1,.12][look]
+	var iris: Color = [Color("844329"),Color("57322d"),Color("346264"),
+		Color("674029"),Color("3d2621"),Color("54624e"),Color("372323")][look]
 	if _style:
-		jaw = .09+.005*((_style>>2)%7)
-	# Narrow temples, a brow ridge and a warmer cheek over a recessed jaw.
+		jaw += .004*((_style>>2)%5-2)
 	head.shape(skin, [
-		[-.158,0,0,.079],[-.148,.051,.059,.061,skin.darkened(.14)],
-		[-.122,jaw,.104,.032],[-.092,.124,.124,.018],
-		[-.049,.143,.139,.006,cheek],[-.025,.144,.14,.001,cheek],
-		[.001,.143,.139,0,skin.darkened(.035)],[.027,.145,.145],
-		[.081,.14,.137],[.129,.115,.114],[.166,.068,.066],[.183,0,0]
-	], Vector3.ZERO, 24)
-	for s in [-1,1]:
-		var ear := Vector3(.142*s,-.033,0)
-		head.bead(cheek,ear,Vector3(.026,.04,.023))
-		head.bead(skin.darkened(.27),ear+Vector3(.006*s,.002,.012),Vector3(.015,.024,.012))
-		head.bead(skin,ear+Vector3(.003*s,-.007,.023),Vector3(.009,.013,.006))
-		var gaze := Basis(Vector3.UP,s*.35)
-		var point := Vector3(s*.055,0,.131)
-		var iris := Color("487173") if look==2 else Color("755036") if look==0 else Color("493233")
-		eyes.bead(CREAM,point,Vector3(.026,.015,.009),gaze)
-		eyes.bead(iris,point+Vector3(0,.001,.008),Vector3(.014,.014,.006),gaze)
-		eyes.bead(INK,point+Vector3(0,.002,.012),Vector3(.009,.011,.004),gaze)
-		eyes.bead(Color.WHITE,point+Vector3(-.004,.007,.016),Vector3(.0038,.0038,.002))
-		# The lids blink with the eyes. Their inner corners hug the bridge.
-		var arch := point+Vector3(.002*s,.015,.007)
-		eyes.line(brow,point+Vector3(-.023*s,.002,.009),arch,.0015,.003)
-		eyes.line(brow,arch,point+Vector3(.028*s,.005,-.006),.003,.002)
-		var arch_height: float = .024+(s*.004 if look==0 else 0.0)
-		if _style: arch_height = .015+.004*((_style>>5)%5)
-		var peak := Vector3(.066*s,arch_height,.131)
-		head.line(brow,Vector3(.027*s,.014,.142),peak,.007,.008)
-		head.line(brow,peak,Vector3(.091*s,.013,.11),.008,.002)
-		if look==2:
+		[-.167,0,0,.078],[-.158,.048,.058,.069,shadow],
+		[-.144,.077,.086,.053],[-.131,jaw*.9,.1,.039],[-.119,jaw,.109,.031],
+		[-.095,.126,.127,.017],[-.079,.132,.13,.014],[-.057,.143,.136,.008,warm],
+		[-.034,.148,.142,.002,warm],[-.01,.144,.136,0,shadow],
+		[.018,.145,.146],[.051,.148,.144],[.098,.14,.135],[.159,0,0]
+	],Vector3.ZERO,28)
+	head.shape(skin,[[-.071,0,0,.155],[-.064,.016,.017,.154,warm],
+		[-.054,.015,.019,.156],[-.041,.011,.016,.153],
+		[-.021,.011,.012,.141],[.013,0,0,.135]],Vector3.ZERO,12)
+	for side in [-1.0,1.0]:
+		var ear := Vector3(.146*side,-.032,-.009)
+		head.bead(warm,ear,Vector3(.026,.039,.024))
+		head.bead(shadow,ear+Vector3(.005*side,.003,.01),Vector3(.018,.026,.016))
+		head.bead(skin,ear+Vector3(.005*side,-.01,.024),Vector3(.01,.011,.006))
+		head.bead(warm,Vector3(.014*side,-.062,.152),Vector3(.009,.008,.01))
+		head.bead(skin.darkened(.4),Vector3(.012*side,-.066,.16),Vector3(.004,.002,.003))
+		# Set the outer corners back into the temples instead of letting
+		# the sclera stand proud of the face when viewed in profile.
+		var gaze := Basis(Vector3.UP,side*.36)
+		var eye := Vector3(.055*side,0,.128)
+		eyes.bead(CREAM,eye,Vector3(.032,.016,.011),gaze)
+		eyes.bead(iris,eye+Vector3(0,.001,.009),Vector3(.016,.015,.006),gaze)
+		eyes.bead(INK,eye+Vector3(0,.002,.013),Vector3(.01,.011,.005),gaze)
+		eyes.bead(Color.WHITE,eye+Vector3(-.005,.007,.017),Vector3(.004,.004,.002))
+		var lid := eye+Vector3(-.012*side,.013,.011)
+		var crest := eye+Vector3(.012*side,.014,.003)
+		eyes.line(INK,eye+Vector3(-.029*side,.001,.01),lid,.0015,.003)
+		eyes.line(INK,lid,crest,.003,.0035)
+		eyes.line(INK,crest,eye+Vector3(.034*side,.004,-.009),.0035,.0016)
+		head.line(shadow,Vector3(.046*side,-.034,.138),Vector3(.077*side,-.032,.124),.001,.002)
+		if look == 2:
 			for j in 3:
-				head.bead(skin.darkened(.4),Vector3((.054+j*.011)*s,-.05-.007*(j%2),.134-j*.007),Vector3(.0028,.003,.003))
+				head.bead(skin.darkened(.4),Vector3((.054+j*.011)*side,-.05-.007*(j%2),.134-j*.007),Vector3(.0028,.003,.003))
 		if look in [1,2,5]:
-			head.bead(trim,ear+Vector3(.011*s,-.026,.012),Vector3(.009,.01,.009))
+			head.bead(trim,ear+Vector3(.011*side,-.026,.012),Vector3(.009,.01,.009))
 		if look in [3,6] or _style%4==1:
-			_spectacles(head,s,trim,look==6 or _style%8==1)
-		# Slightly upturned corners over the rounder lower lip.
-		var smile := .012 if look in [0,1] else .006
-		if _style: smile = .002+.003*((_style>>3)%5)
-		var mouth := skin.darkened(.63)
-		head.line(mouth,Vector3(0,-.094,.145),Vector3(.018*s,-.092,.144),.0034,.0038)
-		head.line(mouth,Vector3(.018*s,-.092,.144),Vector3(.036*s,-.094+smile,.139),.0037,.0015)
-		head.bead(cheek,Vector3(.011*s,-.061,.151),Vector3(.01,.007,.009))
-		head.bead(skin.darkened(.55),Vector3(.011*s,-.066,.156),Vector3(.004,.0025,.003))
-	head.bead(cheek.darkened(.12),Vector3(0,-.099,.141),Vector3(.023,.006,.005))
-	head.shape(skin, [[-.069,0,0,.151],[-.061,.014,.017,.153,cheek],
-		[-.051,.012,.018,.154],[-.021,.009,.01,.143],[.02,0,0,.139]],Vector3.ZERO,10)
+			_spectacles(head,int(side),trim,look==6 or _style%8==1)
+		if _guest:
+			# The race booking shares seven meshes and independent poses.
+			# No price decisions are made while watching or driving.
+			head.line(hair.darkened(.25),Vector3(.024*side,.018,.145),Vector3(.076*side,.024,.127),.006)
+			head.line(skin.darkened(.6),Vector3(0,-.097,.147),Vector3(.037*side,-.09,.139),.003)
 	_hair(head,look,hair,top,trim)
 	head.mount(_head,mat)
 	eyes.mount(_eyes,mat)
+	if _guest:
+		return
+	# Same topology in each pose. One small draw call, no mesh edits on tick.
+	var mesh := ArrayMesh.new()
+	mesh.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
+	mesh.add_blend_shape("Interested")
+	mesh.add_blend_shape("Declined")
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,_expression(skin,hair,0),[
+		_expression(skin,hair,1),_expression(skin,hair,-1)])
+	_expression_mesh = MeshInstance3D.new()
+	_expression_mesh.mesh = mesh
+	_expression_mesh.material_override = mat
+	_head.add_child(_expression_mesh)
+
+
+func _expression(skin: Color, hair: Color, mood: int) -> Array:
+	var face := Part.new(_guest)
+	var brows := hair.darkened(.24)
+	var lip := skin.lerp(Color("a03d2e"),.43)
+	var mouth := skin.darkened(.68)
+	var ease: float = [.004,.01,.006,.002,.003,.008,.005][_look]
+	if _style:
+		ease = .001+.003*((_style>>3)%5)
+	for side in [-1.0,1.0]:
+		var lift := .01 if mood<0 else .005*mood
+		var inner := Vector3(.024*side,.016+lift,.145)
+		var high := Vector3(.052*side,.023+.002*side+.008*mood,.138)
+		var arch := Vector3(.072*side,.022+.003*side+.009*mood,.128)
+		var tail := Vector3(.095*side,.013+.006*mood,.11)
+		face.line(brows,inner,high,.005,.0065)
+		face.line(brows,high,arch,.0065,.005)
+		face.line(brows,arch,tail,.005,.001)
+		# Lift one corner first. Keep the centre of the lip stationary so
+		# that a slight smile doesn't imply talking.
+		var bend: float = ease + .012*mood + .002*side
+		var last := Vector3(0,-.097,.147)
+		for i in range(1,5):
+			var t := .25*i
+			var point := Vector3((.039+.006*mood)*side*t,-.097+bend*t*t,.147-.008*t*t)
+			face.line(lip,last,point,.006-.0007*i,.0056-.0007*i)
+			face.line(mouth,last+Vector3.BACK*.003,point+Vector3.BACK*.003,.0035-.0004*i,.0031-.0004*i)
+			last = point
+	face.bead(lip,Vector3(0,-.102,.144),Vector3(.022,.006,.004))
+	var surface := []
+	surface.resize(Mesh.ARRAY_MAX)
+	surface[Mesh.ARRAY_VERTEX] = face.vertices
+	surface[Mesh.ARRAY_NORMAL] = face.normals
+	if mood==0:
+		surface[Mesh.ARRAY_COLOR] = face.colors
+		surface[Mesh.ARRAY_INDEX] = face.indices
+	return surface
+
+
+func react_to_price(interest: float, decline: float):
+	if not _expression_mesh:
+		return
+	# Let a doubtful look replace curiosity even if their cues overlap.
+	var disappointment := clampf(decline,0,1)
+	var curiosity := clampf(interest,0,1)*(1.0-disappointment)
+	if _expression_weights == Vector2(curiosity,disappointment):
+		return
+	_expression_weights = Vector2(curiosity,disappointment)
+	_expression_mesh.set_blend_shape_value(0,curiosity)
+	_expression_mesh.set_blend_shape_value(1,disappointment)
+	_eyes.position = Vector3(.003*disappointment,-.016-.003*curiosity+.001*disappointment,0)
 
 
 func _spectacles(head: Part, side: int, trim: Color, square: bool):
@@ -347,7 +338,10 @@ func _hair(head: Part, look: int, hair: Color, top: Color, trim: Color):
 			head.bead(hair if j%2 else shade,Vector3(cos(a)*.113,.128,sin(a)*.095),Vector3(.062,.07,.057))
 		head.shape(trim,[[.069,.157,.162],[.075,.177,.174],[.116,.176,.175],[.12,.158,.166]],Vector3.ZERO,20)
 		head.shape(top,[[.084,.179,.176],[.094,.179,.177]],Vector3.ZERO,20)
-		var crown := Vector3(0,.213,-.095)
+		for side in [-1,1]:
+			head.bead(hair,Vector3(.139*side,.032,.052),Vector3(.024,.049,.027))
+			head.bead(shade,Vector3(.143*side,.004,.055),Vector3(.017,.024,.02))
+		var crown := Vector3(.016,.211,-.104)
 		head.bead(hair,crown,Vector3(.131,.107,.118))
 		for j in 9:
 			var a := TAU*j/9
@@ -375,7 +369,16 @@ func _hair(head: Part, look: int, hair: Color, top: Color, trim: Color):
 			var start := Vector3(x, .09, .099-absf(x)*.33)
 			var sweep := .036*signf(x) if look == 2 else -.042
 			var end := Vector3(x+sweep, .048+sin(j*4.1)*.018, .153-absf(x)*.21)
-			head.line(hair if j%2 else shade, start, end, .049, .002)
+			if look == 0:
+				# Sweep the fringe around the temples under the cap rim.
+				var angle := .335*(j-2)
+				var base := Basis(Vector3.UP,angle)
+				head.shape(hair if j%2 else shade,[
+					[.034+sin(j*2.7)*.009,0,0,.007],[.056,.024,.013],
+					[.071,.031,.011],[.092,0,0]],
+					base*Vector3(-.021,0,.144),10,base*Basis(Vector3.BACK,-.21))
+			else:
+				head.line(hair if j%2 else shade, start, end, .049, .002)
 		if look == 0:
 			# Alex's backwards six-panel cap has a dark underbill and snap strap.
 			head.shape(top,[[.066,.148,.15],[.074,.173,.175],[.124,.174,.172],
@@ -388,7 +391,9 @@ func _hair(head: Part, look: int, hair: Color, top: Color, trim: Color):
 				head.line(top.darkened(.18),panel*.172+Vector3.UP*.124,panel*.112+Vector3.UP*.211,.003)
 				head.line(top.darkened(.18),panel*.112+Vector3.UP*.211,Vector3.UP*.239,.003)
 				head.bead(INK,panel.rotated(Vector3.UP,PI/6)*.128+Vector3.UP*.198,Vector3.ONE*.005)
-			head.bead(hair,Vector3(0,.083,.162),Vector3(.07,.044,.021))
+			head.bead(hair,Vector3(0,.091,.161),Vector3(.065,.032,.022))
+			for side in [-1.0,1.0]:
+				head.line(hair,Vector3(side*.134,.048,.058),Vector3(side*.134,-.049,.045),.025,.008)
 			head.line(trim,Vector3(-.064,.084,.18),Vector3(.064,.084,.18),.011)
 			head.bead(trim,Vector3(0,.239,0),Vector3(.015,.007,.015))
 			for i in 5:
@@ -396,12 +401,14 @@ func _hair(head: Part, look: int, hair: Color, top: Color, trim: Color):
 		elif look == 2:
 			# Casey's shoulder-length bob, parted to one side and pinned.
 			var length := .185 if _style%2 else .235
-			head.bead(hair,Vector3(0,-.058,-.101),Vector3(.184,length,.11))
+			head.shape(hair,[[-length-.025,0,0],[-length,.132,.073],
+				[-.145,.179,.112],[-.075,.176,.101],[.06,.164,.085],[.16,0,0]],Vector3(0,0,-.102),16)
 			for s in [-1,1]:
-				head.shape(hair,[[-length,0,0,-.016],[-length+.029,.034,.057,-.026],
+				head.shape(hair,[[-length,0,0,.049],[-length+.029,.037,.048,.019],
 					[-.087,.035,.084],[.056,.034,.071,.009],[.123,0,0]],
 					Vector3(.144*s,-.01,.021),12)
-				head.line(shade,Vector3(.141*s,.082,.089),Vector3(.15*s,-.133,.091),.009,.002)
+				head.line(shade,Vector3(.141*s,.082,.089),Vector3(.15*s,-.133,.099),.009,.002)
+				head.line(hair,Vector3(.139*s,-.061,.092),Vector3(.126*s,-length+.014,.121),.022,.002)
 			head.line(trim,Vector3(.091,.078,.138),Vector3(.137,.04,.105),.007)
 		elif look==5 and _casual:
 			for j in 5:
@@ -416,62 +423,94 @@ func _hair(head: Part, look: int, hair: Color, top: Color, trim: Color):
 				head.bead(INK,Vector3(s*.219,-.025,0),Vector3(.009,.035,.033))
 
 
+# Alex's zip-up pools at the waistband. The dropped shoulders continue
+# into the oversized sleeves, without widening the skeleton or hand span.
+func _hoodie(part: Part, top: Color, trim: Color):
+	var rib := top.darkened(.24)
+	part.shape(top, [
+		[-.041,0,0],[-.039,.196,.13,0,rib],[.002,.198,.132,0,rib],
+		[.011,.212,.143],[.035,.219,.15],[.061,.214,.145],
+		[.073,.207,.139,0,top.darkened(.09)],[.089,.209,.141],
+		[.21,.184,.119],[.315,.194,.13],[.391,.217,.136],
+		[.427,.232,.127],[.46,.22,.115],[.487,.183,.105],
+		[.513,.119,.087],[.526,.072,.071]
+	],Vector3.ZERO,20)
+	part.shape(CREAM,[[.423,0,0,.121],[.489,.089,.11,.017],[.507,.084,.093,.012],
+		[.522,.074,.072],[.522,0,0]],Vector3.ZERO,16)
+	# Gathered hood with a rolled edge. Tuck the cords through brass eyelets.
+	part.shape(rib,[[.3,0,0],[.33,.094,.066],[.399,.157,.094],
+		[.491,.178,.11],[.529,.153,.102],[.547,.115,.087],[.549,0,0]],
+		Vector3(0,0,-.096),16)
+	for side in [-1.0,1.0]:
+		var shoulder := Vector3(.112*side,.495,.007)
+		var eyelet := Vector3(.063*side,.455,.124)
+		part.line(top,Vector3(.069*side,.515,-.072),shoulder,.051,.05)
+		part.bead(top,shoulder,Vector3(.055,.055,.057))
+		part.line(top,shoulder,eyelet,.051,.035)
+		part.bead(top,eyelet,Vector3(.035,.035,.035))
+		part.line(top,eyelet,Vector3(0,.423,.126),.036,.009)
+		part.line(rib,Vector3(.112*side,.482,.091),Vector3(.157*side,.372,.11),.003)
+		part.bead(Color("c49b60"),eyelet+Vector3.BACK*.033,Vector3(.011,.011,.005))
+		part.bead(INK,eyelet+Vector3.BACK*.036,Vector3(.007,.007,.004))
+		var knot := Vector3(.044*side,.323+side*.012,.14)
+		part.line(trim,eyelet+Vector3.BACK*.041,knot,.004)
+		part.line(INK,knot,knot-Vector3.UP*.017,.005)
+		# Angled handwarmer openings follow the folds down toward the hem.
+		part.line(rib,Vector3(.136*side,.058,.114),Vector3(.069*side,.171,.119),.011)
+		part.line(top,Vector3(.126*side,.058,.124),Vector3(.062*side,.173,.124),.007)
+	var zip := [Vector3(0,-.038,.134),Vector3(0,.01,.146),Vector3(0,.037,.153),
+		Vector3(0,.089,.144),Vector3(0,.213,.122),Vector3(0,.316,.133),
+		Vector3(0,.391,.139),Vector3(0,.429,.132)]
+	for i in zip.size()-1:
+		part.line(INK,zip[i],zip[i+1],.0045)
+	part.line(trim,zip.back(),Vector3(.012,.391,.148),.006,.008)
+	if _look != 0:
+		return
+	for row in 3:
+		for col in 4:
+			var badge := Vector3(.068+.017*col,.368-.017*row,.132-.006*col)
+			part.line(CREAM if (row+col)%2==0 else INK,badge,badge-Vector3.UP*.017,.009)
+
+
 func _shirt(look: int, skin: Color, top: Color, trim: Color, denim: Color, mat: Material, width: float):
-	var part := Part.new()
+	var part := Part.new(_guest)
 	part.bead(denim, Vector3(0, .01, 0), Vector3(.178, .087, .114))
 	part.shape(skin.darkened(.12),[[.45,.074,.064],[.54,.059,.056],[.63,.06,.061,.014,skin.darkened(.28)]])
+	if look in [0,3]:
+		_hoodie(part,top,trim)
+		part.mount(_body,mat,width)
+		return
 	part.shape(top, [
-		[-.024,0,0],[-.018,.203,.135],[.021,.198,.135],[.045,.205,.14],
-		[.071,.19,.127,0,top.darkened(.1)],[.138,.18,.115],[.209,.179,.112],
-		[.33,.198,.127],[.398,.208,.12],[.452,.211,.109],[.484,.174,.095],[.51,.077,.076]
+		[-.024,0,0],[-.018,.203,.135],[.018,.198,.135],[.036,.204,.139],[.045,.205,.14],
+		[.059,.19,.13,0,top.darkened(.16)],[.084,.196,.131],[.138,.18,.115],[.209,.179,.112],
+		[.33,.198,.127],[.398,.217,.122],[.44,.226,.116],[.463,.213,.107],[.49,.174,.095],[.516,.077,.076]
 	], Vector3.ZERO, 16)
 	part.shape(trim, [[.484,.098,.093],[.517,.079,.076],[.517,0,0]],Vector3.ZERO,16)
-	if look in [0,3,6]:
+	if look == 6:
 		var rib := top.darkened(.2)
 		part.shape(rib,[[-.021,.206,.138],[.017,.205,.139],[.029,.199,.135]],Vector3.ZERO,16)
 		var zipper := [Vector3(0,-.018,.14),Vector3(0,.044,.143),Vector3(0,.148,.117),
 			Vector3(0,.218,.116),Vector3(0,.337,.13),Vector3(0,.454,.113)]
 		for j in zipper.size()-1:
 			part.line(INK,zipper[j],zipper[j+1],.005)
-		if look == 6:
-			# Sam's varsity jacket. Knit stand collar, brass snaps and a
-			# piped, stitched patch on one side of the chest.
-			part.shape(rib,[[.472,.126,.107],[.505,.097,.093],[.544,.081,.08],[.544,.055,.05]],Vector3.ZERO,16)
-			for y in [.507,.528]:
-				var r: float = .1-(y-.5)*.42
-				part.shape(trim,[[y,r,.096-(y-.5)*.33],[y+.007,r-.002,.094-(y-.5)*.33]],Vector3.ZERO,16)
-			part.shape(trim,[[-.006,.208,.14],[.006,.207,.141]],Vector3.ZERO,16)
-			for button in zipper:
-				part.bead(trim,button,Vector3(.01,.01,.007))
-			var patch := Vector3(-.084,.34,.114)
-			part.bead(trim,patch,Vector3(.047,.05,.012))
-			part.bead(rib,patch+Vector3.BACK*.005,Vector3(.038,.041,.01))
-			for side in [-1,1]:
-				part.line(trim,Vector3(-.102,.34,.136),Vector3(-.082,.34+.018*side,.136),.006)
-				part.line(trim,Vector3(-.087,.34,.136),Vector3(-.067,.34+.018*side,.136),.006)
-		else:
-			# The hood folds back at the neck, framing an inset T-shirt.
-			part.bead(rib,Vector3(0,.44,-.091),Vector3(.166,.122,.112))
-			part.bead(CREAM,Vector3(0,.477,.097),Vector3(.064,.039,.016))
-			part.line(trim,Vector3(0,.441,.125),Vector3(0,.408,.135),.007)
-			for side in [-1,1]:
-				var seam := Vector3(side*.121,.508,.029)
-				var eyelet := Vector3(side*.059,.469,.111)
-				part.line(rib,Vector3(.08*side,.54,-.082),seam,.055,.048)
-				part.line(top,seam,eyelet,.047,.036)
-				part.line(top,eyelet,Vector3(0,.443,.108),.036,.011)
-				part.bead(INK,eyelet+Vector3.BACK*.035,Vector3(.011,.011,.004))
-				var tip := Vector3(side*.048,.326+side*.016,.129)
-				part.line(trim,eyelet+Vector3.BACK*.038,tip,.004)
-				part.line(INK,tip,tip-Vector3.UP*.015,.005)
-			if look==0:
-				for r in 3:
-					for c in 4:
-						var pos := Vector3(.066+.018*c,.365-.018*r,.123-.005*c)
-						part.line(CREAM if (r+c)%2==0 else INK,pos,pos-Vector3.UP*.018,.01)
+		# Sam's varsity jacket. Knit stand collar, brass snaps and a
+		# piped, stitched patch on one side of the chest.
+		part.shape(rib,[[.472,.126,.107],[.505,.097,.093],[.544,.081,.08],[.544,.055,.05]],Vector3.ZERO,16)
+		for y in [.507,.528]:
+			var r: float = .1-(y-.5)*.42
+			part.shape(trim,[[y,r,.096-(y-.5)*.33],[y+.007,r-.002,.094-(y-.5)*.33]],Vector3.ZERO,16)
+		part.shape(trim,[[-.006,.208,.14],[.006,.207,.141]],Vector3.ZERO,16)
+		for button in zipper:
+			part.bead(trim,button,Vector3(.01,.01,.007))
+		var patch := Vector3(-.084,.34,.114)
+		part.bead(trim,patch,Vector3(.047,.05,.012))
+		part.bead(rib,patch+Vector3.BACK*.005,Vector3(.038,.041,.01))
+		for side in [-1,1]:
+			part.line(trim,Vector3(-.102,.34,.136),Vector3(-.082,.34+.018*side,.136),.006)
+			part.line(trim,Vector3(-.087,.34,.136),Vector3(-.067,.34+.018*side,.136),.006)
 		for side in [-1,1]:
 			part.line(rib,Vector3(.126*side,.059,.112),Vector3(.08*side,.161,.109),.009)
-			part.line(trim if look==6 else top,Vector3(.12*side,.06,.117),Vector3(.074*side,.16,.115),.004)
+			part.line(trim,Vector3(.12*side,.06,.117),Vector3(.074*side,.16,.115),.004)
 	else:
 		if look == 2:
 			# Casey keeps a cross-body bag on during quick pickups.
@@ -489,7 +528,9 @@ func _shirt(look: int, skin: Color, top: Color, trim: Color, denim: Color, mat: 
 				part.bead(trim,Vector3(-.082,.354,.117),Vector3(.036,.041,.006))
 				part.line(top,Vector3(-.102,.341,.123),Vector3(-.062,.367,.123),.006)
 			1:
-				part.shape(top.darkened(.2),[[.478,.12,.1],[.507,.092,.085],[.53,.074,.076]],Vector3.ZERO,16)
+				part.shape(top.darkened(.24),[[.478,.12,.105],[.507,.101,.088],
+					[.543,.081,.079],[.553,.063,.068]],Vector3.ZERO,16)
+				part.shape(top,[[.528,.094,.085],[.549,.088,.081],[.553,.067,.066]],Vector3.ZERO,16)
 				for offset in [0, .051]:
 					for side in [-1, 1]:
 						part.line(trim, Vector3(0, .262+offset, .124), Vector3(.076*side, .328+offset, .119), .016)
@@ -515,33 +556,78 @@ func _joint(parent: Node3D, joints: Array[Node3D], offset: Vector3) -> Node3D:
 	return joint
 
 
+# Soft knees and stacked hems follow the existing leg joints. Keep the
+# sole at the planted foot height used by the stride solver.
+func _skate_jeans(index: int, denim: Color, top: Color, mat: Material):
+	var worn := denim.lightened(.07)
+	var seam := denim.darkened(.25)
+	var jeans := Part.new(_guest)
+	jeans.shape(denim, [
+		[-.458,0,0],[-.431,.062,.068],[-.402,.078,.089,.006,worn],
+		[-.365,.084,.095,.009,worn],[-.332,.077,.084],
+		[-.312,.084,.09],[-.29,.079,.085],[-.24,.085,.094],
+		[-.1,.098,.108],[.017,.092,.093],[.04,0,0]
+	],Vector3.ZERO,12)
+	jeans.mount(_thighs[index],mat)
+	var leg := Part.new(_guest)
+	leg.shape(denim, [
+		[-.394,0,0],[-.39,.079,.084,0,seam],[-.363,.084,.084],
+		[-.351,.09,.092],[-.342,.086,.087],[-.328,.09,.093],
+		[-.305,.085,.09],[-.279,.079,.082],[-.25,.081,.084],
+		[-.19,.075,.084,-.008],[-.126,.077,.087,-.012],
+		[-.046,.074,.08],[.009,.076,.082],[.05,0,0]
+	],Vector3.ZERO,12)
+	leg.mount(_shins[index],mat)
+	var shoe := Part.new(_guest)
+	shoe.shape(CREAM, [[-.095,0,0,.053],[-.094,.073,.14,.053],
+		[-.085,.077,.145,.053],[-.061,.077,.146,.053],[-.056,.072,.144,.053]],Vector3.ZERO,16)
+	shoe.shape(INK, [[-.065,.077,.146,.053],[-.052,.076,.145,.053],
+		[-.036,.075,.139,.052],[-.026,.071,.13,.045],
+		[-.014,.07,.1,.027],[.024,.069,.079],[.03,0,0]],Vector3.ZERO,16)
+	shoe.line(INK,Vector3(0,-.023,.144),Vector3(0,-.005,.08),.021,.024)
+	for z in [.093,.11,.127,.144]:
+		var y: float = .009-(z-.085)*.39
+		shoe.line(CREAM,Vector3(-.029,y-.005,z),Vector3(.029,y+.003,z),.005)
+		shoe.line(CREAM,Vector3(.029,y-.005,z),Vector3(-.029,y+.003,z),.005)
+	for side in [-1,1]:
+		shoe.line(top,Vector3(.075*side,-.046,.083),Vector3(.074*side,-.018,.008),.009)
+		shoe.line(worn,Vector3(.069*side,-.048,.119),Vector3(.071*side,-.026,.056),.005)
+	shoe.mount(_feet[index],mat)
+
+
 func _limbs(index: int, look: int, skin: Color, top: Color, trim: Color, denim: Color, mat: Material):
 	var side := -1 if index==0 else 1
 	var arm := _arms[index]
 	var elbow := _forearms[index]
-	var thigh := _thighs[index]
-	var shin := _shins[index]
-	var foot := _feet[index]
-	var shirt := Part.new()
+	var shirt := Part.new(_guest)
 	var long_sleeve := look in [0, 3, 6]
 	var sleeve_color := CREAM if look == 6 else top
-	shirt.shape(sleeve_color, [
-		[-.264,0,0],[-.253,.065,.067],[-.231,.068,.068],[-.179,.071,.076],
-		[-.083,.076,.085],[-.012,.078,.09],[.028,.069,.081],[.058,.044,.06],[.066,0,0]
-	],Vector3.ZERO,12)
-	if not long_sleeve:
+	if long_sleeve:
+		shirt.shape(sleeve_color,[
+			[-.272,0,0],[-.247,.071,.072],[-.206,.079,.08],
+			[-.177,.078,.083],[-.087,.082,.093],[-.019,.087,.102],
+			[.022,.079,.097],[.048,.062,.081],[.066,.04,.056],[.07,0,0]
+		],Vector3.ZERO,16)
+	else:
+		shirt.shape(sleeve_color, [
+			[-.264,0,0],[-.253,.065,.067],[-.231,.068,.068],[-.207,.074,.075],[-.179,.07,.075],
+			[-.083,.076,.085],[-.012,.079,.093],[.028,.071,.082],[.058,.047,.06],[.068,0,0]
+		],Vector3.ZERO,12)
 		shirt.shape(trim,[[-.253,.067,.069],[-.229,.071,.073]])
 	if look==0:
 		for y in [-.166,-.134]:
-			shirt.shape(trim,[[y,.076,.082],[y+.013,.077,.084]])
+			shirt.shape(trim,[[y,.081,.088],[y+.013,.083,.091]],Vector3.ZERO,16)
 	shirt.mount(arm,mat)
-	var sleeve := Part.new()
+	var sleeve := Part.new(_guest)
 	var fabric := sleeve_color if long_sleeve else (CREAM if look==5 else skin)
-	sleeve.shape(fabric,[[-.244,0,0],[-.24,.039,.038],[-.179,.045,.045],
-		[-.115,.056,.057],[-.04,.063,.066],[.009,.066,.066],[.046,.052,.053],[.06,0,0]])
 	if long_sleeve:
-		sleeve.shape(fabric,[[-.195,.048,.047],[-.177,.057,.056],[-.149,.05,.053,0,fabric.darkened(.16)],
-			[-.128,.063,.063],[-.11,.057,.057]])
+		sleeve.shape(fabric,[[-.241,0,0],[-.238,.042,.044],[-.197,.049,.048],
+			[-.187,.065,.064],[-.167,.067,.067],[-.152,.059,.06,0,fabric.darkened(.13)],
+			[-.128,.069,.07],[-.051,.073,.075],[.006,.078,.077],[.039,.058,.062],[.062,0,0]],Vector3.ZERO,12)
+	else:
+		sleeve.shape(fabric,[[-.247,0,0],[-.239,.036,.035],[-.182,.044,.044],
+			[-.112,.056,.057],[-.065,.063,.064],[-.027,.061,.062],[.009,.065,.064],[.046,.052,.053],[.06,0,0]])
+	if long_sleeve:
 		sleeve.shape(top.darkened(.2),[[-.239,.043,.044],[-.19,.052,.053]])
 		if look==6:
 			for y in [-.232,-.209]:
@@ -551,32 +637,48 @@ func _limbs(index: int, look: int, skin: Color, top: Color, trim: Color, denim: 
 		sleeve.shape(INK,[[-.231,.043,.045],[-.199,.05,.051]])
 	sleeve.mount(elbow, mat)
 	var grip := _grips[index]
-	var fingers := Part.new()
+	var fingers := Part.new(_guest)
 	fingers.bead(skin, Vector3.ZERO, Vector3(.033, .053, .031))
 	for i in 4:
 		var start := Vector3(.009*side, .027-i*.018, .023)
 		var length: float = [.026,.032,.028,.02][i]
 		var tip := Vector3(-length*side,.024-i*.018,.042)
 		var tone := skin.darkened(i*.025)
-		fingers.line(tone,start,tip,.011,.008)
+		if not _guest:
+			# Keep fingertip contact fixed while wrapping at the second joint.
+			var knuckle := start.lerp(tip,.53)+Vector3(.001*side,.002,.01)
+			fingers.line(tone,start,knuckle,.01,.009)
+			fingers.line(tone,knuckle,tip,.009,.007)
+		else:
+			fingers.line(tone,start,tip,.011,.008)
 		fingers.bead(tone,tip,Vector3(.009,.008,.008))
 		fingers.bead(tone.lightened(.2),tip+Vector3(.002*side,0,.007),Vector3(.006,.005,.0015))
-	fingers.bead(skin, Vector3(-side*.03, .026, -.004), Vector3(.019, .034, .016))
+	fingers.line(skin,Vector3(-side*.015,.016,-.009),Vector3(-side*.033,.042,-.004),.02,.013)
+	fingers.bead(skin,Vector3(-side*.033,.045,-.003),Vector3(.013,.016,.013))
 	fingers.mount(grip, mat)
-	var jeans := Part.new()
+	if _guest:
+		_event_jeans(index,denim,top,mat)
+	else:
+		_skate_jeans(index,denim,top,mat)
+
+
+# Racing guests stand in one spot. Use fewer rings for the pant cuffs
+# and keep the same colour blocking and tread height as the daily cast.
+func _event_jeans(index: int, denim: Color, top: Color, mat: Material):
+	var jeans := Part.new(_guest)
 	jeans.shape(denim, [
 		[-.446, 0, 0], [-.429, .064, .068], [-.374, .084, .096], [-.24, .085, .093], [-.086, .094, .101],
 		[.017, .088, .084], [.04, 0, 0]
 	])
-	jeans.mount(thigh, mat)
-	var pants := Part.new()
+	jeans.mount(_thighs[index],mat)
+	var pants := Part.new(_guest)
 	pants.shape(denim, [
 		[-.397, 0, 0], [-.379, .089, .09], [-.333, .096, .094], [-.317, .085, .091],
 		[-.21, .079, .089], [-.04, .075, .084], [.013, .075, .085], [.044, 0, 0]
 	])
 	pants.shape(denim.lightened(.11), [[-.37, .093, .094], [-.338, .097, .096]])
-	pants.mount(shin, mat)
-	var shoe := Part.new()
+	pants.mount(_shins[index],mat)
+	var shoe := Part.new(_guest)
 	shoe.shape(INK, [[-.093, .074, .143, .05], [-.056, .079, .148, .05], [.014, .073, .084], [.031, 0, 0]], Vector3.ZERO, 12)
 	shoe.shape(top.darkened(.26),[[-.088,.08,.147,.05],[-.082,.081,.15,.05]],Vector3.ZERO,12)
 	shoe.shape(CREAM, [[-.095, 0, 0, .05], [-.094, .078, .146, .05], [-.069, .081, .149, .05]], Vector3.ZERO, 12)
@@ -584,7 +686,7 @@ func _limbs(index: int, look: int, skin: Color, top: Color, trim: Color, denim: 
 		shoe.line(CREAM, Vector3(-.032, -.01-(z-.077)*.6, z), Vector3(.032, -.01-(z-.077)*.6, z), .006)
 	for s in [-1, 1]:
 		shoe.line(top, Vector3(.077*s, -.052, .067), Vector3(.072*s, .003, .004), .011)
-	shoe.mount(foot, mat)
+	shoe.mount(_feet[index],mat)
 
 
 # Solve the upper arm and forearm in the vertical plane from shoulder to grip.
@@ -613,8 +715,14 @@ func support_pad(separate: bool):
 		hand.reparent(_grips[side],false)
 
 
+func _offset(wide: bool, depth: float, side: int) -> Vector3:
+	var grip := (.145 if wide else .0725)/_height+.017
+	return Vector3(-grip if side else grip,.032,.031-depth/_height)
+
+
 func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact := false,
 		playing := false, restored := false, distance := 0.0, departure := 0.0):
+	react_to_price(maxf(0,departure)*.82,maxf(0,-departure))
 	_time += delta
 	_stride = move_toward(_stride, 1.0 if moving else 0.0, delta*8)
 	_phase = fposmod(_phase+distance*PI/(STEP*_height),TAU)
@@ -637,10 +745,9 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 	var depth := .0095
 	if hand.get_child_count():
 		depth = hand.get_child(0).get_meta("half_depth",depth)
-	var half := .145 if two_hands else .0725
+	hand.position = _offset(two_hands,depth,_support)
 	var pad := hand.get_child(-1) as Node3D if hand.get_child_count()>1 else null
-	var grip_x := half/_height+.017
-	hand.position = Vector3(-grip_x if _support else grip_x,.032,.031-depth/_height)
+	var grip_x := absf(hand.position.x)
 	# Lift the hips over a planted foot, lower them as the other heel lands.
 	var swing := -cos(_phase)*_stride
 	var breath := sin(_time*1.85)*motion
@@ -689,16 +796,10 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 				target.x = x + hand.position.x + (pad.position.x-.0725)/_height - .017
 				target.z += (pad.position.z+float(pad.get_meta("half_depth"))-depth)/_height
 				target.y += pad.position.y/_height
-			if i==1 and _browse>0:
-				target = target.lerp(Vector3(.087,.302,.483),_browse)
 			_grasp[i] = target
 		# Release the wrist from its own last target, never the other arm’s.
 		if reach>0:
 			_reach_for(i,_grasp[i],reach)
-		# At the aisle extend the free palm toward the shelf before taking
-		# the reserved copy. At the register relax as the clerk takes it.
-		if i==1 and _browse>0 and not playing:
-			_reach_for(i,Vector3(.087,.302,.483),_browse*(1.0-reach))
 		if _playing>0:
 			var controller := Vector3(sign_x*.113, 1.087, .462)/_height - Vector3.UP*HIP_HEIGHT
 			_reach_for(i,controller,_playing)
@@ -725,3 +826,97 @@ func _step(i: int, sign_x: float):
 	_shins[i].rotation.x = 2*bend
 	_feet[i].rotation.x = -_thighs[i].rotation.x-2*bend+lift*2.3
 	_feet[i].rotation.y = sign_x*.15*(1-_stride)
+
+
+# The wrist is the endpoint of the two articulated bones. Align its grip
+# with the package edge in world space, even on rotated and lower shelves.
+func _grip_at(side: int, wrist: Vector3, facing: Basis, weight: float):
+	_reach_for(side,_body.to_local(wrist),weight)
+	var local := _forearms[side].global_basis.orthonormalized().inverse()*facing
+	_grips[side].basis = _grips[side].basis.slerp(local,weight)
+
+
+func _support_at(center: Vector3, facing: Basis, half: float, depth: float, weight: float):
+	var offset := Vector3(-half-.017*_height,-.032*_height,depth-.031*_height)
+	_grip_at(0,center+facing*offset,facing,weight)
+
+
+func _reading_angle(wide: bool) -> Basis:
+	return Basis.from_euler(Vector3(.18,.055,0) if wide else Vector3(.41,.17,-.07))
+
+
+func examine_case(model: Node3D, extra: Node3D, t: float, returning: bool):
+	var shelf := model.global_transform
+	var wide := model.has_meta("console")
+	var depth: float = model.get_meta("half_depth")
+	var progress := 1.0-clampf(t/.18,0,1) if returning else t
+	var reach := smoothstep(.015,.27,progress)
+	var pull := smoothstep(.41,.8,progress)
+	var lean := smoothstep(0,.3,progress)*(1.0-pull)
+	var dip := clampf(1.24-shelf.origin.y,0,.32)*lean
+	_hips.position.y -= dip*.43
+	_body.rotation.x += lean*.14+dip*.45
+	_body.rotation.y -= .07*lean
+	for i in 2:
+		_step(i,i*2.0-1.0)
+	# The carton sits lower against the chest. Lift over the rail before
+	# drawing either product out of its slot.
+	var height := 1.215 if wide else 1.32
+	var lift := .046*smoothstep(.31,.47,progress)
+	var center := shelf.origin+shelf.basis*Vector3(0 if wide else .06*pull,
+		lift+(height-.046-shelf.origin.y)*pull,.155*pull)
+	var forward := shelf.basis*Basis(Vector3.UP,PI)
+	var facing := forward*Basis.IDENTITY.slerp(_reading_angle(wide),pull)
+	var glance := smoothstep(0,.16,progress)
+	_head.rotation.x += (.4+dip*.3)*glance
+	_head.rotation.y += .15*glance
+	var shake := sin(PI*minf(t/.33,1)) if returning else 0.0
+	_head.rotation.y += .39*sin(t*TAU/.16)*shake
+	_head.rotation.z -= .17*shake
+	react_to_price(pull,shake)
+	hand.position = _offset(wide,depth,1)
+	_grip_at(1,center-facing*(hand.position*_height),facing,reach)
+	var reverse := Basis(Vector3.UP,PI)
+	if progress>.31:
+		model.global_transform = Transform3D(facing*reverse,hand.global_position)
+	if extra:
+		var spare_depth: float = extra.get_meta("half_depth")
+		var corner := stack_offset(wide,depth+spare_depth+.003,1)
+		var start := extra.global_position + Vector3.UP*lift
+		var spare := start.lerp(center+facing*corner,pull)
+		_support_at(spare,facing,.0725,spare_depth,reach)
+		if progress>.31:
+			extra.global_transform = Transform3D(facing*reverse,spare)
+	elif wide:
+		_support_at(center,facing,.145,depth,reach)
+
+
+static func stack_offset(wide: bool, stack: float, index: int) -> Vector3:
+	return Vector3(-.201 if wide else -.029*index,-.014*index,stack)
+
+
+func leave_shelf(t: float):
+	# Roll the cover out for the clerk, supporting the lower edge during the
+	# turn. Never change ownership or await a callback to start checkout.
+	var turn := smoothstep(.29,.84,t)
+	for product in hand.get_children():
+		product.rotation.y = PI*(1.0-turn)
+	var weight := 1.0-smoothstep(0,.39,t)
+	if weight>0.0:
+		_reach = 1.0
+		_hold[1] = 1.0
+		_head.rotation.x += weight*.4
+		_head.rotation.y += weight*.15
+		react_to_price(weight,0)
+		var local := Vector3(0,1.215,.289) if two_hands else Vector3(.0295,1.32,.289)
+		var facing := global_basis*_reading_angle(two_hands)
+		var center := to_global(local)
+		_grip_at(1,center-facing*(hand.position*_height),facing,weight)
+		if hand.get_child_count()>1:
+			var pad := hand.get_child(1) as Node3D
+			_support_at(center+facing*pad.position,facing,.0725,pad.get_meta("half_depth"),weight)
+		elif two_hands:
+			_support_at(center,facing,.145,hand.get_child(0).get_meta("half_depth"),weight)
+	if turn>0 and turn<1 and not two_hands and hand.get_child_count()==1:
+		var cradle := hand.global_position-global_basis*Vector3(.025,.124,0)
+		_reach_for(0,_body.to_local(cradle),sin(PI*turn))

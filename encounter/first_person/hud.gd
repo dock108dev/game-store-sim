@@ -406,11 +406,11 @@ func trading(col: BoxContainer, scanning: bool):
 			status = first.name+" • "+store.catalog[d.items[d.hold.unit].product].name+" pickup"
 		if first.basket.size()==3: status += " ×2"
 		if first.addon!="": status += " + "+store.catalog[first.addon].name
-	# A missed sale can be both the current action and a temporary alert.
-	# Keep the alert available if the next buyer replaces this status early.
+	# Once the reason is in the action strip, keep its duplicate hidden.
+	# The strip can switch to the next shopper before the toast expires.
 	var repeated = is_instance_valid(alert) and not alert.is_queued_for_deletion() and alert.text==status
-	if is_instance_valid(alert) and not alert.is_queued_for_deletion():
-		alert.visible = not repeated
+	if repeated:
+		alert.hide()
 	note(title,status,RED if repeated else WHITE)
 	if first and scanning:
 		var credit = store.credit_tender(first)

@@ -151,6 +151,7 @@ func run():
 		await frames()
 	for display in [Vector2i(320,568),Vector2i(568,320),Vector2i(844,390),Vector2i(382,644),Vector2i(390,844),Vector2i(960,600),Vector2i(1024,700)]:
 		await direct_offer(display,display.x==382)
+	await check_decline()
 	await check_returns()
 	print("INTENT ",checks," failures ",failures)
 	quit(int(failures>0))
@@ -262,6 +263,39 @@ func direct_offer(size: Vector2i, credit: bool):
 	await click("credit_" if credit else "purchase_")
 	check(d.items.size()==6 and d.seller.unit=="7" and d.cash==(9500 if credit else 8700),"Intentional tender only")
 	check(d.service.balances.get("Sam",0)==(960 if credit else 0),"One liability")
+	s.queue_free()
+	await frames()
+
+
+func check_decline():
+	root.size = Vector2i(720,450)
+	s = Shop.instantiate()
+	s.save_path = "user://decline-%d.json"%Time.get_ticks_usec()
+	root.add_child(s)
+	await frames()
+	s.set_process(false)
+	var st = s.store
+	var d = st.data
+	d.settings.mute = true
+	d.seed = 174288
+	check(st.receive() and st.pick("1") and st.price(2500) and st.stock() and st.open(),"Overpriced Curb")
+	s.refresh()
+	var alex = d.customers["day1-00"]
+	for i in 120:
+		s._process(.1)
+		if alex.state=="leaving": break
+	check(alex.decision=="decline" and d.items["1"].location=="shelf" and d.cash==7500,"Alex leaves the $25 copy")
+	var notices = s.hud.main.find_children("*","Label",true,false).filter(func(l):
+		return l.is_visible_in_tree() and "Alex" in l.text and "Over budget" in l.text)
+	check(notices.size()==1 and (not is_instance_valid(s.hud.alert) or not s.hud.alert.visible),"One reason below the scene")
+	# A status change can precede the end of the original banner timer.
+	for i in 100:
+		s._process(.1)
+		if alex.state=="gone": break
+	check(alex.state=="gone" and (not is_instance_valid(s.hud.alert) or not s.hud.alert.visible),"No stale banner on departure")
+	s.hud.toast("Retry the save",true)
+	s.refresh_hud()
+	check(s.hud.alert.visible,"A new failure remains visible")
 	s.queue_free()
 	await frames()
 

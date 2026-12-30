@@ -13,11 +13,38 @@ func run():
 	await need(DirAccess.make_dir_absolute(out)==OK,"isolated review")
 	print("OUTPUT ",out)
 	check_seller_marks()
+	check_guided_grip()
 	await check_grip()
 	for id in MARKS:
 		await trace(id)
 	print("Copy marks ",checks," checks, ",pressed," clicks, failures ",failures)
 	quit(int(failures>0))
+
+
+# A rotated rack catches screen-space offsets that only work facing north.
+# Check the actual ray to each pocket against the carried package.
+func check_guided_grip():
+	root.size = WIDE
+	var room := preload("res://first_person/floor.gd").new()
+	root.add_child(room)
+	room.rebuild([],{"0":[0,0,1]})
+	var frame := room.Plan.transform(0,room.plan)
+	for product in ["curb","gx"]:
+		room.sync({"items":{"1":{"product":product,"location":"backroom","price":2000}},"carried":"1"})
+		var half := Vector3(.145 if product=="gx" else .0725,.099,room.held.get_meta("half_depth"))
+		var package := AABB(-half,half*2)
+		for left in [false,true]:
+			room.handling(left,true)
+			room.travel("rack0")
+			for i in 60:
+				room.walk(Vector2.ZERO,1.0/30)
+			check(room.path.is_empty(),"Guided approach completes")
+			var eye := room.held.to_local(room.camera.global_position)
+			for slot in 8:
+				var point := frame*room.Interior.slot_position(slot)
+				check(package.intersects_segment(eye,room.held.to_local(point))==null,
+					"%s blocks slot %d, left=%s"%[product,slot,left])
+	room.free()
 
 
 func check_grip():
