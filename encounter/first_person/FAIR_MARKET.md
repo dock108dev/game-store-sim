@@ -1,5 +1,52 @@
 # Matched market experiment · #119
 
+## Follow-up · pricing and assortment
+
+[Independent results and outstanding work in #119](https://github.com/dock108dev/game-store-sim/issues/119) · [Integration record](https://github.com/dock108dev/game-store-sim/issues/19)
+
+The tables below this follow-up preserve the **original** experiment on the earlier rules. Check out `59f98384` to repeat that integration run. Both published evaluation blocks are now regression data. Reserve different worlds before making another balance decision.
+
+### What went wrong
+
+We ran all eight combinations of three reader decisions on the old store on development worlds 12001–12012. We retained first unpaid bills and verified that both endpoints reproduced their original policies. Adding one rule to guide gave these day-365 mean paired differences.
+
+| Change | Operating profit vs guide | Wins in 12 |
+| --- | ---: | ---: |
+| Restock wanted games first | +$621.34 | 12 |
+| Bid on wanted, missing games | +$134.66 | 11 |
+| Both buying rules | +$615.81 | 12 |
+| Reader stickers only | −$772.82 | 0 |
+| All three together | −$276.17 | 3 |
+
+Buying a title often used up the opportunity to trade for it. Averaging the marginal contributions across all six orders of adding rules gives about +$440 for restocking, +$94 for trading and −$810 for prices. These estimates include changes to future sales, cash, availability and survival. Twelve pilots do not measure a population effect.
+
+Guide is already a competent operator with a launch calendar, staples and a rent reserve. The original reader often reduced the sticker on a sealed game because a used dealer was cheaper. A two-dollar cut could still lose the price shopper while giving away margin to a collector or someone with a pickup. Even a small premium mattered. In development world 12010 Devon declined Tide on day four. The shop reached its second $150 bill with $149 in cash despite $131 in cumulative operating profit. Keeping the markdowns and skipping the premium sold Tide at $26 and left $22.80 after rent.
+
+### What a player can try
+
+* From day 29, use **Desk → Market notes** to check the weekly club pick and the date it expires. The paper rotates across the catalog. Fans may pay a little extra. A feature can end without a buyer, and recent sales still reduce interest.
+* Compare Big Box new stock with Second Spin used stock. Belle checks new copies, Lena and Gus consider either, and Max and Mari will cross the mall for weekend clearance. Collectors still check what is in the case. A lost sale names the actual substitute when a shopper compared one.
+* Revisit the ads from a case. Check the agreed pickup terms before pricing a reserved unit. A normal Thursday distributor order no longer counts as buying Sam's disc for the Friday visit.
+* The pilot where Max and Mari chased every new-box markdown reduced guide earnings from $2,818.41 to $2,322.47. We rejected that behavior because mature lines routinely sell below launch guide. The final rule distinguishes clearance from ordinary repricing.
+* The seed 7 scripted growth route keeps the same orders and upgrade rules. The new mix of visits moved first qualifier, linked race and cup from days 35/70/71 to 40/73/74. Remodel stays on day 82. Day 83 reopens with $240.10 versus $267.70.
+
+### Frozen test
+
+QA committed to a matched 100-world block and the original reader minus guide contrast before results. The primary statistic is the change in that paired difference between games at day 365. Retain all failures. Report absolute outcomes, paired uncertainty and tails. The additional rules are secondary tests.
+
+* **pricing** uses guide buying decisions. Keep guide through day 28, on used stock and on each reserved copy. Add $2 for a club pick or wanted title with no advertised new copies. Otherwise match a cheaper new-box ad on quiet lines, advertised budget reprints or weekend clearance only if at least half of the guide spread survives rounding down to a reachable sticker.
+* **selective** uses those stickers and adds post-January sourcing. Try the current pick unless quiet, then wanted games ahead of staples, preserving the same reserve, launch, pickup and capacity rules. Both challengers retain guide bidding.
+* Check both rules on the old gameplay with the new driver. The old paper has no club column. Verify both unchanged controls against the old driver. A gain for selective over pricing reflects buying decisions and their downstream effects. A gain on the old market too would limit how much credit the new mechanics deserve.
+
+The candidate was frozen at `48a15bba` before disclosure. Its transitive model digest is `95bec5740ed96df0759b134a8554f4f5c0e1b785fa35e6ef156d6d9cf0ab1e2c`. Repeat from the repository root with Godot 4.6.2 Standard and a fresh output file.
+
+```sh
+python3 -B encounter/scripts/fair_market.py --split development --workers 4
+python3 -B encounter/scripts/fair_market.py --split evaluation --start 751021 --workers 4 --raw replay-751021.json
+```
+
+## Original evaluation · 30001–30100
+
 **Guide pricing survived all 100 held-out worlds. The reader earned 3.99% less on average.** That contradicts the proposed 10–25% operating-profit lift. At day 365 mean paired profit was −$124.24, with 36 reader wins and two failures. The approximate paired 95% interval was −$225.65 to −$22.84 using the sample standard deviation and a t multiplier of 1.984. This describes variation across these simulated worlds under fixed policies. It cannot establish how human players would perform.
 
 * In world 30097 the reader made $3,570.10 versus $3,040.30 at guide. In 30096 the reader still showed $76.60 cumulative profit after accruing the second bill but held $194 in merchandise and only $102.60 in cash. The $150 bill ended the run.

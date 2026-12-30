@@ -35,9 +35,39 @@ func _initialize() -> void:
 	for i in 7:
 		tomorrow(d)
 	check(d.market.curb.fulfilled.is_empty(), "Fulfillment expires after the return window")
+	club_and_rivals()
 	rollout()
 	print("Market ", "FAIL" if failed else "PASS")
 	quit(int(failed))
+
+
+func club_and_rivals() -> void:
+	var d := {"market":{}, "day":28, "seed":12001}
+	check(Market.featured(d).is_empty(), "No January tip")
+	var seen := {}
+	for week in Market.PROFILE.size():
+		d.day = 29 + 7 * week
+		var pick := Market.featured(d)
+		check(pick not in seen and pick in Market.PROFILE, "One turn for each game")
+		seen[pick] = true
+		d.day += 6
+		var q := Market.public_quote(d, pick)
+		check(q.featured and q.bulletin and not d.market, "Printed pick remains visible until close")
+	d.day = 29
+	check(Market.competing_price(d, "Belle", "curb") == 2000, "Gift buyer checks new stock")
+	check(Market.competing_price(d, "Lena", "curb") == 1600, "Price shopper checks used stock")
+	check(not Market.competing_price(d, "Hal", "curb"), "A used offer cannot promise an original manual")
+	d.day = 220
+	check(Market.public_quote(d, "curb").mainstream == 1600 and not Market.competing_price(d, "Max", "curb"),
+		"Permanent markdown differs from weekend clearance")
+	d.day = 32
+	for product in Market.PROFILE:
+		var q := Market.public_quote(d, product)
+		if q.cause == "Weekend clearance":
+			check(Market.competing_price(d, "Mari", product) == q.mainstream and q.mainstream > 0,
+				"Weekend circular can pull fans across the mall")
+			return
+	check(false, "Expected a weekend clearance")
 
 
 func rollout() -> void:

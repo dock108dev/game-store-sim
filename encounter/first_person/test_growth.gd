@@ -211,8 +211,8 @@ func _initialize():
 			break
 	ledger.close()
 	print("Ending ", store.data.cash, " on ", store.data.day)
-	check(resume() and store.data.day == 83 and store.data.cash == 26770, "reopen")
-	check(firsts == {"qualifier":35, "lan":70, "cup":71, "remodeled":82}, "milestones")
+	check(resume() and store.data.day == 83 and store.data.cash == 24010, "reopen")
+	check(firsts == {"qualifier":40, "lan":73, "cup":74, "remodeled":82}, "milestones")
 	print("Firsts ", firsts)
 	if not failed:
 		print("PASS earned progression")

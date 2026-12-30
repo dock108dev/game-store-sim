@@ -86,7 +86,31 @@ func exercise() -> void:
 	print("Recovered day 36 with ", recovered.cash, " cents and ", recovered.total_sold, " units sold")
 
 
+func pricing_rules() -> void:
+	shop = Store.new()
+	var d: Dictionary = shop.data
+	for rule in ["pricing", "selective"]:
+		policy = rule
+		quotes = {"curb":{"featured":true,"mainstream":1400,"signal":"wanted","cause":"Weekend clearance"}}
+		d.day = 28
+		check(sticker("1") == 2000, "protect January")
+		d.day = 29
+		check(sticker("1") == 2200, "test interest on an unreserved copy")
+		d.hold = {"unit":"1"}
+		check(sticker("1") == 2000 and sticker("4") == 2200, "protect the promised unit only")
+		d.hold = {}
+		quotes.curb.featured = false
+		quotes.curb.mainstream = 0
+		quotes.curb.specialist = 1300
+		check(sticker("1") == 2200, "used ad is not a competing new box")
+		quotes.curb.mainstream = 1450
+		check(sticker("1") == 1400, "match clearance in reachable dollar steps")
+		quotes.curb.mainstream = 1300
+		check(sticker("1") == 2000, "protect half the guide spread")
+
+
 func _initialize() -> void:
+	pricing_rules()
 	exercise()
 	print("Market replay ", "FAIL" if failed else "PASS")
 	quit(int(failed))

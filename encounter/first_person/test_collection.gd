@@ -64,13 +64,13 @@ func referral():
 		path = "user://referral-%d.json" % Time.get_ticks_usec()
 		store = Store.new()
 		store.data.day = 2
-		check(store.receive() and store.open(),"Meet Sam")
+		check(store.order("curb",1) and store.receive() and store.open(),"Reorder a standard copy and meet Sam")
 		store.data.seller.status = "ready"
 		check(not store.advise_sam() and store.inspect_trade() and store.compare_trade(true),"Inspect map first")
 		check(store.advise_sam() if advise else store.refuse(),"Two ways to pass")
 		check(not store.advise_sam() and not store.offer(1200),"Advice ends the negotiation")
 		resume()
-		check(store.close() and store.finalize() and store.advance() and store.open(),"Following day")
+		check(store.close() and store.finalize() and store.advance() and store.receive() and store.open(),"Following day")
 		resume()
 		check(store.data.customers.values().any(func(c): return c.name == "June") == advise,"Only advice introduces June without a purchase")
 
@@ -106,11 +106,17 @@ func shoppers():
 	check(store.selection(buyer)==["1"],"Complete original wins")
 	buyer.name = "Lena"
 	check(store.selection(buyer)==["4"],"Price wins")
-	d.phase = "open"
+	check(store.open(),"Open for walk-ins")
 	d.customers["probe"] = buyer
 	d.market.curb = {"chain":0,"used":1,"club":0,"fulfilled":{}}
 	d.items["4"].price = 1800
+	buyer.product = "rally" # Lena prefers our cheaper substitute, then checks its rival price.
 	check(not store.reserve("probe") and buyer.reason=="rival" and not d.market.curb.used,"Buy last rival copy")
+	check(buyer.missing == "curb" and store.catalog.curb.name in store.miss_text(buyer),"Report the compared substitute")
+	check(store._valid_visits(d),"Accept a legitimate substitute on reload")
+	buyer.missing = "orbit"
+	check(not store._valid_visits(d),"Reject an unrelated substitute")
+	buyer.missing = "curb"
 	check(not store.reserve("probe") and d.missed==1,"No replay")
 	buyer.state = "browsing"
 	check(store.reserve("probe") and buyer.basket==["4"],"Sellout releases opportunity")

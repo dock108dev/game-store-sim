@@ -640,9 +640,12 @@ func settings_page():
 	button(list,"Privacy & licenses","page","Privacy & licenses")
 
 
-# Repeat the public request verbatim. A visit's spending limit stays private.
+# Repeat the public request on the held copy. A visit's spending limit stays private.
 func pickup_terms(who: String) -> String:
+	var title = store.catalog[store.PICKUPS[who]]
 	return {
+		"Ellis":"“Save me %s with the booklet. The guide says %s.”"%[title.name,money(title.reference)],
+		"Rae":"“Can you hold %s for my niece? I saw %s in the guide.”"%[title.name,money(title.reference)],
 		"Blair":"“I can spend $16 for a tested Curb. I don't need the manual.”",
 		"Casey":"“The kids own Orbit. Can $130 cover a GX and a spare pad?”",
 		"Sid":"“That lap was wild! Hold a Curb for me at $20. I’ll try to make it after work.”",
@@ -650,7 +653,7 @@ func pickup_terms(who: String) -> String:
 		"Dale":"“Hold an Arc. We’ll also need a spare Arc Pad. $115 for both.”",
 		"Kit":"“Can you save two Wormhole cartridges and a link lead for $65?”",
 		"Rory":"“I’ll pay %s for the disc we raced on.”"%money(store.Collection.OFFER)
-	}.get(who,"“Can you hold %s for %s?”"%[store.catalog[store.PICKUPS[who]].name,money(store.catalog[store.PICKUPS[who]].reference)])
+	}.get(who,"“Can you hold %s for %s?”"%[title.name,money(title.reference)])
 
 
 func requests_page():

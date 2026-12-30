@@ -1,5 +1,5 @@
 extends "res://first_person/test_week_input.gd"
-## Replay the compact counter UI with real clicks, scrolling and a scene restart.
+## Replay both the compact trade counter and post-January research with real clicks.
 ## Use --fixed-fps 30. Add -- --shots on a rendered run for review frames.
 const Visitors = preload("res://first_person/visitors.gd")
 
@@ -50,12 +50,16 @@ func run():
 	await need(thursday(), "Thursday checkpoint")
 	root.add_child(s)
 	await frames(10)
+	await need("guide" in s.hud.pickup_terms("Rae") and "guide" in s.hud.pickup_terms("Ellis"),
+		"flexible requests cite guide rather than a binding amount")
 	await tap("trade_")
 	await capture("seller")
 	await tap("compare_first")
 	await capture("first")
 	await tap("page_Market notes")
 	await capture("market")
+	await need(shows("$23") and shows("SOLD") and shows("$59") and shows("ASK")
+		and not shows("Club pick through"), "dated evidence before the club column")
 	await tap("page_Trade-in")
 	await need(s.store.data.seller.variant.printing == 1, "selected copy survived research")
 	await tap("offer_1080")
@@ -68,5 +72,113 @@ func run():
 	await restart()
 	await need(s.store.data.cash == paid and s.store.data.items["8"].cost == 1200
 		and s.store.data.items["8"].variant.manual, "paid copy after restart")
+	await club_pickup()
 	print("Appraisal clicks ", pressed, " failures ", failures)
 	quit(int(failures > 0))
+
+func shows(fragment: String) -> bool:
+	for label in s.hud.list.find_children("*", "Label", true, false):
+		if label.is_visible_in_tree() and fragment in label.text:
+			return true
+	return false
+
+
+func panel_fits() -> bool:
+	var panel = s.hud.scroll
+	var rect = panel.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, panel.size)
+	return s.hud.list.size.x <= panel.size.x and root.get_visible_rect().grow(1).encloses(rect)
+
+
+func club_pickup():
+	# Isolate a post-January shift. No assumed buyers for the club pick.
+	s.queue_free()
+	await frames()
+	s = Shop.instantiate()
+	s.touch = true
+	s.save_path = out.path_join("club.json")
+	var d: Dictionary = s.store.data
+	d.seed = 7
+	d.day = 29
+	d.settings.mute = true
+	d.settings.large = true
+	root.add_child(s)
+	await frames(10)
+	await tap("page_Desk")
+	await tap("page_Market notes")
+	var pick: String = s.store.Market.featured(d)
+	var quote: Dictionary = s.store.Market.public_quote(d, pick)
+	await need(panel_fits() and shows("Club pick through day 35") and shows(s.store.catalog[pick].name)
+		and quote.bulletin != "" and shows(quote.bulletin), "weekly clue in compact layout")
+	await capture("club-paper")
+	var other := "curb" if pick != "curb" else "orbit"
+	await tap("research_" + other)
+	await need(shows(s.store.catalog[other].name + "  /  Day 29"), "check another title")
+	await tap("research_" + pick)
+	await need(shows(quote.bulletin), "shortcut back to this week's evidence")
+	await tap("back_")
+	await tap("page_Requests")
+	var terms := "Orbit Orchard for $14"
+	await need(shows(terms), "Pip states pickup price")
+	await tap("pin_Pip")
+	await need(panel_fits() and shows(terms) and d.hold.unit == "3", "public pickup recap")
+	await capture("promise")
+	await leave()
+	await tap("page_Desk")
+	await tap("page_Supplier")
+	var cash: int = d.cash
+	await tap("rush_" + pick)
+	await need(cash - d.cash == quote.wholesale + 400, "express cost matches quote plus rush fee")
+	await leave()
+	await tap("receive_")
+	await tap("page_Desk")
+	await tap("page_Stock")
+	await tap("pick_7")
+	await tap("page_Case")
+	await need(panel_fits() and shows("Club pick through day 35"), "club cue on the exact case")
+	await capture("club-copy")
+	await tap("research_" + pick)
+	await tap("page_Case")
+	var guide: int = d.items["7"].price
+	await tap("adjust_1")
+	await tap("back_")
+	await tap("stock_")
+	await need(d.items["7"].location == "shelf" and d.items["7"].price == guide + 100, "premium sticker")
+	await capture("premium")
+	await restart()
+	d = s.store.data
+	await need(d.items["7"].price == guide + 100 and d.hold.unit == "3", "separate stickers after restart")
+	await tap("page_Desk")
+	await tap("page_Stock")
+	await tap("pick_3")
+	await tap("page_Case")
+	await need(shows(terms) and d.items["3"].price == 1400, "promise on held copy")
+	await tap("back_")
+	await tap("stock_")
+	await need(s.store.open() and s.store.close() and s.store.finalize() and s.store.advance(), "pickup day")
+	s.refresh()
+	await tap("open_")
+	var buyer := ""
+	for tick in 2400:
+		await process_frame
+		if d.queue and d.customers[d.queue.front()].settled:
+			buyer = d.queue.front()
+			if d.customers[buyer].name == "Pip":
+				break
+			for unit in d.customers[buyer].basket:
+				check(s.store.scan(buyer), "other scan")
+			check(s.store.sale(buyer), "other payment")
+			s.refresh()
+	await need(buyer != "" and d.customers[buyer].name == "Pip" and d.customers[buyer].basket == ["3"],
+		"Pip reaches the counter with the reserved copy")
+	await tap("page_Desk")
+	await tap("page_Requests")
+	await need(shows("At checkout") and shows(terms), "no stale stocking advice")
+	await capture("pickup")
+	await leave()
+	await tap("scan_" + buyer)
+	cash = d.cash
+	await tap("sale_" + buyer)
+	await restart()
+	await need(s.store.data.cash == cash + 1400 and s.store.data.kept == 1 and not s.store.data.hold,
+		"one payment and one kept pickup after restart")
+	await capture("paid")
