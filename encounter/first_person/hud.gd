@@ -302,7 +302,12 @@ func prep(col: BoxContainer):
 		var split = guide!=item.price and (large or info.name.length()>15 or item.price>=10000)
 		if split: note(col,info.name,WHITE,16)
 		var price = row(col,false,5)
-		if not split: note(price,info.name,WHITE,16)
+		# At guide price the whole left column is free. Stack cost or
+		# tray count there so the controls clear the physical sticker.
+		var compact = narrow and item.price==guide and size.y<720
+		var caption = row(price,true,0) if compact else col
+		if compact: caption.alignment = BoxContainer.ALIGNMENT_CENTER
+		if not split: note(caption if compact else price,info.name,WHITE,16)
 		if item.price != guide:
 			var reset = button(price,"Guide "+money(guide),"suggest")
 			if split: reset.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -310,13 +315,13 @@ func prep(col: BoxContainer):
 		text(price,money(item.price),18,GOLD,true).custom_minimum_size.x = 36
 		button(price,"+","adjust","1")
 		if d.hold.get("unit")==d.carried:
-			note(col,"For "+d.hold.name,GOLD)
+			note(caption,"For "+d.hold.name,GOLD)
 		elif d.stack:
-			note(col,"Tray · %d left"%(d.stack.size()+1),SKY)
+			note(caption,"Tray · %d left"%(d.stack.size()+1),SKY)
 		elif d.day >= 29 and store.Market.featured(d)==item.product:
-			note(col,"Club pick · Cost "+money(item.cost),SKY)
+			note(caption,"Club pick · Cost "+money(item.cost),SKY)
 		elif d.day > 1 or item.condition!="new":
-			note(col,item.condition.capitalize()+" · Cost "+money(item.cost),SKY)
+			note(caption,item.condition.capitalize()+" · Cost "+money(item.cost),SKY)
 		var place = row(col,false,4)
 		button(place,"Return","put")
 		button(place,"Flip","flip")
