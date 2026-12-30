@@ -25,6 +25,32 @@ func walk_in():
 	await frames()
 
 
+func press_key(code: Key):
+	for down in [true,false]:
+		var key = InputEventKey.new()
+		key.pressed = down
+		key.keycode = code
+		root.push_input(key,true)
+		await frames(2)
+
+
+func check_desk():
+	await click("page_Desk")
+	for index in 24:
+		await press_key(KEY_TAB)
+		var focused = root.gui_get_focus_owner()
+		check(focused and s.hud.overlay.is_ancestor_of(focused),"Tab stays in Desk")
+		if index==2 and focused and not s.hud.overlay.is_ancestor_of(focused):
+			await press_key(KEY_ENTER)
+	check(s.store.data.cash==7500 and s.store.data.receipts.is_empty() and s.scan_ready(),"Desk cannot settle Alex")
+	await press_key(KEY_ESCAPE)
+	await press_key(KEY_ESCAPE)
+	await press_key(KEY_TAB)
+	var first = root.gui_get_focus_owner()
+	check(first and s.hud.overlay.is_ancestor_of(first),"Desk opened by keyboard has reachable controls")
+	await press_key(KEY_ESCAPE)
+
+
 func run():
 	Engine.time_scale = 2
 	for size in [Vector2i(390,844), Vector2i(1024,700)]:
@@ -48,6 +74,7 @@ func run():
 		check(s.scan_ready() and s.store.data.cash==7500,"Second tap cannot charge")
 		await restart()
 		await walk_in()
+		await check_desk()
 		s.touch = true
 		s.refresh_hud()
 		await frames()

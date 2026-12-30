@@ -680,7 +680,6 @@ func dispatch(cmd: String, arg: String):
 			return
 		"receive":
 			ok = store.receive()
-			msg = "Unpacked. Pick a case to set its price."
 		"stack":
 			ok = store.load_stack()
 			if ok: msg = "Tray loaded · Walk to a bay and tap each spot."
@@ -695,7 +694,7 @@ func dispatch(cmd: String, arg: String):
 			ok = store.stock(int(arg) if arg else -1)
 			if ok:
 				feedback("stock")
-				msg = "On display  ·  %d of %d spaces filled"%[store.occupied_spaces(),store.capacity()]
+
 		"put": ok = store.pick("")
 		"adjust","suggest":
 			keep = hud.page=="Case"
@@ -705,7 +704,7 @@ func dispatch(cmd: String, arg: String):
 			ok = store.open()
 			if ok:
 				shop.travel("register")
-				msg = "Open for business"
+
 		"scan":
 			keep = hud.page=="Tabletop"
 			ok = store.scan(arg)
@@ -718,7 +717,9 @@ func dispatch(cmd: String, arg: String):
 			ok = store.sale(arg)
 			if ok:
 				receipt = "PAID %s\n%s" % [d.customers[arg].name,HUD.money(d.customers[arg].offer)]
-				msg = "+"+HUD.money(received)+"   /   "+str(d.sold)+" sold"
+				msg = d.customers[arg].name+" paid "+HUD.money(received)
+				if received < d.customers[arg].offer:
+					msg += " + "+HUD.money(d.customers[arg].offer-received)+" credit"
 				clear_scan()
 				feedback("receipt")
 		"trade":
