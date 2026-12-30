@@ -32,6 +32,12 @@ func verify():
 		return reject("Expected the shop entry scene and two output paths.")
 	if ProjectSettings.get_setting("application/config/custom_user_dir_name.shop_floor") != "replay-junction-floor-v1":
 		return reject("Shop save identity changed.")
+	# The probe runs on desktop, so an iOS-only feature override would be
+	# invisible to get_setting_with_override(). Inspect every packed variant.
+	for property in ProjectSettings.get_property_list():
+		var key: String = property.name
+		if key.get_slice(".", 0) == "audio/driver/enable_input" and ProjectSettings.get_setting(key):
+			return reject("Audio input enabled in shop pack. Review microphone access and privacy declarations.")
 	for dir in DirAccess.get_directories_at("res://"):
 		if dir not in [".godot","first_person"]:
 			return reject("Unexpected directory in the shop pack: " + dir)
