@@ -82,7 +82,7 @@ func prepare_growth():
 		var quote := store.wholesale(p)
 		if d.day > 28 and store.Market.public_quote(d,p).signal == "quiet":
 			continue
-		if quote and stock < target and d.cash >= quote + reserve:
+		if quote and not store.supply_status(p) and stock < target and d.cash >= quote + reserve:
 			check(store.order(p, 1), "order " + p)
 	var consoles: int = d.items.values().filter(func(x): return x.product == "gx").size()
 	if "demo" in d.upgrades and d.cash >= (store.rent_due(d)+6800 if d.day % 7 in [0,6] else 17500) and consoles < (2 if "expand" in d.upgrades else 1):
@@ -211,8 +211,8 @@ func _initialize():
 			break
 	ledger.close()
 	print("Ending ", store.data.cash, " on ", store.data.day)
-	check(resume() and store.data.day == 83 and store.data.cash == 24010, "reopen")
-	check(firsts == {"qualifier":40, "lan":73, "cup":74, "remodeled":82}, "milestones")
+	check(resume() and store.data.day == 83 and store.data.cash == 44610, "reopen")
+	check(firsts == {"qualifier":35, "lan":65, "cup":66, "remodeled":76}, "milestones")
 	print("Firsts ", firsts)
 	if not failed:
 		print("PASS earned progression")

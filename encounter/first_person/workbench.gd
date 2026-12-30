@@ -56,7 +56,8 @@ static func pocket(h):
 		h.note(col,"%s  •  Day %d pickup  /  %s"%[d.hold.name,d.hold.day,h.store.catalog[d.hold.product].name],h.GOLD)
 	elif request and d.phase in ["prep","open"]:
 		h.button(col,request+" wants a pickup","page","Requests",true)
-	for pair in [["Stock","Supplier"],["Requests","Upgrades"]]:
+	var second := ["Requests","Upgrades"] if d.day <= 28 or d.hold else ["Weekly books","Upgrades"]
+	for pair in [["Stock","Supplier"],second]:
 		var actions = h.row(col)
 		for target in pair:
 			h.button(actions,target,"page",target).size_flags_horizontal = Control.SIZE_EXPAND_FILL

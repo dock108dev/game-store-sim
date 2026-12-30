@@ -796,12 +796,6 @@ func dispatch(cmd: String, arg: String):
 			elif opts.has(arg):
 				opts[arg] = not opts[arg]
 			keep = true
-		"cover":
-			ok = store.cover(arg)
-			if ok:
-				var arrival := "Unpack today" if d.hold.day == d.day else "Tomorrow"
-				msg = "%s  •  #%s for %s" % [arrival,d.hold.unit,arg]
-			keep = true
 		"pin":
 			ok = store.pin(arg)
 			if ok: msg = "Promised to "+arg+"  •  Day "+str(d.hold.day)
@@ -811,7 +805,7 @@ func dispatch(cmd: String, arg: String):
 			keep = true
 		"invite":
 			ok = store.invite_seller()
-			msg = "Kit is bringing a disc to the trade counter."
+			msg = "Kit’s next at the trade counter."
 		"offer_extra","drop_extra":
 			ok = store.offer_extra(arg) if cmd=="offer_extra" else store.drop_extra(arg)
 			keep = true
@@ -839,15 +833,12 @@ func dispatch(cmd: String, arg: String):
 				rebuild_floor()
 				apply_owner()
 				msg = "Order confirmed · "+HUD.money(d.cash)+" left"
-		"rush":
-			ok = store.rush(arg)
-			keep = true
-			msg = "Express delivery at receiving"
 		"order":
 			ok = store.order(arg,1)
 			if ok and hud.page=="Review delivery": hud.show_page("Calendar")
 			keep = true
-			msg = "Ordered "+store.catalog[arg].name+"  ·  "+HUD.money(d.cash)+" left"
+			var arrival = "At receiving" if store.catalog[arg].release == d.day else "Arrives tomorrow"
+			msg = arrival+"  ·  "+HUD.money(d.cash)+" left"
 		"arrange":
 			ok = hud.page=="Floor plan" and store.arrange(hud.arrangement)
 			if ok:

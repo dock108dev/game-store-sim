@@ -143,7 +143,7 @@ func activate(b: Button, cmd: String, arg: String):
 			supplier_filter = arg
 			show_page(page)
 		return
-	var ordering := cmd in ["order","rush","invest","cover"]
+	var ordering := cmd in ["order","invest"]
 	if ordering or cmd in ["sale", "purchase", "refuse", "credit", "refund", "exchange", "repair", "retest"]:
 		if not valid_press:
 			return
@@ -241,7 +241,8 @@ func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 	gap.mouse_filter = MOUSE_FILTER_IGNORE
 	top.add_child(gap)
 	if size.x>=940:
-		button(top,"Requests","page","Requests")
+		if d.hold or store.request_name():
+			button(top,"Requests","page","Requests")
 		button(top,"Supplier","page","Supplier")
 	if size.x>=710:
 		button(top,"Stock","page","Stock")
@@ -292,7 +293,7 @@ func prep(col: BoxContainer):
 		var item = d.items[d.carried]
 		var info = store.catalog[item.product]
 		var label = item.condition.capitalize()+"  ·  "+money(item.cost)+" cost"
-		if d.settings.hints and d.total_sold==0:
+		if d.day == 1 and d.settings.hints and d.total_sold==0:
 			label = "Tap a free slot"
 		if d.day >= 29 and store.Market.featured(d) == item.product:
 			label = "Club pick · "+money(item.cost)+" cost"
@@ -320,14 +321,6 @@ func prep(col: BoxContainer):
 		primary.disabled = store.free_slot()<0
 		primary.size_flags_horizontal = SIZE_EXPAND_FILL
 		return
-	# Keep the usual stock/open action primary. A pickup never blocks opening.
-	if size.x < 940:
-		var plan = store.pickup_plan()
-		if plan:
-			var cue := "%s • Pickup tomorrow"
-			if plan.express:
-				cue = "Display for %s today" if plan.unit else "No copy for %s today"
-			button(col,cue % plan.name,"page","Requests",plan.express)
 	if copies:
 		text(col,"Two starter packs" if d.day==1 and d.next_id==7 and copies==6 else "Delivery ready",19,WHITE,true)
 		text(col,("%d copy"%copies if copies==1 else "%d copies"%copies) + ("  •  Walk to delivery" if d.settings.hints else ""),14,SKY)
@@ -652,63 +645,20 @@ func settings_page():
 func pickup_terms(who: String) -> String:
 	var title = store.catalog[store.PICKUPS[who]]
 	return {
-		"Ellis":"“Save me %s with the booklet. The guide says %s.”"%[title.name,money(title.reference)],
-		"Rae":"“Can you hold %s for my niece? I saw %s in the guide.”"%[title.name,money(title.reference)],
+		"Ellis":"“I’m looking for %s with the booklet. The guide says %s.”"%[title.name,money(title.reference)],
+		"Rae":"“I want %s for my niece. I saw %s in the guide.”"%[title.name,money(title.reference)],
 		"Blair":"“I can spend $16 for a tested Curb. I don't need the manual.”",
-		"Casey":"“The kids own Orbit. Can $130 cover a GX and a spare pad?”",
-		"Sid":"“That lap was wild! Hold a Curb for me at $20. I’ll try to make it after work.”",
+		"Casey":"“The kids own Orbit. I’ve got $130 for a GX and a spare pad.”",
+		"Sid":"“That lap was wild! I’ve got $20 for Curb. I’ll try to make it after work.”",
 		"Dee":"“Save me Signal Harbor for Saturday. No spoilers! I have $32.”",
-		"Dale":"“Hold an Arc. We’ll also need a spare Arc Pad. $115 for both.”",
-		"Kit":"“Can you save two Wormhole cartridges and a link lead for $65?”",
+		"Dale":"“We’ve set aside $115 for an Arc and a spare Arc Pad.”",
+		"Kit":"“I’ve saved $65 for two Wormhole cartridges and a link lead.”",
 		"Rory":"“I’ll pay %s for the disc we raced on.”"%money(store.Collection.OFFER)
-	}.get(who,"“Can you hold %s for %s?”"%[title.name,money(title.reference)])
-
-
-func pickup_choices(plan: Dictionary):
-	var d = store.data
-	if not d.hold:
-		if plan.unit:
-			if plan.on_hand == 1 and plan.ready == 1:
-				note(list,"Last copy. Hold #%s now and other shoppers can’t buy it today."%plan.unit,GOLD)
-			elif d.items[plan.unit].location == "transit":
-				note(list,"Copy #%s is already on the truck for tomorrow."%plan.unit)
-				if plan.on_hand:
-					note(list,"Your stock here stays available for sale.")
-			else:
-				note(list,"%d copies can fill this request."%plan.ready)
-			button(list,"Hold #%s  •  Free"%plan.unit,"pin",plan.name,true)
-			if plan.ready > 1 or not plan.on_hand:
-				return
-		else:
-			note(list,"No copy yet. Promising without stock risks a missed pickup.",GOLD)
-			button(list,"Promise without stock","pin",plan.name)
-	if not plan.cost:
-		note(list,plan.reason,MINT if plan.unit and d.hold else RED)
-		return
-	if plan.express:
-		note(list,"Standard orders arrive tomorrow. Rush includes a %s fee, once a day."%money(store.EXPRESS_FEE))
-	elif plan.unit:
-		note(list,"Or leave #%s for sale and reserve tomorrow’s delivery."%plan.unit)
-	else:
-		note(list,"Order before opening for delivery tomorrow.")
-	var left: int = d.cash - plan.cost
-	var gross: int = plan.price - plan.cost
-	var result := "gross profit" if gross >= 0 else "gross loss"
-	note(list,"%s total cost  •  %s %s if sold at %s."%[money(plan.cost),money(absi(gross)),result,money(plan.price)],WHITE)
-	if plan.available:
-		note(list,"%s cash now  •  %s after order"%[money(d.cash),money(left)])
-		var due: int = d.day + (7 - d.day % 7) % 7
-		if left < plan.rent:
-			note(list,"Then %s short of %s rent due day %d."%[money(plan.rent-left),money(plan.rent),due],GOLD)
-	else:
-		note(list,"%s cash now  •  %s"%[money(d.cash),plan.reason],RED)
-	var action := "Rush today" if plan.express else "Order & hold"
-	button(list,action+"  •  "+money(plan.cost),"cover",plan.name).disabled = not plan.available
+	}.get(who,"“I saw %s for %s in the guide. I’ll take one.”"%[title.name,money(title.reference)])
 
 
 func requests_page():
 	var d = store.data
-	var plan = store.pickup_plan()
 	if d.hold:
 		var h = d.hold
 		var product = store.catalog[h.product].name
@@ -722,8 +672,6 @@ func requests_page():
 			elif item.location == "transit": status = "Arrives day %d. Unpack before opening."%item.available_day
 			elif item.location == "box": status = "At receiving. Unpack, label and display."
 			note(list,"Copy #%s reserved. %s"%[h.unit,status])
-		elif plan:
-			pickup_choices(plan)
 		else:
 			note(list,"No matching copy yet. Find one before opening on pickup day.",RED)
 	if d.hold.get("name") in ["Casey","Dale","Kit"]:
@@ -733,10 +681,7 @@ func requests_page():
 		note(list,"%s wants a pickup tomorrow"%who,WHITE,17)
 		note(list,pickup_terms(who))
 		note(list,"One free hold. A missed promise costs 2 reputation, even if you close early.")
-		if plan and not d.hold:
-			pickup_choices(plan)
-		else:
-			button(list,"Promise pickup to "+who,"pin",who,true).disabled = not d.hold.is_empty()
+		button(list,"Promise pickup to "+who,"pin",who,true).disabled = not d.hold.is_empty()
 	elif not d.hold:
 		note(list,"No pending pickups. Check back as regulars stop by.")
 	button(list,"Check stock","page","Stock")
@@ -793,7 +738,10 @@ func supplier_news():
 	if d.reorder and d.phase=="prep":
 		var missing = store.catalog[d.reorder]
 		note(list,"Missed yesterday • "+missing.name,GOLD)
-		if (d.reorder!="gx" or d.day>=4) and store.wholesale(d.reorder):
+		var shortage = store.supply_status(d.reorder)
+		if shortage:
+			note(list,shortage,GOLD)
+		elif (d.reorder!="gx" or d.day>=4) and store.wholesale(d.reorder):
 			button(list,"Reorder for tomorrow  •  "+money(store.wholesale(d.reorder)),"order",d.reorder).disabled = d.cash<store.wholesale(d.reorder)
 		else:
 			note(list,"GX orders reopen Saturday." if d.reorder == "gx" else "Out of print. Watch the trade counter.")
@@ -807,7 +755,7 @@ func supplier_news():
 		note(list,"At 4 rep, stock the second rack with used games to attract more buyers and sellers.")
 		cart_preview("used","Used rack + Fury")
 		note(list,"GX + rack + Fury costs $137 before a second pad. You can also stay small and buy just Fury below.")
-	note(list,"Launch stock arrives today. Refills arrive tomorrow. Rush one older game each day for %s extra."%money(store.EXPRESS_FEE))
+	note(list,"Release day orders arrive today. Restocks arrive tomorrow.")
 
 
 func supplier_page():
@@ -844,14 +792,15 @@ func supplier_page():
 		if title.type=="Console" and d.day==title.release-1: eta = "Due tomorrow"
 		if id == "tap" and d.day >= 336: note(box,"Final GX Four Tap orders • day 365",GOLD)
 		var cost = store.wholesale(id)
+		var shortage = store.supply_status(id)
 		var caption = eta+"  •  "+money(cost) if cost else "Discontinued"
+		if shortage:
+			note(box,shortage,GOLD)
+			caption = "Unavailable"
 		if d.day<unlock: caption = "Orders day %d"%unlock
 		var advance = title.type=="Console" and d.day==title.release-1
 		var buy = button(box,caption,"review_delivery" if advance else "order",id)
-		buy.disabled = d.phase!="prep" or d.day<unlock or not cost or cost>d.cash or (title.type=="Console" and d.day<=title.release and available+arriving>0)
-		if cost and title.type=="Game" and title.release<d.day and d.rush_day!=d.day:
-			var total = cost + store.EXPRESS_FEE
-			button(box,"Rush today  •  "+money(total),"rush",id).disabled = d.phase!="prep" or d.cash<total
+		buy.disabled = shortage != "" or d.phase!="prep" or d.day<unlock or not cost or cost>d.cash or (title.type=="Console" and d.day<=title.release and available+arriving>0)
 
 
 func handhelds():
@@ -971,8 +920,10 @@ func pages(which: String):
 			if d.day >= 2:
 				button(list,"Market notes","page","Market notes")
 			if store.can_invite():
-				button(list,"Call Kit about a used racer","invite")
-			for target in ["Requests","Stock","Supplier","Upgrades","Settings","Calendar","Weekly books","How to play"]:
+				button(list,"Trade counter  •  Kit’s racer","invite")
+			if d.hold or store.request_name():
+				button(list,"Requests","page","Requests")
+			for target in ["Stock","Supplier","Upgrades","Settings","Calendar","Weekly books","How to play"]:
 				button(list,target,"page",target)
 			if not featured:
 				button(list,"Handhelds & linked play","page","Handhelds")
@@ -996,7 +947,7 @@ func pages(which: String):
 			var title = store.catalog[allocation]
 			note(list,"One "+title.name+"  /  Day %d"%title.release,GOLD,18)
 			note(list,"Batteries included" if allocation=="zip" else "One pad, power and AV included")
-			note(list,"Pay now. The order is final and arrives tomorrow. A pickup earns money only when you charge the buyer.")
+			note(list,"Pay now. The order is final and arrives tomorrow.")
 			note(list,"Till after order   "+money(d.cash-title.cost),MINT)
 			button(list,"Prepay "+money(title.cost),"order",allocation,true).disabled = d.cash<title.cost
 			button(list,"Cancel • no charge","page","Calendar")
@@ -1016,7 +967,9 @@ func pages(which: String):
 			note(list,"Drag to look. Walk with the stick, WASD or arrows. E uses the yellow action. Esc opens the desk. Move manually to cancel a walk.")
 			note(list,"Receive both packs, pick Curb and label it $20. Walk to a rack and tap a free slot. Put out Tidebound and Orbit, then open up.")
 			note(list,"Scan every item at the register. Charge only when the total is right. At trade-in, check the disc, offer half the resale guide and confirm payment. Used games go on sale tomorrow.")
-			note(list,"Check Requests before closing. Promised pickups need stock on display. After closing, read the report and order before opening tomorrow. The desk pauses the shop.")
+			if d.hold or store.request_name():
+				note(list,"Check Requests before closing. Promised pickups need stock on display.")
+			note(list,"Read the closing report. Before opening tomorrow, place orders and adjust stickers in Stock. The desk pauses the shop.")
 			button(list,"Hide hints" if d.settings.hints else "Show hints","setting","hints")
 		"Restart":
 			note(list,"Replace this shop and its saved progress with a new shop?",WHITE,18)
@@ -1024,7 +977,10 @@ func pages(which: String):
 
 		"Stock":
 			note(list,store.forecast(),GOLD)
-			note(list,"Fetch backroom stock any time before closing. Trades need one night of testing.")
+			if d.phase == "prep" and count_at("shelf"):
+				note(list,"Tap a shelf copy to change its sticker, then place it back.")
+			else:
+				note(list,"Fetch backroom stock any time before closing. Trades need one night of testing.")
 			if d.phase=="prep" and d.carried=="":
 				button(list,"Order from supplier","page","Supplier",true)
 			for product in store.catalog:
@@ -1039,6 +995,8 @@ func pages(which: String):
 					if d.hold.get("unit","")==id: location = "%s #%s"%[d.hold.name,id]
 					if i.variant:
 						note(box,"#"+id+"  "+store.Provenance.describe(i.variant),GOLD)
+					if i.location == "shelf" and i.acquired > 0 and d.day - i.acquired >= 7:
+						note(box,"Bought %d days ago  •  %s cost"%[d.day - i.acquired,money(i.cost)],GOLD)
 					var tag = money(i.price) if i.price else "Unpriced"
 					var b = button(box,"%s  ·  %s  ·  %s"%[location,i.condition.capitalize(),tag],"pick",id)
 					b.disabled = d.phase not in ["prep","open"] or (d.phase=="open" and i.location!="backroom") or i.location not in ["shelf","backroom"] or d.carried!="" or i.available_day>d.day
@@ -1239,10 +1197,12 @@ func market_notes(product: String):
 		note(list,"Club bulletin • No verified sale for this edition.")
 	if product == "curb" and d.history.get("Sam referral") == "June" and d.day <= 3:
 		note(list,"Sam • Thanks for saving the map. June’s looking for another first print on Friday.",MINT)
-	note(list,"Today’s mall circular  /  "+q.cause,GOLD)
+	note(list,"Today’s printed ads  /  "+q.cause,GOLD)
 	note(list,"Joystick Monthly • Local interest looks "+q.signal+".",MINT)
-	note(list,"Big Box  •  "+(money(q.mainstream) if q.mainstream else "Out of stock")+"     Second Spin phone desk  •  "+(money(q.specialist) if q.specialist else "Out of stock"),WHITE)
-	note(list,"Distributor  •  "+(money(q.wholesale)+" to replace standard stock" if q.wholesale else "No new stock"))
+	note(list,"Big Box  •  "+(money(q.mainstream) if q.mainstream else "Out of stock")+"     Second Spin  •  "+(money(q.specialist) if q.specialist else "Out of stock"),WHITE)
+	var shortage = store.supply_status(product)
+	var supply = money(q.wholesale)+" to replace standard stock" if q.wholesale else "No new stock"
+	note(list,"Distributor  •  "+(shortage if shortage else supply))
 	for id in d.service.sales:
 		var line = d.service.sales[id]
 		if line.product == product:
@@ -1265,7 +1225,9 @@ func calendar_page():
 		var who = store.request_name()
 		note(list,"%s asked about %s for tomorrow."%[who,store.catalog[store.PICKUPS[who]].name],GOLD)
 		button(list,"Review request","page","Requests")
-	note(list,"Pickups are unpaid. A missed promise costs 2 rep. Supplier prepayments are final. Confirm before opening or skip.")
+	if d.hold or store.request_name():
+		note(list,"Pickups are unpaid. A missed promise costs 2 rep.")
+	note(list,"Supplier prepayments are final. Confirm before opening or skip.")
 	button(list,"Supplier","page","Supplier")
 	button(list,"Weekly books","page","Weekly books")
 	for date in range(day,mini(28,day+6)+1):
@@ -1372,8 +1334,10 @@ func report():
 			note(list,"Saturday • Order Signal Harbor for Dee before opening.",GOLD)
 		elif d.hold:
 			note(list,"Save %s for %s."%[store.catalog[d.hold.product].name,d.hold.name],GOLD)
-		else:
+		elif store.request_name():
 			note(list,"Check Requests before your next order.",GOLD)
+		elif d.day > 28:
+			note(list,"Check tomorrow’s ads before repricing slow stock.",GOLD)
 		button(list,"Start day %d"%(d.day+1),"advance","",true)
 	if not failed:
 		note(list,store.Campaign.goal(d),MINT)

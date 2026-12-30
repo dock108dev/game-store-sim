@@ -1,6 +1,45 @@
 # Matched market experiment · #119
 
-## Protecting a pickup while selling today · #115 and #119
+## Shelf prices and supply · #104, #106, #115, #119
+
+After January, ordinary regulars shop the same shelves as walk-ins. A slow seller can be worth marking down. A distributor stockout can make a spare copy useful. Check **Desk → Stock**, pick the actual case, change its sticker and put it back. Compare a printed ad with the case price. The shopper decides at the shelf. Only trade-in value is negotiated.
+
+The older reservation experiment below is historical. New businesses have no same-day express refill and no recurring reservation task. January stories and launch commitments remain. Previously paid deliveries, including the historical $4 surcharge on an express copy, keep their original cost. A saved hold keeps its terms through checkout or a missed pickup. Keep earlier saved businesses with their matching binaries for rollback.
+
+### Matched tests
+
+The primary comparisons use the same guide and selective strategies as before. Both order staples. Selective also uses the public club pick, demand and competing new-box ads. Neither can call a customer, negotiate a retail price, or bypass supply limits. The [store](store.gd) checks the [distributor calendar](market.gd) on every order. From day 30 onward, smaller runs can be unavailable for up to four shifts. The distributor prints the first day it will accept orders again. This differs from the day the copy arrives.
+
+| Test | Distributor orders after January | Day 29 opening cash |
+| --- | --- | --- |
+| Ordinary | Every morning, subject to stock | Earned balance |
+| Scarce | Wednesday and Saturday only, subject to stock | Earned balance |
+| Tight | Same as ordinary | At most $75 |
+| Combined | Same as scarce | At most $75 |
+| Severe, secondary | Same as scarce | At most $10 |
+
+The two-day ordering window and opening cash draw exist only in the evaluation driver. The draw removes excess cash before the new week begins and leaves inventory intact. It never injects funds or changes operating profit. Each close reconciles cash, stock at cost, investments and the draw against starting assets and cumulative operating profit, with unpaid rent deducted at insolvency. No failed shop is restarted or discarded.
+
+At days 7, 28, 90 and 365, report selective minus guide in the same world under the same restriction. A lean close means less than $150 in cash after closing from day 29 on. Recovery means a later close reaches $150 again. A shortage attempt counts an affordable attempted refill blocked by the distributor, so the same title can count again. A missed customer is a separate measure. Fewer appointments cannot establish improved promise fulfillment.
+
+Development used 41001–41012. Independent QA locked worlds 877727–877826 before evaluation at model revision `c17a33c8`. The $75 development comparison affected liquidity more than profit, so a secondary $10 condition was registered before the frozen run. See [registration](https://github.com/dock108dev/game-store-sim/issues/19#issuecomment-8206550865) and [sensitivity](https://github.com/dock108dev/game-store-sim/issues/19#issuecomment-8206638015). Reuse the evaluation block for regression only.
+
+```sh
+python3 -B encounter/scripts/fair_market.py --stress --split development --start 41001 --workers 4
+python3 -B encounter/scripts/fair_market.py --stress --split evaluation --start 877727 --workers 4 --raw floor-877727.json
+```
+
+Use Godot 4.6.2 Standard. The optional Linux release template uses the same driver. To replay an older experiment, use the complete source at its named revision in isolation.
+
+### Campaign comparison
+
+The scripted seed 7 growth route matched the old ledger through day 29. The revised route skips unavailable stock and serves regular club shoppers without appointments. It sold 160 units on days 29–82, up from 149. Gross profit rose $39.60. Earlier event access mattered more. Qualifier, LAN, cup and remodeled floor first appeared on days 35, 65, 66 and 76, previously 40, 73, 74 and 82. Net event receipts increased $168. Closing cash changed from $240.10 to $446.10. This regression uses scripted seller knowledge and is excluded from the fair comparison.
+
+## Historical reservation experiment · 79db00cc
+
+The following records describe the previous build, including its retired commands. They preserve the comparison behind the simplification.
+
+### Protecting a pickup while selling today · #115 and #119
 
 From day 29, **Desk → Requests** lets you compare a free hold against another order. The regular can have an already paid delivery. Otherwise, keeping a single shelf copy for them can cost today's sale. Order & hold pays the posted wholesale today and assigns tomorrow's incoming copy, leaving the shelf copy available. A rush on the due morning includes the $4 fee and consumes the day's express slot. Remaining cash and rent exposure matter even when the gross profit looks attractive. Receive, label and display the reserved copy. Only its actual payment on the due date counts as kept.
 

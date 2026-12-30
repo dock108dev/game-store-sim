@@ -35,10 +35,34 @@ func _initialize() -> void:
 	for i in 7:
 		tomorrow(d)
 	check(d.market.curb.fulfilled.is_empty(), "Fulfillment expires after the return window")
+	distributor()
 	club_and_rivals()
 	rollout()
 	print("Market ", "FAIL" if failed else "PASS")
 	quit(int(failed))
+
+
+func distributor():
+	var d := {"market":{}, "day":1, "seed":7}
+	var delays := {}
+	for product in Market.PROFILE:
+		var title: Dictionary = Market.products[product]
+		var delayed := 0
+		for day in range(1, 211):
+			d.day = day
+			var reopen := Market.restock_day(d,product)
+			if day <= 29 or day < title.release + 7:
+				check(not reopen, "Preserve January and launch supply")
+			if not reopen:
+				continue
+			delayed += 1
+			check(reopen > day and reopen <= day + 4, "Bounded restock")
+			d.day = reopen
+			check(not Market.restock_day(d,product) and Market.public_quote(d,product).wholesale > 0,
+				"Distributor accepts orders on the posted day")
+		delays[product] = delayed
+	check(delays.signal > delays.curb and delays.curb > 0, "Small press runs sell out longer")
+	check(not d.market and not Market.restock_day(d,"pad"), "Checking supply has no side effects")
 
 
 func club_and_rivals() -> void:
