@@ -11,6 +11,7 @@ const TILL_LINE = Interior.TILL + Vector3(.97, 0, 0)
 const QUEUE_GAP = .71
 const INTAKE = TILL_LINE + Vector3(0, 0, 1.42)
 const FRONT = Interior.FRONT
+var reduced_motion := false
 var scanning_id := ""
 var actors := {}
 var _racks := []
@@ -143,7 +144,14 @@ func people(visitors: Array, delta: float):
 			angle = 0.0 if v.line > 0.0 else -PI / 2
 		elif v.route == "out":
 			angle = 0.0
-		actor.rotation.y = lerp_angle(actor.rotation.y, angle, 1.0 if spawned else minf(delta * 10, 1))
+		# Begin turning toward the destination before stopping. Position stays
+		# on the visitor's path and no payment waits for the turn.
+		if moving and v.route=="in" and not v.get("demo",false):
+			var rack_angle := PI+Interior.Plan.transform(v.fixture,plan).basis.get_euler().y
+			angle = lerp_angle(angle,rack_angle,smoothstep(.88,1,v.t))
+		if moving and v.route=="queue":
+			angle = lerp_angle(angle,-PI/2,1.0-smoothstep(0,.7,v.line))
+		actor.rotation.y = lerp_angle(actor.rotation.y,angle,1.0 if spawned else 1.0-exp(-delta*13))
 		actor.position = pos
 		var scanning: bool = v.route == "queue" and v.id == scanning_id
 		# Draw only outstanding lines. Previously scanning one item hid the
@@ -177,7 +185,14 @@ func people(visitors: Array, delta: float):
 				stack += depth
 		var browsing: bool = v.route == "browse" and not playing
 		var contact: bool = (v.route == "queue" and v.line == 0) or (v.route == "seller" and v.t == 1)
-		actor.pose(delta, moving, not lines.is_empty(), browsing, contact, playing, spawned)
+		actor.reduced_motion = reduced_motion
+		if lines:
+			actor.support_pad(lines.size()==1 and v.get("scanned",0)>0 and Art.footprint(v.lines[0].product)==2)
+		var departure := 0.0
+		if v.route=="out":
+			departure = sin(PI*minf(v.t/.17,1))*(1.0 if v.carrying else -1.0)
+		actor.pose(delta,moving,not lines.is_empty(),browsing,contact,playing,spawned,
+			shift.length() if moving else 0.0,departure)
 	for id in actors.keys():
 		if id not in active:
 			actors[id].queue_free()

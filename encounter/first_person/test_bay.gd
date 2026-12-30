@@ -139,6 +139,27 @@ func check_tickets(floor_node: Floor):
 		"Calendar clears the trade handoff")
 
 
+func check_steps(crowd: Crowd):
+	# Compare the same path at two speeds. Once planted, the shoe stays
+	# on the same floor tile until the next step.
+	var visitor := {"id":"alex","appearance":0,"route":"in","fixture":0,"t":0.0,"carrying":false}
+	crowd.people([visitor],0)
+	var alex = crowd.actors.alex
+	var length: float = crowd._racks[0]["in"].get_baked_length()
+	for dt in [.04,.06]:
+		visitor.t = 0.0
+		crowd.people([visitor],0)
+		alex._phase = 0
+		var heel: Vector3
+		for n in range(1,11):
+			visitor.t = .05*n/length
+			crowd.people([visitor],dt)
+			var foot: Vector3 = alex._feet[0].global_position
+			if n==4: heel = foot
+			if n>4: check(foot.distance_to(heel)<.004,"Grounded foot follows route distance")
+	crowd.people([],0)
+
+
 func _run():
 	var floor_node := Floor.new()
 	root.add_child(floor_node)
@@ -146,6 +167,7 @@ func _run():
 	check_tickets(floor_node)
 	var crowd := Crowd.new()
 	root.add_child(crowd)
+	check_steps(crowd)
 	check(Art.footprint("gx")==2 and Art.footprint("pad")==1,"Carton footprints")
 	for count in [1,2,4]:
 		var purchases := [] if count==1 else (["rack"] if count==2 else ["rack","expand","demo"])
@@ -214,9 +236,28 @@ func _run():
 	check(hand.global_position.y>1.1 and hand.global_basis.get_scale().is_equal_approx(Vector3.ONE),
 		"Reload presents the set at chest height without scaling it")
 	check(hand.get_child(1).position.x+.0725 < -.12,"Spare pad clears the GX lettering")
+	var initial: Vector3 = hand.get_child(1).global_position
+	var relative: Vector3 = crowd.actors.casey._body.to_local(initial)
+	box.id = "gx"
+	buyer.extra.id = "spare"
+	buyer.lines = [box,buyer.extra]
+	buyer.scanned = 1
 	crowd.scanning_id = "casey"
+	crowd.people([buyer],0)
+	var spare := crowd.presented("casey","spare")
+	check(spare!=null and not crowd.presented("casey","gx") and spare.global_position.distance_to(initial)<.005,
+		"Scanning the console leaves the pad in the supporting hand")
+	crowd.people([],0)
+	crowd.reduced_motion = true
+	crowd.people([buyer],0)
+	hand = crowd.actors.casey.hand
+	var grip: Vector3 = crowd.actors.casey._body.to_local(hand.get_child(0).global_position)
+	check(hand.get_child_count()==1 and grip.distance_to(relative)<.005,
+		"Reduced motion restores the same grip after the first scan")
+	buyer.scanned = 2
 	crowd.people([buyer],.2)
 	check(not hand.visible,"No duplicates on scan")
+	crowd.reduced_motion = false
 	# Kit has two separate copies of the same cartridge and a link lead.
 	buyer.lines = [
 		{"id":"21","product":"worm","price":2700},

@@ -2,6 +2,7 @@ extends Node3D
 ## The room and its movable objects. Positions in metres, eyes at 1.59 m.
 const Interior = preload("res://first_person/interior.gd")
 const Art = preload("res://first_person/fixtures.gd")
+const Register = preload("res://first_person/register.gd")
 const EYE = 1.59
 const HOME = Vector3(-.10,EYE,4.05)
 var camera := Camera3D.new()
@@ -12,11 +13,14 @@ var lift = 0.0
 var carry_height := 0.0
 var hand_tween: Tween
 var terminal: Label3D
+var register: Register
+var reduced_motion := false
 var badge: Label3D
 var sign_board: Label3D
 var sleeve := Color("243550")
 var highlight_mesh: MeshInstance3D
 var flipped := false
+var left_grip := false
 var turn: Tween
 var lights := DirectionalLight3D.new()
 var obstacles: Array[Rect2] = []
@@ -34,7 +38,7 @@ var guests: Array[Rect2] = []
 var league: Node3D
 var _reserved: Node3D
 var _booking := []
-var overheads: Array[OmniLight3D] = []
+var overheads: Array[Light3D] = []
 
 
 func _ready():
@@ -86,19 +90,32 @@ func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false):
 	room.add_child(props)
 	props.build(upgrades)
 	overheads.clear()
-	for p in [Vector3(0,3.19,.01),Vector3(-2.47,2.82,2.45),Vector3(2,3.22,2.36),Vector3(.3,2.55,-2.5),Vector3(.3,2.52,-5.25)]:
+	for p in [Vector3(0,3.19,.01),Vector3(-2.47,2.82,2.45),Vector3(2,2.89,2.36),Vector3(.3,2.55,-2.5),Vector3(.3,2.52,-5.25)]:
 		if p.z < -4 and "expand" not in upgrades:
 			continue
-		var lamp = OmniLight3D.new()
+		var lamp: Light3D
+		if is_equal_approx(p.z,.01):
+			# The central diffuser throws light down. Only one shadow frustum
+			# covers its pool instead of rendering the whole shop around it.
+			var downlight := SpotLight3D.new()
+			downlight.rotation.x = -PI/2
+			downlight.spot_angle = 64
+			downlight.spot_angle_attenuation = 2.0
+			downlight.spot_range = 5
+			downlight.shadow_enabled = not OS.has_feature("mobile")
+			lamp = downlight
+		else:
+			var fill := OmniLight3D.new()
+			fill.omni_range = 5
+			lamp = fill
 		lamp.position = p
 		lamp.light_color = Color("fff2dd") if p.z>1 else Color("e1efff")
 		if wood: lamp.light_color = Color("ffcb89")
-		lamp.omni_range = 5
 		lamp.light_energy = .75 if p.z>=0 else (.52 if "posters" in upgrades else .24)
-		lamp.shadow_enabled = is_equal_approx(p.z,.01) and not OS.has_feature("mobile")
 		room.add_child(lamp)
 		overheads.append(lamp)
 	terminal = interior.screen
+	register = interior.register
 	badge = interior.badge
 	sign_board = interior.sign
 	lights.light_color = Color("cbecff") if "remodel" in upgrades else Color("fff3de")
@@ -127,6 +144,10 @@ func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false):
 		obstacles.append(Rect2(3.21,Interior.LINK.z-.72,1.3,1.44))
 		targets.link = [Vector3(2.44,EYE,Interior.LINK.z),Interior.LINK+Vector3.UP*1.42]
 	_rebuild_routes()
+
+
+func register_feedback(scanned: bool, paid: bool):
+	register.feedback(scanned,paid,reduced_motion)
 
 
 func _rebuild_routes():
@@ -255,9 +276,9 @@ func walk(move: Vector2, delta: float):
 		camera.rotation.x = lerp_angle(camera.rotation.x,goal.x,blend)
 	if walking:
 		movement_time += delta*12.0
-	camera.v_offset = lerpf(camera.v_offset,.016*sin(movement_time) if walking else 0.0,minf(delta*12,1))
+	camera.v_offset = lerpf(camera.v_offset,.016*sin(movement_time) if walking and not reduced_motion else 0.0,minf(delta*12,1))
 	if held:
-		held.rotation.z = -.11 + camera.v_offset*.65
+		held.rotation.z = (.11 if left_grip else -.11) + camera.v_offset*.65
 		held.position.y = carry_height + camera.v_offset*.4 - lift
 
 
@@ -313,7 +334,10 @@ func sync(data: Dictionary):
 			# One paper ticket per item, centred across both slots for a console.
 			var price := preload("res://first_person/hud.gd").money(item.price)
 			var paper_width := .107 if price.length()<=4 else .139
+			art.box(price_pos-Vector3.BACK*.006,Vector3(paper_width+.013,.041,.003),Art.METAL)
 			art.box(price_pos-Vector3.BACK*.004,Vector3(paper_width,.036,.005),Art.WHITE)
+			for side in [-1,1]:
+				art.box(price_pos+Vector3(side*paper_width*.5,0,-.002),Vector3(.005,.036,.004),Interior.SHELF)
 			art.sign_text(price_pos,price,.034 if price.length()<=4 else .026,Art.INK).name = "Ticket"+id
 			if data.get("hold",{}).get("unit")==id:
 				var tab := price_pos+Vector3(0,.043,.004)
@@ -340,13 +364,16 @@ func sync(data: Dictionary):
 		key += str([copy.price,copy.get("condition",""),copy.get("variant",{})])
 	if key != carrying_key:
 		var pickup = carrying_key==""
+		var keep_reverse = held and held.get_meta("unit_id")==data.carried and flipped
 		carrying_key = key
 		if held:
+			if turn: turn.kill()
+			turn = null
 			held.queue_free()
 			held = null
 		if key != "":
 			var item = data.items[data.carried]
-			flipped = false
+			flipped = keep_reverse
 			held = Art.unit(item)
 			held.set_meta("unit_id",data.carried)
 			camera.add_child(held)
@@ -355,13 +382,13 @@ func sync(data: Dictionary):
 				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			frame_hand()
 			if hand_tween: hand_tween.kill()
-			lift = .18 if pickup else 0
+			lift = .18 if pickup and not reduced_motion else 0
 			hand_tween = create_tween()
 			hand_tween.tween_property(self,"lift",0.0,.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 func add_hand(console: bool):
-	preload("res://first_person/hand.gd").attach(held, console, sleeve)
+	preload("res://first_person/hand.gd").attach(held, console, sleeve, false, left_grip)
 
 
 func frame_hand():
@@ -380,9 +407,23 @@ func frame_hand():
 			distance = maxf(distance,(1.19 if console else .72)/projection)
 			offset = projection*distance*(.274 if console else .29)
 			carry_height = -.005 if aspect>1.75 else -.015
-		held.position = Vector3(offset,carry_height,-distance)
-		held.rotation = Vector3(-.15,-.33 if aspect>=.8 else -.1,-.11)
-		held.rotation.y += PI if flipped else 0.0
+		var side := -1.0 if left_grip else 1.0
+		held.position = Vector3(side*offset,carry_height,-distance)
+		held.rotation = Vector3(-.15,side*(-.28 if aspect>=.8 else -.1),-.11*side)
+		held.rotation.y += side*PI if flipped else 0.0
+
+
+func handling(left: bool, slow: bool):
+	if left_grip == left and reduced_motion == slow: return
+	left_grip = left
+	reduced_motion = slow
+	if held:
+		if turn: turn.kill()
+		turn = null
+		if hand_tween: hand_tween.kill()
+		lift = 0
+		held.get_node("Grip").scale.x = -1 if left else 1
+		frame_hand()
 
 
 func owner(name_tag: String, color: Color, shop_name: String):
@@ -397,10 +438,13 @@ func owner(name_tag: String, color: Color, shop_name: String):
 
 func flip():
 	if not held: return
-	if turn and turn.is_running(): return
+	if turn and turn.is_valid() and turn.is_running(): return
 	flipped = not flipped
+	if reduced_motion:
+		frame_hand()
+		return
 	turn = held.create_tween()
-	turn.tween_property(held,"rotation:y",held.rotation.y+(PI if flipped else -PI),.34).set_trans(Tween.TRANS_SINE)
+	turn.tween_property(held,"rotation:y",held.rotation.y+(PI if flipped != left_grip else -PI),.34).set_trans(Tween.TRANS_SINE)
 
 
 func scan(package: Node3D, source: Node3D = null):
@@ -409,12 +453,12 @@ func scan(package: Node3D, source: Node3D = null):
 	var level := 1.102 + float(package.get_meta("half_depth",.0095))
 	var on_glass := Interior.TILL+Vector3(0,level,0)
 	var face_up := Basis.from_euler(Vector3(-PI/2,-PI/2,0))
-	if not source:
+	if not source or reduced_motion:
 		# A load restores the result without replaying the customer's release.
 		package.transform = Transform3D(face_up,on_glass)
 		return
 	package.global_transform = source.global_transform
-	preload("res://first_person/hand.gd").attach(package,package.has_meta("console"),sleeve,true)
+	preload("res://first_person/hand.gd").attach(package,package.has_meta("console"),sleeve,true,left_grip)
 	var pass_over := package.create_tween()
 	var grip := package.get_node("Grip")
 	# Rotate at the wrist so the sleeve extends back to the player through

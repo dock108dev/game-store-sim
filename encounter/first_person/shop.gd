@@ -116,6 +116,7 @@ func rebuild_floor():
 func apply_owner():
 	var options = store.data.settings
 	var color = {"Teal":"156463","Navy":"22355c","Rust":"aa492e"}.get(options.sleeve,"156463")
+	shop.handling(options.left, options.slow)
 	shop.owner(options.badge, Color(color), options.sign)
 
 
@@ -139,6 +140,7 @@ func restore_scan():
 	crowd.scanning_id = id
 	scan_case = Node3D.new()
 	add_child(scan_case)
+	var stack_height := 1.013
 	for i in buyer.scanned:
 		var key = buyer.basket[i]
 		var model := Art.unit(d.items[key])
@@ -149,7 +151,9 @@ func restore_scan():
 		else:
 			# Place earlier scans beside the scanner until the player pays.
 			model.rotation = Vector3(-PI/2,-PI/2,0)
-			model.position = Interior.TILL+Vector3(.08,1.013+float(model.get_meta("half_depth")), .365+i*.188)
+			var depth := float(model.get_meta("half_depth"))
+			model.position = Interior.TILL+Vector3(-.315,stack_height+depth,-.308)
+			stack_height += 2*depth+.003
 	var total := 0
 	for i in buyer.scanned:
 		total += d.items[buyer.basket[i]].price
@@ -215,9 +219,13 @@ func refresh():
 	if physical!=placed:
 		shop.sync(store.data)
 		placed = physical.duplicate(true)
+	crowd.reduced_motion = d.settings.slow
 	crowd.people(visitors.people(),0.0)
+	if receipt.begins_with("PAID ") and d.queue and d.customers[d.queue.front()].settled:
+		receipt = ""
 	shop.terminal.get_node("Calendar").text = Store.Campaign.poster(store)
 	shop.terminal.text = receipt if receipt else "REPLAY POS\n"+HUD.money(store.data.cash)
+	shop.register_feedback(scan_case != null,receipt.begins_with("PAID "))
 	cache = status()
 	refresh_hud()
 
@@ -845,10 +853,11 @@ func dispatch(cmd: String, arg: String):
 				apply_owner()
 			elif opts.has(arg):
 				opts[arg] = not opts[arg]
+				shop.handling(opts.left,opts.slow)
 			keep = true
 		"pin":
 			ok = store.pin(arg)
-			if ok: msg = "Promised to "+arg+"  •  Day "+str(d.hold.day)
+			if ok and hud.page!="Trade-in": msg = "Promised to "+arg+"  •  Day "+str(d.hold.day)
 			keep = true
 		"ask":
 			if d.customers.has(arg): d.customers[arg].asked = true

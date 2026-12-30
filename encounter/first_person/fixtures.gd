@@ -210,6 +210,49 @@ static func jacket_ink(v: Dictionary) -> Color:
 	return WHITE
 
 
+# The paper jacket sits inside a moulded rim. Chamfers catch light as
+# the copy turns, without a transparent second shell or another draw.
+func clamshell(shell: Color, half: float, depth: float):
+	var h := .099
+	var lip := .0018
+	var ink := surface(null)
+	box(Vector3.ZERO,Vector3(half*2,h*2,depth*2-lip*2),shell)
+	for side in [-1,1]:
+		var z: float = (depth-lip*.5)*side
+		var top := Vector3.RIGHT*(half*2-lip)
+		var edge := Vector3.UP*(h*2-lip)
+		var dz: Vector3 = Vector3.BACK*lip*side
+		for end in [-1,1]:
+			face(ink,Vector3(0,end*(h-lip*.5),z),top*side,
+				(Vector3.UP-dz*end/lip)*lip,shell.lightened(.19))
+			face(ink,Vector3(end*(half-lip*.5),0,z),
+				(Vector3.RIGHT*lip-dz*end)*side,edge,shell.lightened(.1))
+		face(ink,Vector3(0,0,depth*side),Vector3.RIGHT*(half-lip)*2*side,
+			Vector3.UP*(h-lip)*2,shell)
+	# Exposed page split on the opening side, two catches and hinge knuckles.
+	face(ink,Vector3(half+.0001,0,0),Vector3.FORWARD*.002,Vector3.UP*.195,Color("090b15"))
+	for side in [-1,1]:
+		box(Vector3(half,.068*side,0),Vector3(.001,.017,.005),shell.lightened(.17))
+		box(Vector3(-half,.083*side,0),Vector3(.001,.022,.015),shell.lightened(.14))
+		face(ink,Vector3(side*(half-.002),0,depth+.0003),
+			Vector3.RIGHT*.001,Vector3.UP*.187,Color("8592a2"))
+	for i in 3:
+		face(ink,Vector3(-half-.0002,.065-i*.004,0),Vector3.BACK*.013,Vector3.UP*.002,
+			[RED,YELLOW,WHITE][i])
+
+
+func jacket_back(product: String):
+	# Two cropped details from this title's own print sheet.
+	var uv := region(product)
+	var stock := sleeve(product)
+	for i in 2:
+		var pos := Vector3(-.032+i*.064,-.028,.001)
+		box(pos,Vector3(.061,.036,.0006),WHITE)
+		var inset := Rect2(uv.position+uv.size*Vector2(.08+i*.43,.48+i*.16),uv.size*Vector2(.39,.18))
+		print_face(pos+Vector3.BACK*.0005,Vector2(.058,.033),stock,inset)
+	face(surface(null),local*Vector3(0,-.05,.001),local.basis.x*.125,local.basis.y*.002,YELLOW)
+
+
 static func make_case(product: String, tag := "", used := false, condition := "good", variant := {}) -> Node3D:
 	var node = Node3D.new()
 	var art = new(node)
@@ -228,7 +271,10 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 	if wide:
 		node.set_meta("console",true)
 	var title: String = info.name
-	art.box(Vector3.ZERO,Vector3(half*2,.198,depth*2),shell)
+	if info.type=="Game":
+		art.clamshell(shell,half,depth)
+	else:
+		art.box(Vector3.ZERO,Vector3(half*2,.198,depth*2),shell)
 	if wide:
 		art.sign_text(Vector3(-.082,.035,.061),platform,.059,WHITE,true)
 		if product == "arc":
@@ -281,14 +327,20 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 		var bar := Vector3((i-.5)*.064,.006,.001)
 		art.box(bar,Vector3(.058,.029,.001),INK)
 		art.sign_text(bar+Vector3(0,0,.001),platform if not i else (info.model if info.model else "NTSC"),.013,YELLOW)
-	for i in 4:
-		art.box(Vector3(-.009,-.024-i*.006,.001),Vector3(.081 if i==3 else .108,.002,.001),METAL)
+	if info.type=="Game":
+		art.jacket_back(product)
+	else:
+		for i in 4:
+			art.box(Vector3(-.009,-.024-i*.006,.001),Vector3(.081 if i==3 else .108,.002,.001),METAL)
 	art.sign_text(Vector3(-.038,-.071,.001),"© 2003",.008)
 	var label_x := .094 if wide else .028
 	art.box(Vector3(label_x,-.071,.001),Vector3(.064,.036,.001),WHITE)
-	for i in 18:
-		var stripe := .001 if ((i+product.length())%3) else .002
-		art.box(Vector3(label_x-.025+i*.003,-.07,.002),Vector3(stripe,.026,.001),INK)
+	# A product-specific printed pattern, independent of the edition number.
+	var code := product.hash()
+	for i in 22:
+		var stripe := .001 if (code >> i)&1 else .0019
+		var bar: Vector3 = art.local*Vector3(label_x-.02625+i*.0025,-.071,.002)
+		art.face(art.surface(null),bar,art.local.basis.x*stripe,art.local.basis.y*(.03 if i in [0,2,19,21] else .025),INK)
 	art.at(Vector3(0,0,depth+.001))
 	if variant:
 		# Foil tab on the upper edge, above the printed title.
@@ -321,13 +373,22 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 		# the accessory title above it and the wear along the left edge.
 		var pos := Vector3(.076,-.059,0) if wide else Vector3(.021,-.078,0)
 		var sticker := Basis(Vector3.BACK,.085)
-		art.box(pos,Vector3(.079,.029,.001),Color("ffdb70"),sticker)
+		art.box(pos-Vector3.BACK*.0005,Vector3(.081,.031,.0004),INK,sticker)
+		art.box(pos,Vector3(.079,.029,.001),Color("ffdf78"),sticker)
+		# Perforated paper edge from the shop's price gun.
+		for row in [-1,1]:
+			for mark in 5:
+				art.face(art.surface(null),art.local*(pos+sticker*Vector3((mark-2)*.012,row*.013,.0007)),
+					sticker.x*.004,sticker.y*.0007,Color("b07d32"))
 		for side in [-1,1]:
 			art.box(pos+sticker*Vector3(.036*side,0,.0006),Vector3(.002,.029,.0002),RED,sticker)
 		var amount := art.sign_text(pos+Vector3.BACK*.001,tag,.016 if tag.length()>6 else .019,INK)
 		amount.name = "Price"
 		amount.basis *= sticker
-	if used and not variant:
+	if used and variant:
+		art.box(Vector3(-.045,-.074,.002),Vector3(.042,.017,.001),RED)
+		art.sign_text(Vector3(-.045,-.074,.003),"USED",.011,WHITE)
+	elif used:
 		art.box(Vector3(-half+.034,.068,0),Vector3(.065,.028,.001),RED)
 		art.sign_text(Vector3(-half+.034,.068,.001),"USED\n"+condition.to_upper(),.009)
 	if used:

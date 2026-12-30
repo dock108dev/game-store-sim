@@ -42,6 +42,7 @@ var large := false
 var contrast := false
 var clock: Label
 var preview_id := ""
+var show_details := false
 
 
 func _ink(tint: Color) -> Color:
@@ -146,6 +147,10 @@ func activate(b: Button, cmd: String, arg: String):
 	if not b.is_visible_in_tree() or b.disabled:
 		return
 	if cmd == "estimate": return
+	if cmd == "inspect" and page=="Trade-in":
+		show_details = not show_details
+		show_page(page)
+		return
 	if cmd == "filter" and page == "Supplier":
 		if supplier_filter != arg:
 			supplier_filter = arg
@@ -166,11 +171,16 @@ func activate(b: Button, cmd: String, arg: String):
 	action.emit(cmd,arg)
 
 
+func target_size() -> float:
+	# Narrow viewports can shrink one canvas unit below one logical pixel.
+	return maxf(44,ceilf(44/get_global_transform_with_canvas().get_scale().x))
+
+
 func button(node: Node, value: String, cmd: String, arg := "", highlight := false) -> Button:
 	var b = Button.new()
 	b.text = value
 	b.name = cmd + "_" + arg
-	b.custom_minimum_size = Vector2(44,44)
+	b.custom_minimum_size = Vector2.ONE*target_size()
 	b.add_theme_font_override("font",bold)
 	b.add_theme_font_size_override("font_size",(15 if narrow else 16) + (2 if large else 0))
 	var base = GOLD if highlight else (Color("183249") if contrast or page=="Tabletop" else Color("28416260"))
@@ -224,7 +234,7 @@ func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 	var edge = 10 if narrow or tight else 14
 	var top = row(main,false,6)
 	set_place(top,edge,edge,size.x-2*edge,44)
-	var strip = row(card(top,7),narrow,2 if narrow else 16)
+	var strip = row(card(top,5),narrow,1 if narrow else 10)
 	var day = row(strip,false,9)
 	text(day,"Day %d"%d.day,15,WHITE,true)
 	clock = text(day,phase_name(),15,SKY)
@@ -243,9 +253,11 @@ func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 		button(nav,"Supplier","page","Supplier")
 		if d.day>1: button(nav,"Upgrades","page","Upgrades")
 	button(nav,"Unsaved\nDesk" if no_save else "Desk","page","Desk",no_save)
-	var contents = card(main,6)
+	var contents = card(main,4)
 	var col = row(contents,true,4)
-	var w = minf(size.x-2*edge,372 if d.carried else 394)
+	var w = minf(size.x-2*edge,350 if d.carried else 372)
+	if not d.carried and d.phase=="prep" and count_at("box") and not d.event and not d.hold:
+		w = 226 if large else 200
 	if travel:
 		w = 150
 		primary = button(col,"Stop walking","stop")
@@ -333,11 +345,11 @@ func prep(col: BoxContainer):
 		primary.size_flags_horizontal = SIZE_EXPAND_FILL
 		return
 	if copies:
-		primary = button(col,"Unpack delivery · %d %s"%[copies,"item" if copies==1 else "items"],"receive","",true)
+		primary = button(col,"Unpack delivery · %d"%copies,"receive","",true)
 		return
 	var line = row(col)
 	if d.day==1 and d.settings.hints and not occupied:
-		note(line,"Start with Curb Circuit 02 · Try $20",WHITE)
+		note(line,"Curb Circuit 02 · Guide $20",WHITE)
 	else:
 		note(line,"%d on display · %d in back"%[occupied,remaining],SKY)
 		if occupied>=store.capacity(): text(line,"Full",15,GOLD)
@@ -396,7 +408,7 @@ func trading(col: BoxContainer, scanning: bool):
 	note(title,status,WHITE)
 	if first and scanning:
 		var credit = store.credit_tender(first)
-		text(title,money(credit)+" credit" if credit else "Scanned",14,MINT,true)
+		text(title,money(credit)+" credit" if credit else "Unpaid",14,GOLD,true)
 	var actions = row(col)
 	if first and first.settled:
 		var scan = "Scan " + money(first.offer)
@@ -480,8 +492,9 @@ func position_alert():
 	var w = minf(space-22,alert.get_theme_font("font").get_string_size(alert.text,HORIZONTAL_ALIGNMENT_LEFT,-1,alert.get_theme_font_size("font_size")).x+28)
 	var y = 76.0
 	if page and not side_panel():
-		# Keep order confirmations clear of the catalog tabs and first row.
-		y = 6 if size.y>=816 else size.y-54
+		# Keep errors above a conversation's fixed tender strip and short
+		# order confirmations below the supplier tabs.
+		y = 6 if size.y>=816 or page in ["Trade-in","Customer"] else size.y-54
 	set_place(alert,(space-w)*.5,y,w,38)
 	alert.move_to_front()
 
@@ -504,6 +517,8 @@ func hide_page():
 
 
 func show_page(which: String, keep := false):
+	if which == "Trade-in" and page != which:
+		show_details = false
 	if which == "Supplier" and page != which:
 		supplier_filter = "All"
 	# A resize can rebuild twice before either panel has its scroll range.
@@ -564,31 +579,35 @@ func _build_page(which: String, keep: bool):
 		overlay.color = Color("08122f44")
 		Workbench.pocket(self)
 		return
-	var panel = card(overlay,13,Color("132039"))
+	var person = which in ["Trade-in","Customer"]
+	if person: overlay.color = Color("07173018")
+	var panel = card(overlay,10,Color("132039"))
 	var w = minf(size.x-20,DOCK_WIDTH)
 	var h = minf(size.y-26,716 if narrow else 644)
-	var person = which in ["Trade-in","Customer"]
 	if which in ["Report","Recover","Load shop","Restart","Replay week","Refund","Exchange","Close","Open","Bundles"]:
 		h = minf(h,504 if which=="Report" else 374)
 	if person and side_panel():
-		w = minf(w,size.x-DOCK_MARGIN-180)
+		w = minf(426 if large else 398,size.x-DOCK_MARGIN-180)
 	elif person and size.y>=540:
 		# Keep the seller above the sheet even at large type. Scroll the terms.
 		h = minf(h,size.y-168)
 	if person and narrow:
 		h = minf(h,624 if large or (which=="Trade-in" and store.data.seller.variant) else 532)
-	var top = size.y-h-12 if person and not side_panel() else (size.y-h)*.5
+	var top = size.y-h-12 if person else (size.y-h)*.5
 	set_place(panel,size.x-w-DOCK_MARGIN if side_panel() else (size.x-w)*.5,top,w,h)
 	if person and (side_panel() or top>120):
 		Workbench.conversation(self,which=="Trade-in",panel.position)
-	var gap = 4 if person and h<530 else 7
+	var gap = 4 if person else 6
 	var layout = row(panel,true,gap)
 	var title = row(layout)
-	note(title,{"Replay week":"Restart this week?","Report":"Closing time","Recover":"Restore a backup?"}.get(which,which),GOLD,18)
-	# Keep irreversible trade controls outside the scrolling offer area.
-	# The same positions are reserved before and after any counteroffer.
+	var heading = {"Replay week":"Restart this week?","Report":"Closing time","Recover":"Restore a backup?"}.get(which,which)
 	var quoting = which=="Trade-in" and not store.data.seller.unsafe
-	if quoting: button(title,"Pass","refuse")
+	if which=="Trade-in": heading = store.data.seller.name
+	if which=="Customer" and store.data.queue:
+		heading = store.data.customers[store.data.queue.front()].name
+	note(title,heading,GOLD,19)
+	if quoting and simple_trade():
+		button(title,"Less" if show_details else "Inspect","inspect")
 	if which != "Load shop": button(title,"Back","back")
 	if which == "Supplier":
 		var tabs = row(layout,false,4)
@@ -606,22 +625,42 @@ func _build_page(which: String, keep: bool):
 	pages(which)
 	if quoting:
 		var seller = store.data.seller
-		# Reserve the same strip even before agreement. A second tap on
-		# any old offer must never land on Pay, Credit or Pass.
-		var tender = row(layout)
-		tender.custom_minimum_size.y = 68 if seller.parts else 44
+		# Keep every bid above the entire tender and refusal strip, even
+		# while details expand, a quote shrinks or a long list scrolls.
+		var tender = row(layout,false,4)
+		tender.custom_minimum_size.y = 68 if seller.parts else target_size()
 		if seller.status=="accepted":
 			var cash = button(tender,"Pay "+money(seller.accepted+seller.parts),"purchase","",true)
 			var cost = "\n+ "+money(seller.parts)+" cash" if seller.parts else ""
 			var credit = button(tender,money(store.credit_bid())+" credit"+cost,"credit")
 			for control in [cash,credit]:
 				control.size_flags_horizontal = SIZE_EXPAND_FILL
-			if seller.parts > store.data.cash: note(list,"Not enough cash for parts.",RED)
-			credit.disabled = seller.parts > store.data.cash
-			cash.disabled = seller.accepted+seller.parts > store.data.cash
+			var full = store.data.items.size() >= store.MAX_COPIES
+			credit.disabled = full or seller.parts > store.data.cash
+			cash.disabled = full or seller.accepted+seller.parts > store.data.cash
+			if full: note(list,"Storage full.",RED)
+			elif credit.disabled: note(list,"Not enough cash for parts.",RED)
+			elif cash.disabled: note(list,"Short "+money(seller.accepted+seller.parts-store.data.cash)+" in cash.",RED)
 		else:
-			note(tender,"Cash "+money(store.data.cash)+" · Ready to sell tomorrow",SKY)
+			note(tender,"Cash "+money(store.data.cash)+" · Ready tomorrow",SKY)
+		button(tender,"Pass","refuse")
+	list.minimum_size_changed.connect(_fit_page.bind(panel,w,h,person))
+	_fit_page.call_deferred(panel,w,h,person)
 	position_alert()
+
+
+func _fit_page(panel: PanelContainer, width: float, limit: float, person: bool):
+	# Wrapped labels publish their final minimum only after receiving a
+	# width. The outer minimum includes chrome but not the scroll content.
+	if not is_instance_valid(panel) or panel.is_queued_for_deletion() or panel.get_parent()!=overlay:
+		return
+	panel.size = Vector2(width,minf(limit,panel.get_combined_minimum_size().y+list.get_combined_minimum_size().y))
+	panel.position.y = size.y-panel.size.y-12 if person else floorf((size.y-panel.size.y)*.5)
+
+
+func simple_trade() -> bool:
+	var seller = store.data.seller
+	return not seller.variant and not seller.parts and not seller.unsafe and store.catalog[seller.product].type=="Game" and store.catalog[seller.product].platform!="Zip"
 
 
 func show_preview():
@@ -681,7 +720,7 @@ func item_card(product: String, detail: String) -> VBoxContainer:
 func settings_page():
 	var options = {
 		"badge":"Badge", "sign":"Shop sign", "sleeve":"Sleeve", "hints":"First-sale hints",
-		"left":"Left-handed controls", "assist":"Aim assist", "slow":"Slow camera",
+		"left":"Left-handed controls", "assist":"Aim assist", "slow":"Slow camera & reduce motion",
 		"large":"Large text", "contrast":"High contrast", "mute":"Mute", "haptic":"Haptics"
 	}
 	for key in options:
@@ -752,7 +791,6 @@ func customer_page():
 		return
 	var id = d.queue.front()
 	var c = d.customers[id]
-	note(list,c.name+"  •  "+store.catalog[c.product].name,GOLD,18)
 	var profile = store.Regulars.conversation(store,c)
 	if d.items[c.item].product != c.product:
 		note(list,"Taking "+store.catalog[d.items[c.item].product].name+" instead of "+store.catalog[c.product].name,GOLD)
@@ -1199,12 +1237,19 @@ func pages(which: String):
 		"Trade-in":
 			var seller = d.seller
 			var item = store.catalog[seller.product]
-			var detail = "%s · %s · %s"%[seller.name,item.platform,seller.condition.capitalize()]
+			if seller.status=="counter":
+				note(list,"“Could you do %s?”"%money(store.bid_choices().front()),WHITE,19)
+			var detail = "%s · %s"%[item.platform,seller.condition.capitalize()]
 			if seller.variant:
-				detail = seller.name+" · "+("First print" if seller.variant.printing==1 else "Reissue")
-				if seller.variant.confidence=="Unverified": detail = seller.name+" · Unverified printing"
+				detail = "First print" if seller.variant.printing==1 else "Reissue"
+				if seller.variant.confidence=="Unverified": detail = "Unverified printing"
 				if seller.variant.seal: detail += " · Sealed"
-			item_card(seller.product,detail+"\nAsking "+money(seller.asking)+" · Guide "+money(seller.resale))
+			var pricing = "Ask "+money(seller.asking)+" · Guide "+money(seller.resale)
+			if simple_trade():
+				note(list,item.name+" · Used · Tested · "+seller.condition.capitalize(),SKY)
+				if seller.status=="ready" or show_details: note(list,pricing)
+			else:
+				item_card(seller.product,detail+"\n"+pricing)
 			if seller.variant:
 				if d.day == 2 and seller.status == "ready":
 					var early = seller.variant.printing == 1
@@ -1244,7 +1289,7 @@ func pages(which: String):
 				note(list,"Boot passed. "+condition[seller.condition]+" Replacement case costs "+money(seller.parts)+".",WHITE)
 				if seller.asking + seller.parts > seller.resale:
 					note(list,"At asking price you lose "+money(seller.asking + seller.parts - seller.resale)+" even at guide.",RED)
-			else:
+			elif not simple_trade() or show_details:
 				note(list,"Boot passed. "+condition.get(seller.condition,"Check contents."),WHITE)
 			if d.day > 28 and seller.name == "Morgan":
 				if d.history.get(store.MORGAN_TRADE) == "lost":
@@ -1257,13 +1302,14 @@ func pages(which: String):
 				note(list,"I saw one listed for twice this. My cousin says it’s original.",GOLD)
 			elif d.day > 28 and seller.name == "Sam":
 				note(list,"The last bus is due. Cash now beats waiting for a better deal.",MINT)
-			if seller.status=="ready": note(list,"Sam may counter once." if seller.name=="Sam" else "A low offer could end the deal.",GOLD)
+			if seller.status=="ready" and seller.name!="Sam":
+				note(list,"A low offer could end the deal.",GOLD)
 			if d.day == 1 and seller.product == "curb":
 				if d.hold.get("name")=="Blair":
-					note(list,"Promised to Blair • Buy a working Curb, then display it tomorrow for $16 or less.",MINT)
+					note(list,"Promised · Blair tomorrow, $16 max",MINT)
 				elif not d.hold:
-					note(list,"Blair • Tomorrow I can pay $16 for a tested Curb. Can you save me this one?",GOLD)
-					button(list,"Promise Blair a copy","pin","Blair")
+					note(list,"Blair · Tested Curb tomorrow, $16 max. Miss it and lose 2 rep.",GOLD)
+					button(list,"Promise Blair","pin","Blair")
 			match seller.status:
 				"ready":
 					var bids = store.bid_choices()
@@ -1274,11 +1320,10 @@ func pages(which: String):
 						button(line,"Offer "+money(bids[i]),"offer",str(bids[i])).size_flags_horizontal = SIZE_EXPAND_FILL
 				"counter":
 					var counter = store.bid_choices().front()
-					note(list,"“Could you do %s?”"%money(counter),GOLD,18)
 					button(list,"Accept "+money(counter),"offer",str(counter),true)
 				"accepted":
-					note(list,"Agreed · %s for %s"%[money(seller.accepted),seller.name],MINT,17)
-					note(list,"Cash "+money(d.cash)+" · Ready tomorrow")
+					note(list,"Agreed "+money(seller.accepted)+" · Ready tomorrow",MINT,17)
+					note(list,"Cash "+money(d.cash))
 					if seller.parts: note(list,"Both choices include "+money(seller.parts)+" in cash for parts.",GOLD)
 			if seller.variant:
 				note(section(),store.Provenance.describe(seller.variant))

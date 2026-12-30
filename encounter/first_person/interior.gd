@@ -17,6 +17,7 @@ var posters: bool
 var signs: bool
 var remodeled: bool
 var screen: Label3D
+var register := preload("res://first_person/register.gd").new()
 var sign: Label3D
 var badge: Label3D
 
@@ -403,8 +404,13 @@ func rack(index: int, title: String, col: Color):
 	if index == 6:
 		for height in [.9,1.2]:
 			box(Vector3(0,height,.274),Vector3(.74,.032,.019),RED)
-	# Recessed plinth with a brushed, scuffed steel kick plate.
-	box(Vector3(0,.055,.014),Vector3(width-.054,.11,.44),INK)
+	# Adjustable levelling feet under a recessed, scuffed steel kick plate.
+	for side in [-1,1]:
+		for end in [-1,1]:
+			var foot := Vector3(.303*side,.012,.014+.178*end)
+			box(foot,Vector3(.074,.024,.074),INK)
+			box(foot+Vector3.UP*.027,Vector3(.037,.033,.037),METAL)
+	box(Vector3(0,.075,.014),Vector3(width-.054,.06,.44),INK)
 	box(Vector3(0,.411,.015),Vector3(width,.652,.456),SHELF)
 	box(Vector3(0,.167,.247),Vector3(width-.004,.146,.012),METAL)
 	print_face(Vector3(0,.167,.254),Vector2(.753,.144),BAY_ART,Rect2(.002,.803,.996,.193))
@@ -438,8 +444,9 @@ func rack(index: int, title: String, col: Color):
 	box(Vector3(0,1.083,-.08),Vector3(.74,.74,.192),INK)
 	for i in 15:
 		var y := .753+i*.044
-		box(Vector3(0,y,.018),Vector3(.713,.039,.016),Color("384455"))
-		box(Vector3(0,y+.017,.027),Vector3(.71,.003,.005),Color("62758a"))
+		var shade := .33 if i in [7,8,14] else .15 if i in [6,13] else .0
+		box(Vector3(0,y,.018),Vector3(.713,.039,.016),Color("57677c").darkened(shade))
+		box(Vector3(0,y+.017,.027),Vector3(.71,.003,.005),Color("7994a6").darkened(shade))
 	for side in [-1,1]:
 		var x: float = side*.36
 		box(Vector3(x,1.059,-.042),Vector3(.034,.64,.286),METAL)
@@ -456,13 +463,20 @@ func rack(index: int, title: String, col: Color):
 	sign_text(Vector3(0,1.501,.188),title,.062,WHITE,true)
 	for y in [1.414,1.585]:
 		box(Vector3(0,y,.171),Vector3(width,.01,.035),METAL)
+	# Snap-in plastic end caps hold the two edges of the printed insert.
+	for side in [-1,1]:
+		box(Vector3(.352*side,1.502,.186),Vector3(.041,.148,.012),SHELF)
+		box(Vector3(.333*side,1.502,.19),Vector3(.005,.141,.008),METAL)
+		for dy in [-.05,.05]:
+			box(Vector3(.352*side,1.502+dy,.194),Vector3(.012,.012,.004),METAL)
+		box(Vector3(.245*side,1.388,.194),Vector3(.148,.009,.008),WHITE)
 	for row in 2:
 		var first := index*8+row*4
 		var pos := slot_position(first)-origin
 		var y := pos.y-.108
 		var z := pos.z+RAIL
 		box(Vector3(0,y,z*.5),Vector3(width-.013,.018,z),SHELF)
-		box(Vector3(0,y+.011,z*.5),Vector3(.675,.004,z-.022),INK)
+		box(Vector3(0,y+.011,z*.5),Vector3(.675,.004,z-.022),Color("435267"))
 		# Flanged brackets stay outside the 680 mm usable width.
 		for side in [-1,1]:
 			var x: float = .354*side
@@ -471,14 +485,21 @@ func rack(index: int, title: String, col: Color):
 			box(Vector3(x,y-.049,z-length*.5-.008),Vector3(.011,.012,length),
 				SHELF,Basis(Vector3.RIGHT,-atan(.06/length)))
 			box(Vector3(x,y-.05,.102),Vector3(.028,.088,.022),METAL)
+			box(Vector3(x,y+.004,z-.063),Vector3(.026,.037,.136),SHELF)
+			box(Vector3(x,y+.026,z-.063),Vector3(.026,.007,.136),METAL)
+			box(Vector3(x,y-.003,z+.008),Vector3(.039,.055,.02),SHELF)
+			box(Vector3(x,y-.003,z+.02),Vector3(.015,.015,.007),METAL)
 		# Continuous shelf, no centre dividers to intersect a double-width box.
 		for n in 4:
 			if index == 4 and n==3: continue
 			var x := (slot_position(first+n)-origin).x
+			# Flush felt pads also support consoles spanning a pair of pockets.
+			face(surface(null),local*Vector3(x,y+.014,z-.084),
+				local.basis.x*.156,-local.basis.z*.136,INK)
 			for dx in [-.056,.056]:
-				box(Vector3(x+dx,y+.013,z-.083),Vector3(.005,.005,.143),METAL)
-				box(Vector3(x+dx,y+.022,z-.012),Vector3(.005,.02,.005),METAL)
-			box(Vector3(x,y+.032,z-.012),Vector3(.116,.005,.005),METAL)
+				box(Vector3(x+dx,y+.013,z-.083),Vector3(.006,.005,.143),METAL)
+				box(Vector3(x+dx,y+.022,z-.012),Vector3(.006,.02,.006),METAL)
+			box(Vector3(x,y+.032,z-.012),Vector3(.116,.005,.006),METAL)
 		# Empty clips stay bare. Floor.sync inserts one ticket per stocked item.
 		box(Vector3(0,y-.006,z+.007),Vector3(width-.005,.042,.012),INK)
 		for dy in [-.029,.018]:
@@ -489,19 +510,43 @@ func rack(index: int, title: String, col: Color):
 func receiving():
 	at(TABLE)
 	shadow(parent,TABLE,Vector2(3.6,2.48),.82)
-	box(Vector3(0,.44,0),Vector3(1.46,.88,.79),SHELF)
-	box(Vector3(0,.45,.4),Vector3(1.36,.75,.028),INK)
-	sign_text(Vector3(0,.57,.42),"DELIVERIES",.163,WHITE,true)
+	# Steel bench with inset rubber feet, a low shelf and file drawers.
+	for side in [-1,1]:
+		var x: float = .69*side
+		for end in [-1,1]:
+			var post := Vector3(x,.45,.37*end)
+			box(post,Vector3(.083,.85,.081),SHELF)
+			box(post+Vector3(x*.052,0,0),Vector3(.016,.84,.074),METAL)
+			box(post-Vector3.UP*.429,Vector3(.102,.044,.101),INK)
+			for y in [-.21,.341]:
+				box(post+Vector3(0,y,.044*end),Vector3(.024,.024,.009),METAL)
+		box(Vector3(x,.228,0),Vector3(.072,.089,.696),SHELF)
+		box(Vector3(.32*side,.372,.372),Vector3(.615,.244,.043),SHELF)
+		box(Vector3(.32*side,.392,.398),Vector3(.211,.054,.013),INK)
+		box(Vector3(.32*side,.41,.409),Vector3(.218,.019,.019),METAL)
+	box(Vector3(0,.235,0),Vector3(1.32,.072,.801),INK)
+	box(Vector3(0,.236,.404),Vector3(1.32,.025,.011),METAL)
+	box(Vector3(0,.541,0),Vector3(1.315,.631,.744),INK)
+	box(Vector3(0,.68,.38),Vector3(1.292,.32,.026),Color("334557"))
+	box(Vector3(0,.68,.396),Vector3(1.076,.249,.01),TRIM)
+	box(Vector3(0,.68,.402),Vector3(1.05,.222,.007),TEAL)
+	sign_text(Vector3(0,.68,.409),"DELIVERIES",.132,WHITE,true)
 	if signs:
 		for i in 3:
-			box(Vector3(0,.23+.055*i,.424),Vector3(1.37,.032,.008),RED if i==2 else YELLOW)
+			box(Vector3(0,.267+.014*i,.399),Vector3(1.25,.01,.008),RED if i==2 else YELLOW)
 	box(Vector3(0,.916,0),Vector3(1.62,.1,.94),WOOD)
 	countertop(Vector3(0,.967,0),Vector2(1.62,.94))
-	for x in [-.657,.657]:
-		box(Vector3(x,.45,.443),Vector3(.04,.79,.03),METAL)
-	for x in [-.69,.69]:
-		for y in [.16,.785]:
-			box(Vector3(x,y,.453),Vector3(.01,.014,.012),SHELF)
+	# A carbon-copy receiving book clear of both cartons and the largest box.
+	at(TABLE+Vector3(.46,.968,.28),-.15)
+	box(Vector3(0,.007,0),Vector3(.252,.014,.295),INK)
+	box(Vector3(0,.016,0),Vector3(.234,.008,.285),Color("80bdcd"))
+	box(Vector3(0,.021,0),Vector3(.224,.002,.282),WHITE)
+	box(Vector3(0,.023,-.096),Vector3(.191,.002,.033),TEAL)
+	for i in 6:
+		face(surface(null),local*Vector3(0,.024,-.043+i*.026),
+			local.basis.x*.191,-local.basis.z*.003,Color("7a93a9"))
+	box(Vector3(-.139,.006,0),Vector3(.013,.012,.157),BLUE,Basis(Vector3.UP,.09))
+	box(Vector3(-.144,.007,-.057),Vector3(.016,.014,.05),INK,Basis(Vector3.UP,.09))
 
 
 func counter():
@@ -536,7 +581,22 @@ func counter():
 		box(Vector3(0,0,.033),Vector3(.54,.217,.009),TEAL)
 		sign_text(Vector3(0,.001,.04),"CHECKOUT",.084,WHITE,true)
 	at(TILL,-PI/2)
-	screen = preload("res://first_person/register.gd").new().build(self)
+	screen = register.build(self)
+	# Anti-static inspection mat with moulded parts wells and a wrist rest.
+	box(Vector3(1.42,1.014,.034),Vector3(.792,.008,.75),INK)
+	box(Vector3(1.42,1.018,.034),Vector3(.77,.007,.73),Color("27656a"))
+	for side in [-1,1]:
+		var x: float = 1.42+.322*side
+		for i in 3:
+			var well := Vector3(x,1.022,-.18+i*.173)
+			box(well,Vector3(.085,.004,.15),Color("6ea4a0"))
+			box(well+Vector3.UP*.002,Vector3(.075,.004,.14),Color("184449"))
+	box(Vector3(1.42,1.026,.322),Vector3(.74,.021,.081),INK)
+	for i in 4:
+		box(Vector3(1.42,1.037,.294+i*.017),Vector3(.692,.002,.006),SHELF)
+	for side in [-1,1]:
+		box(Vector3(1.42+.129*side,1.022,-.025),Vector3(.007,.002,.325),Color("9fbfba"))
+		box(Vector3(1.42,1.022,-.025+.162*side),Vector3(.267,.002,.007),Color("9fbfba"))
 	# Keep the launch card beside the printer, outside the seller's sightline.
 	box(Vector3(-1.06,1.022,-.27),Vector3(.32,.026,.16),INK)
 	box(Vector3(-1.06,1.113,-.27),Vector3(.045,.17,.022),METAL)
