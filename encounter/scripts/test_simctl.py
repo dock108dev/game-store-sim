@@ -22,6 +22,15 @@ class SimulatorTests(unittest.TestCase):
             call("bootstatus", "selected", "-b", timeout=360),
             call("install", "selected", "App", timeout=360)])
 
+    @patch("duo.simctl.time.sleep")
+    def test_wait_for_inflight_shutdown(self, sleep):
+        self.state.side_effect = ["Shutting Down", "Shutdown", "Booted"]
+        simctl.execute("install", "selected", "App")
+        sleep.assert_called_once_with(1)
+        self.run_simctl.assert_has_calls([
+            call("bootstatus", "selected", "-b", timeout=360),
+            call("install", "selected", "App", timeout=360)])
+
     def test_failing_boot_cannot_reach_install(self):
         self.state.return_value = "Shutdown"
         with self.assertRaisesRegex(RuntimeError, "after bootstatus"):
@@ -29,11 +38,11 @@ class SimulatorTests(unittest.TestCase):
         self.run_simctl.assert_called_once_with("bootstatus", "selected", "-b", timeout=360)
 
     def test_shutdown_during_install_retries_once_without_uninstall(self):
-        self.state.side_effect = ["Booted", "Shutdown", "Shutdown", "Booted"]
-        self.run_simctl.side_effect = [subprocess.CalledProcessError(149, "install"), None, None]
+        self.state.side_effect = ["Booted", "Booted", "Shutdown", "Shutdown", "Booted"]
+        self.run_simctl.side_effect = [None, subprocess.CalledProcessError(149, "install"), None, None]
         simctl.execute("install", "selected", "App")
         self.assertEqual([c.args for c in self.run_simctl.call_args_list], [
-            ("install", "selected", "App"), ("bootstatus", "selected", "-b"),
+            ("bootstatus", "selected", "-b"), ("install", "selected", "App"), ("bootstatus", "selected", "-b"),
             ("install", "selected", "App")])
 
     def test_timeout_never_replays_launch(self):

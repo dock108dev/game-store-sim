@@ -305,13 +305,14 @@ if trial layout 'PASS rotations' 90 --display-trace; then
     simctl launch "$device" com.apple.Preferences
     sleep 10
     simctl launch "$device" "$bundle"
-    for ((i=0; i<60; ++i)); do
-        if grep -qE 'RJ (PASS resumed charge|FAIL |ERROR )' layout.log; then break; fi
+    for ((i=0; i<120; ++i)); do
+        if grep -qE 'RJ (PASS resumed second sale|FAIL |ERROR )' layout.log; then break; fi
         sleep 1
     done
     grep -E 'RJ |Replay Junction|gpuProcessExited' layout.log
     grep -q 'RJ PASS resume unpaid' layout.log || failed=1
     grep -q 'RJ PASS resumed charge' layout.log || failed=1
+    grep -q 'RJ PASS resumed second sale' layout.log || failed=1
     if grep -qE 'RJ (FAIL |ERROR )|Replay Junction stopped:' layout.log; then failed=1; fi
     simctl terminate "$device" "$bundle" || failed=1
 else

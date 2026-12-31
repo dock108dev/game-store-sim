@@ -69,7 +69,7 @@ import WebKit
         // Keep the failure signal even if the engine later prints COMPLETE.
         // Do not forward arbitrary stderr or serialized application state.
         const engineError = line => {
-            if (!window.profileConfig || !/^(SCRIPT ERROR:|ERROR:)/.test(line)) return false;
+            if (!(window.profileConfig || window.replayWeek) || !/^(SCRIPT ERROR:|ERROR:)/.test(line)) return false;
             report("ERROR engine " + (line.startsWith("SCRIPT") ? "script" : "runtime"));
             return true;
         };

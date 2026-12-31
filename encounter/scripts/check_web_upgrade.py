@@ -87,6 +87,25 @@ def saved(page):
     return page.evaluate("key => JSON.parse(localStorage.getItem(key))", KEY)
 
 
+def capture(page, directory, state):
+    from PIL import Image
+
+    path = directory / (state + ".png")
+    page.screenshot(path=path)
+    with Image.open(path) as image:
+        actual = page.evaluate("[innerWidth, innerHeight, canvas.width, canvas.height, devicePixelRatio]")
+        assert list(image.size) == actual[:2] == actual[2:4], (image.size, actual)
+        print(state, "CSS and drawable", actual)
+        # Find the highlighted action from its solid fill. Never guess at a
+        # charge coordinate if the rendered screen is missing.
+        pixels = image.convert("RGB")
+        for y in range(image.height - 8, 40, -3):
+            row = [x for x in range(image.width) if pixels.getpixel((x, y)) in ((255, 209, 73), (255, 214, 91))]
+            if len(row) > 60:
+                return (row[0] + row[-1]) // 2, y - 15
+    raise AssertionError("No highlighted action on " + state)
+
+
 def ledger(page, sold):
     """Compare against the three queued physical copies in the v1 fixture."""
     d = saved(page)
@@ -306,6 +325,16 @@ def exercise(args, chromium, origin, prefixes, original):
     with launch(chromium, args, profile, origin, candidate, "upgrade", after_exit, same_icon=same_icon) as page:
         require(ledger(page, 0)["items"] == unpaid["items"], "Stock changed on upgrade")
         require(saved(page)["customers"]["day1-00"]["scanned"] == 1, "Lost unpaid scan")
+        point = capture(page, args.output, "upgrade-unpaid")
+        page.mouse.move(*point)
+        page.mouse.down()
+        page.set_viewport_size({"width": 390, "height": 844})
+        frames(page, 5)
+        page.mouse.up()
+        frames(page, 3)
+        require(ledger(page, 0)["customers"]["day1-00"]["scanned"] == 1, "Stale release charged")
+        page.set_viewport_size({"width": 720, "height": 420})
+        frames(page, 5)
         interact(page, "d.sold === 1")
         paid = ledger(page, 1)
     cold_sales(args, chromium, origin, candidate, profile, "paid", paid, same_icon)

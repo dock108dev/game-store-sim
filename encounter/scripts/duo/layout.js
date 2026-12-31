@@ -62,6 +62,18 @@
                             paid.receipts[0].lines[0].id !== '1' || paid.items['1'])
                             throw new Error('wrong charge after foreground');
                         report('PASS resumed charge $95, one receipt');
+                        await waitFor(() => read().customers['day1-01'].settled);
+                        interact();
+                        await waitFor(() => read().customers['day1-01'].scanned === 1);
+                        if (read().cash !== 9500 || read().receipts.length !== 1)
+                            throw new Error('scan charged the next buyer');
+                        interact();
+                        await waitFor(() => read().sold === 2);
+                        const next = read();
+                        if (next.cash !== 12100 || next.receipts.length !== 2 ||
+                            next.receipts[1].lines[0].id !== '2' || next.items['2'])
+                            throw new Error('wrong second sale after foreground');
+                        report('PASS resumed second sale $121');
                     }).catch(fail);
             }
         });

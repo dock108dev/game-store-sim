@@ -2,6 +2,7 @@
 import json
 import subprocess
 import sys
+import time
 
 
 def run(*args, timeout=45, capture=False):
@@ -18,10 +19,17 @@ def state(device):
     raise RuntimeError("Selected Simulator unavailable. No substitute device or fresh container allowed.")
 
 
-def ready(device):
+def ready(device, installing=False):
     before = state(device)
     print(f"Selected Simulator {device} state={before}", flush=True)
-    if before != "Booted":
+    if before == "Shutting Down":
+        deadline = time.monotonic() + 60
+        while before == "Shutting Down":
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Selected Simulator stuck shutting down")
+            time.sleep(1)
+            before = state(device)
+    if installing or before != "Booted":
         # -b boots a shutdown device without erasing the existing app.
         run("bootstatus", device, "-b", timeout=360)
         after = state(device)
@@ -38,7 +46,7 @@ def execute(operation, *args):
             raise RuntimeError(f"Expected Booted during trial, found {current}")
         return
     if operation in ("ready", "install", "launch"):
-        ready(device)
+        ready(device, installing=operation == "install")
     if operation == "ready":
         return
     try:
@@ -50,7 +58,7 @@ def execute(operation, *args):
         if operation != "install" or current != "Shutdown":
             raise RuntimeError(f"{operation} failed, current state={current}") from None
         print("::warning::Simulator shut down during install. Rebooting same device once.", flush=True)
-        ready(device)
+        ready(device, installing=True)
         run(operation, *args, timeout=180)
 
 

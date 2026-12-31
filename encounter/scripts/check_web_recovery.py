@@ -6,11 +6,10 @@ from pathlib import Path
 import subprocess
 import time
 
-from PIL import Image
 from playwright.sync_api import sync_playwright
 
 from check_web_startup import KEY, READY, launch_flags
-from check_web_upgrade import frames, interact, saved, serve
+from check_web_upgrade import capture, frames, interact, saved, serve
 from simulator_upgrade import make_fixture
 
 
@@ -50,23 +49,6 @@ def visible_context(chromium, executable, profile, headed):
                 process.wait(timeout=6)
             except subprocess.TimeoutExpired:
                 process.terminate()
-
-
-def capture(page, directory, state):
-    path = directory / (state + ".png")
-    page.screenshot(path=path)
-    with Image.open(path) as image:
-        actual = page.evaluate("[innerWidth, innerHeight, canvas.width, canvas.height, devicePixelRatio]")
-        assert list(image.size) == actual[:2] == actual[2:4], (image.size, actual)
-        print(state, "CSS and drawable", actual)
-        # Find the highlighted action from its solid fill. Never guess at a
-        # charge coordinate if the rendered screen is missing.
-        pixels = image.convert("RGB")
-        for y in range(image.height - 8, 40, -3):
-            row = [x for x in range(image.width) if pixels.getpixel((x, y)) in ((255, 209, 73), (255, 214, 91))]
-            if len(row) > 60:
-                return (row[0] + row[-1]) // 2, y - 15
-    raise AssertionError("No highlighted action on " + state)
 
 
 def unpaid(page):

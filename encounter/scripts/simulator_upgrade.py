@@ -62,14 +62,14 @@ func _initialize():
 """
 
 
-def make_fixture(engine, closing=False, scanned=False, split=False):
+def make_fixture(engine, closing=False, scanned=False, split=False, layout=False):
     with tempfile.TemporaryDirectory(prefix="shop-upgrade-") as directory:
         project = prepare(Path(directory), False)
         (project / "queue.gd").write_text(SPLIT_SETUP if split else SETUP)
         path = project / "fixture.json"
         result = subprocess.run([
             engine, "--headless", "--path", str(project), "--script", "res://queue.gd", "--", str(path),
-            "close" if closing else "scanned" if scanned else "open",
+            "close" if closing else "scanned" if scanned else "layout" if layout else "open",
         ], capture_output=True, timeout=30, text=True)
         if result.returncode or "PASS queue" not in result.stdout or "ERROR:" in result.stderr:
             raise RuntimeError(result.stdout + result.stderr)
@@ -85,7 +85,7 @@ def diagnostic(engine, scenario):
         scripts.append("pressure")
     scripts.append(scenario)
     template = "\n".join((folder / (name + ".js")).read_text() for name in scripts)
-    fixture = make_fixture(engine, closing=scenario in ("recovery", "layout"),
+    fixture = make_fixture(engine, closing=scenario == "recovery", layout=scenario == "layout",
                            scanned=scenario == "storage", split=scenario == "split")
     return template.replace("__QUEUE__", json.dumps(fixture))
 
