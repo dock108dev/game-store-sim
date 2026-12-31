@@ -118,3 +118,12 @@ jobs:
           path: |
             ${{ runner.temp }}/browser/*/*.png
             ${{ runner.temp }}/browser/week/*.webm
+      - name: Run the graphical source regressions on the isolated Mac display
+        if: "!cancelled() && matrix.suite == 'gameplay' && env.engine != ''"
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0
+            ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/ffmpeg"
+            export PATH="$RUNNER_TEMP:$PATH"
+          fi
+          python encounter/scripts/validate.py --render --engine "$engine" --output "$RUNNER_TEMP/render"
