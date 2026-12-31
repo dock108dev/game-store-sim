@@ -32,10 +32,14 @@ final class App: UIResponder, UIApplicationDelegate {
 final class Shop: UIViewController, WKNavigationDelegate {
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
+    private let useUniforms = ProcessInfo.processInfo.environment["REPLAY_INLINE_UNIFORMS"] == "1"
     private var web: WKWebView?
     private let curtain = UIButton(type: .system)
     private let quiet = UIButton(type: .system)
+    private var opening = false
     private var checking = false
+    private var waitingForFrame = false
+    private var missedProbe = false
     private var activation = 0
     private var deadline = Date.distantPast
     private var watchdog: Timer?
@@ -91,6 +95,23 @@ final class Shop: UIViewController, WKNavigationDelegate {
         config.setURLSchemeHandler(Assets(), forURLScheme: "replay")
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
+        // In a Simulator with constrained graphics, optionally render one
+        // pixel per point. Keep the viewport, touch points and safe area intact.
+        if ProcessInfo.processInfo.environment["REPLAY_STANDARD_DENSITY"] == "1" {
+            config.userContentController.addUserScript(WKUserScript(
+                source: "Object.defineProperty(window, 'devicePixelRatio', {value: 1, configurable: true});",
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        if useUniforms {
+            guard let file = Bundle.main.url(forResource: "SimulatorUniforms", withExtension: "txt"),
+                  let script = try? String(contentsOf: file, encoding: .utf8) else {
+                curtain.setTitle("Simulator graphics support is missing.", for: .normal)
+                return
+            }
+            NSLog("Replay Junction using ordinary uniforms")
+            config.userContentController.addUserScript(WKUserScript(
+                source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         // A diagnostic run can isolate the simulator audio path without touching host audio.
         if silent {
             config.userContentController.addUserScript(WKUserScript(
@@ -100,13 +121,34 @@ final class Shop: UIViewController, WKNavigationDelegate {
         // Stop dispatch in the page immediately on a WebGL loss, even
         // between native probes. A lost context is never reused.
         config.userContentController.addUserScript(WKUserScript(source: """
+            window.replaySimulator = true;
+            // WebKit can create the mixer in a suspended state, or interrupt
+            // it during backgrounding. Reuse Godot's context after a verified
+            // foreground frame. Never create a second mixer or alter mute.
+            if (window.AudioContext) {
+                let output;
+                window.AudioContext = new Proxy(window.AudioContext, {
+                    construct(type, args, target) {
+                        output = Reflect.construct(type, args, target);
+                        return output;
+                    }
+                });
+                window.replayResumeOutput = () => {
+                    if (output && ['suspended','interrupted'].includes(output.state)) {
+                        // A gesture may still be required. Leave the live shop
+                        // intact so Godot can retry on the next interaction.
+                        output.resume().catch(() => console.warn('Replay Junction audio still suspended'));
+                    }
+                };
+            }
             window.addEventListener('webglcontextlost', () => {
                 window.replayDisplayLost = true;
+                document.dispatchEvent(new Event('replaydisplaychange'));
             }, true);
             // Register before the engine. A drag in progress can keep moving
             // after context loss even if no further pointer goes down.
             const guardInput = event => {
-                if (window.replayDisplayLost) event.stopImmediatePropagation();
+                if (window.replayDisplayLost || window.replayHoldInput) event.stopImmediatePropagation();
             };
             for (const name of ['pointerdown','pointerup','pointermove','pointercancel',
                                 'touchstart','touchend','touchmove','touchcancel',
@@ -114,6 +156,9 @@ final class Shop: UIViewController, WKNavigationDelegate {
                 window.addEventListener(name, guardInput, true);
             }
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        #if REPLAY_CHECKS
+        Probe.observe(config, silent: silent)
+        #endif
         let shop = WKWebView(frame: .zero, configuration: config)
         shop.scrollView.isScrollEnabled = false
         shop.scrollView.contentInsetAdjustmentBehavior = .never
@@ -122,9 +167,25 @@ final class Shop: UIViewController, WKNavigationDelegate {
         view.insertSubview(shop, belowSubview: curtain)
         fit(shop)
         web = shop
+        opening = true
+        waitingForFrame = false
         checking = false
         deadline = Date().addingTimeInterval(30)
         shop.load(URLRequest(url: URL(string: "replay://shop/index.html")!))
+    }
+
+    // A missing snapshot does not prove context loss. Block UIKit and
+    // cancel in-flight shop input immediately, keeping the original deadline.
+    private func holdInput(_ shop: WKWebView) {
+        shop.isUserInteractionEnabled = false
+        guard !waitingForFrame, curtain.isHidden else { return }
+        waitingForFrame = true
+        curtain.setTitle("Checking the shop display…", for: .normal)
+        curtain.isHidden = false
+        shop.evaluateJavaScript("""
+            window.replayHoldInput = true;
+            document.dispatchEvent(new Event('replaydisplaychange'));
+            """)
     }
 
     // The watchdog may not tick at all during a suspension. Never authorize
@@ -132,7 +193,7 @@ final class Shop: UIViewController, WKNavigationDelegate {
     func suspendDisplay() {
         activation += 1
         checking = false
-        web?.isUserInteractionEnabled = false
+        if let shop = web { holdInput(shop) }
     }
 
     func resumeDisplay() {
@@ -147,21 +208,26 @@ final class Shop: UIViewController, WKNavigationDelegate {
         guard let shop = web else { return }
         guard view.window?.windowScene?.activationState == .foregroundActive else {
             deadline = Date().addingTimeInterval(30)
-            shop.isUserInteractionEnabled = false
+            holdInput(shop)
             return
         }
         if Date() > deadline { return stop(shop, "Display timeout") }
         // A GPU crash can leave a snapshot pending for several seconds.
         // Stop accepting taps on the first missed probe, before the retry timeout.
         guard !checking, !shop.isLoading else {
-            shop.isUserInteractionEnabled = false
+            // Invalidate any request that predates an input hold. While
+            // already covered, the first fresh read may itself take >1s.
+            if checking && curtain.isHidden { missedProbe = true }
+            holdInput(shop)
             return
         }
         checking = true
+        missedProbe = false
         let requestedDuring = activation
         shop.evaluateJavaScript("""
             (() => {
                 if (window.replayDisplayLost) return "lost";
+                if (window.replayAudioDenied) return "audio";
                 if (document.getElementById("status")) return "starting";
                 const gl = document.getElementById("canvas")?.getContext("webgl2");
                 return gl && !gl.isContextLost() ? "ready" : "lost";
@@ -169,6 +235,7 @@ final class Shop: UIViewController, WKNavigationDelegate {
             """) { [weak self] value, error in
             guard let self, shop === self.web, self.activation == requestedDuring else { return }
             if error != nil || value as? String == "lost" { return self.stop(shop, "Renderer unavailable") }
+            if value as? String == "audio" { return self.stop(shop, "Audio unavailable") }
             guard value as? String == "ready" else { self.checking = false; return }
             let settings = WKSnapshotConfiguration()
             settings.snapshotWidth = 48
@@ -176,16 +243,35 @@ final class Shop: UIViewController, WKNavigationDelegate {
             shop.takeSnapshot(with: settings) { [weak self] image, _ in
                 guard let self, shop === self.web, self.activation == requestedDuring else { return }
                 self.checking = false
+                // A pre-hold snapshot can finish late. Only a fresh probe
+                // can restore input, and stale results never extend timeout.
+                guard !self.missedProbe, Date() <= self.deadline else { return }
                 guard self.view.window?.windowScene?.activationState == .foregroundActive else { return }
                 guard let surface = image?.cgImage, self.visible(surface) else {
-                    shop.isUserInteractionEnabled = false
-                    if self.curtain.isHidden { self.stop(shop, "Display interrupted") }
+                    if self.curtain.isHidden {
+                        NSLog("Replay Junction display probe: %@", image == nil ? "missing" : "flat")
+                    }
+                    self.holdInput(shop)
                     return
                 }
-                if !self.curtain.isHidden { NSLog("Replay Junction display ready") }
+                self.opening = false
+                if !self.curtain.isHidden {
+                    NSLog("Replay Junction display ready")
+                    shop.evaluateJavaScript("window.replayResumeOutput?.()")
+                }
+                if self.waitingForFrame {
+                    self.waitingForFrame = false
+                    shop.evaluateJavaScript("""
+                        window.replayHoldInput = false;
+                        document.dispatchEvent(new Event('replaydisplaychange'));
+                        """)
+                }
                 self.deadline = Date().addingTimeInterval(8)
                 shop.isUserInteractionEnabled = true
                 self.curtain.isHidden = true
+                #if REPLAY_CHECKS
+                Probe.visible(shop)
+                #endif
             }
         }
     }
@@ -210,13 +296,42 @@ final class Shop: UIViewController, WKNavigationDelegate {
         shop.stopLoading()
         shop.removeFromSuperview()
         // Keep the WebKit cause in the log. A first launch may have no save.
-        let retry = curtain.isHidden
+        let retry = curtain.isHidden || waitingForFrame
             ? "The shop stopped responding.\nTap to reopen from the last save."
             : "The shop couldn’t open.\nTap to try again."
-        curtain.setTitle(retry, for: .normal)
+        let message = reason == "Audio unavailable"
+            ? "Audio couldn’t start.\nTap to retry or reopen without sound."
+            : retry
+        curtain.setTitle(message, for: .normal)
         quiet.isHidden = false
         curtain.isEnabled = true
         curtain.isHidden = false
+        #if REPLAY_CHECKS
+        if reason == "Renderer unavailable" && ProcessInfo.processInfo.arguments.contains("--retry-loss") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                self.curtain.sendActions(for: .touchUpInside)
+            }
+        }
+        if reason == "Audio unavailable" && ProcessInfo.processInfo.arguments.contains("--deny-audio") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                self.quiet.sendActions(for: .touchUpInside)
+            }
+        }
+        #endif
+    }
+
+    // Cold WebKit process launch and the subsequent WebAssembly boot
+    // are separate waits. Grant one more bounded interval only after the
+    // bundled document arrives, with input still covered.
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === web, opening else { return }
+        opening = false
+        // The opt-in renderer links twice to reflect the original uniform
+        // layout. Only allow extra time while the initial curtain is up.
+        deadline = Date().addingTimeInterval(useUniforms ? 90 : 30)
+        NSLog("Replay Junction document loaded at %@, native scale %@, safe insets %@",
+              String(describing: webView.bounds.size), String(describing: view.traitCollection.displayScale),
+              String(describing: view.safeAreaInsets))
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

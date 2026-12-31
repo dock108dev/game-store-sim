@@ -95,8 +95,14 @@ func run():
 	finger(4,point,true)
 	await change(2)
 	finger(4,point,false)
+	# Walk-away payment must be cancelled even if the shop later resumes.
+	s.shop.camera.position = s.shop.targets.box[0]
+	s.act("sale","day1-00")
+	check(s.pending==["sale","day1-00"],"Remote charge waits for the register")
 	s._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	s._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	check(not s.pending and s.shop.path.is_empty(),"Interruption cancels the pending charge")
+	await frames(3)
 	await restart()
 	check(s.scan_ready() and s.store.data.cash==7500,"No charge on fold or resume")
 	await click("table_")

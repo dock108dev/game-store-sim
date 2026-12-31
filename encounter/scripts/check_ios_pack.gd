@@ -1,6 +1,7 @@
 extends SceneTree
 ## Run externally against the freshly exported PCK, never from a shipped menu.
-## argv[0] is a disposable save directory, argv[1] is the generated icon set.
+## argv[0] is a disposable save directory. argv[1] is the generated iOS
+## icon set, or --web for a single-threaded Shop Web development pack.
 
 
 func _initialize():
@@ -25,11 +26,38 @@ func check_sale(path: String) -> bool:
 	return paid.load_from(path) and paid.data.cash == 9500 and paid.data.items.size() == 5 and not paid.data.items.has("1") and paid.data.receipts.size() == 1
 
 
+# The directory in the shipped Web pack is shared by the browser and Duo.
+# A newly bundled script or asset needs review, even if never referenced.
+func check_web_files() -> bool:
+	for entry in ProjectSettings.get_global_class_list():
+		if str(entry.path).begins_with("res://scripts/"):
+			return false
+	var expected := PackedStringArray([
+		"shop.tscn.remap", "shop_icon.svg", "glazing.gdshader", "vinyl.gdshader",
+		"covers.res", "releases.res", "surfaces.res",
+	])
+	for image in ["bay.svg", "concourse.png", "january.svg", "mural.png", "packs.svg", "shop_icon.svg", "supplies.svg"]:
+		expected.append(image + ".import")
+		if not ResourceLoader.exists("res://first_person/" + image):
+			return false
+	for script in [
+		"aftercare", "campaign", "catalog", "collection", "crowd", "demo", "finance",
+		"fixtures", "floor", "floor_plan", "hand", "hud", "interior", "league", "market",
+		"notices", "preview", "props", "provenance", "register", "regulars", "shop",
+		"shop_audio", "shopper", "shopper_part", "store", "turbo_finch", "visitors", "workbench",
+	]:
+		expected.append(script + ".gd.remap")
+		expected.append(script + ".gdc")
+	expected.sort()
+	return DirAccess.get_directories_at("res://first_person").is_empty() \
+		and DirAccess.get_files_at("res://first_person") == expected
+
+
 func verify():
 	var args := OS.get_cmdline_user_args()
 	var entry = ProjectSettings.get_setting("application/run/main_scene")
 	if args.size() != 2 or entry != "res://first_person/shop.tscn":
-		return reject("Expected the shop entry scene and two output paths.")
+		return reject("Expected the shop entry scene, save directory and iOS icon set or --web.")
 	if ProjectSettings.get_setting("application/config/custom_user_dir_name.shop_floor") != "replay-junction-floor-v1":
 		return reject("Shop save identity changed.")
 	# The probe runs on desktop, so an iOS-only feature override would be
@@ -66,6 +94,13 @@ func verify():
 
 	if not check_sale(args[0].path_join("sale.json")):
 		return reject("Unable to restore and settle one interrupted scan.")
+
+	if args[1] == "--web":
+		if not check_web_files():
+			return reject("Unexpected Web shop script or asset manifest.")
+		print("Verified Web shop manifest, six-unit checkpoint and single payment")
+		quit(0)
+		return
 
 	# The SVG is opaque but Godot 4.6.2 still exports four-channel PNGs.
 	# Strip only redundant alpha, never flatten artwork with transparency.

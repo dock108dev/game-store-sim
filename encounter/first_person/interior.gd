@@ -45,8 +45,12 @@ func build(upgrades: Array, layout := {}, wood := false, plaque := false):
 	at(Vector3(4.5,0,0),-PI/2)
 	side_wall(back,false,"demo" in upgrades)
 	mall("demo" in upgrades,back)
+	# The shell spans the whole room. Give distant fixtures their own
+	# bounds so the camera can cull them when facing the race screens.
+	finish()
 	counter()
 	receiving()
+	finish()
 	rack(0,"NEW ARRIVALS",RED)
 	if "rack" in upgrades:
 		rack(1,"USED GAMES",TEAL)
@@ -62,6 +66,7 @@ func build(upgrades: Array, layout := {}, wood := false, plaque := false):
 		box(Vector3(0,0,.032),Vector3(1.38,.25,.024),YELLOW)
 		sign_text(Vector3(0,0,.05),"100   •   MALL ALL-STAR",.091,INK,true)
 	if "demo" in upgrades:
+		finish()
 		kiosk(DEMO)
 	if "booth" in upgrades:
 		kiosk(SECOND_BOOTH)

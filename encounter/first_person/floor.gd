@@ -42,6 +42,53 @@ var _booking := []
 var overheads: Array[Light3D] = []
 
 
+# A software WebGL renderer can spend much of a frame resolving 3D MSAA.
+# Check consecutive active draws only, ignoring startup and interruptions.
+class WebFrameBudget:
+	var previous_draw := -1
+	var previous_us := 0
+	var warmup := 5
+	var samples := 0
+	var late := 0
+	var reduced := false
+
+	func observe(active: bool, frame: int, now_us: int) -> bool:
+		if reduced:
+			return false
+		var elapsed := now_us - previous_us
+		var continuous := active and previous_draw >= 0 and frame == previous_draw + 1
+		previous_us = now_us
+		previous_draw = frame if active else -1
+		if not continuous or elapsed <= 0 or elapsed >= 1000000:
+			samples = 0
+			late = 0
+			return false
+		if warmup:
+			warmup -= 1
+			return false
+		samples += 1
+		late += int(elapsed > 33300)
+		if samples == 30:
+			reduced = late >= 24
+			samples = 0
+			late = 0
+		return reduced
+
+
+var _web_budget: WebFrameBudget
+var _active_draw := false
+
+
+func _web_draw():
+	var active := (_active_draw and is_visible_in_tree() and get_window().has_focus()
+		and Engine.time_scale == 1.0)
+	_active_draw = false
+	if _web_budget.observe(active,Engine.get_process_frames(),Time.get_ticks_usec()):
+		# Leave the HUD, render resolution and both live screens unchanged.
+		RenderingServer.frame_post_draw.disconnect(_web_draw)
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+
+
 func _ready():
 	add_child(camera)
 	camera.current = true
@@ -50,7 +97,14 @@ func _ready():
 	camera.position = HOME
 	camera.rotation = initial_angle
 	camera.fov = 66
-	get_viewport().msaa_3d = Viewport.MSAA_2X
+	# A Simulator can lose WebGL on the very first draw, before the
+	# adaptive sampler has any evidence. Avoid its multisample allocation.
+	# The Web bridge returns integer 0 or 1 for a JS Boolean.
+	var simulator := OS.has_feature("web") and bool(JavaScriptBridge.eval("window.replaySimulator === true"))
+	get_viewport().msaa_3d = Viewport.MSAA_DISABLED if simulator else Viewport.MSAA_2X
+	if OS.has_feature("web") and not simulator:
+		_web_budget = WebFrameBudget.new()
+		RenderingServer.frame_post_draw.connect(_web_draw)
 	var env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("ddedff")
@@ -267,6 +321,8 @@ func travel(key: String):
 
 
 func walk(move: Vector2, delta: float):
+	# Shop calls walk each active frame, even when standing still.
+	_active_draw = true
 	var walking = not path.is_empty() or move != Vector2.ZERO
 	if move != Vector2.ZERO:
 		path.clear()

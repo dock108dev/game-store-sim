@@ -1,0 +1,209 @@
+// Opt-in workaround for hosted Simulator Metal failures during ANGLE's
+// argument encoding. Only the Godot 4.6.2 Web export runs in this view.
+// Link the original program for std140 offsets, but only draw with an
+// equivalent program using ordinary uniforms. Keep all geometry and lights.
+(() => {
+    const gl = WebGL2RenderingContext.prototype;
+    const programs = new WeakMap();
+    const buffers = new WeakMap();
+    const slots = new Map();
+    const layouts = new Map();
+    let current, target;
+
+    function wrap(name, fn) {
+        const original = gl[name];
+        gl[name] = function (...args) {
+            try {
+                return fn(this, original, ...args);
+            } catch (error) {
+                // An old picture can still be nonuniform after a shader fails.
+                // Cancel input before letting WebKit show the recovery curtain.
+                if (!window.replayDisplayLost) {
+                    window.replayDisplayLost = true;
+                    document.dispatchEvent(new Event("replaydisplaychange"));
+                }
+                throw error;
+            }
+        };
+    }
+
+    // The hosted Metal renderer returned black for the three RGB8 sheets.
+    // Give each texel an explicit opaque channel, preserving every original
+    // color and mip level. Godot uploads these sheets with unpack alignment 1.
+    const sheets = new WeakSet();
+    wrap("texImage2D", (ctx, upload, ...args) => {
+        const [target, level, internal, width, height, border, format, type, data, offset = 0] = args;
+        if (target !== ctx.TEXTURE_2D || internal !== ctx.RGB8 || format !== ctx.RGB ||
+            type !== ctx.UNSIGNED_BYTE || !(data instanceof Uint8Array) ||
+            width !== height || width !== (1254 >> level)) {
+            return upload.call(ctx, ...args);
+        }
+        const texture = ctx.getParameter(ctx.TEXTURE_BINDING_2D);
+        if (level === 0) sheets.add(texture);
+        if (!sheets.has(texture)) return upload.call(ctx, ...args);
+        const pixels = new Uint8Array(width * height * 4);
+        if (offset + width * height * 3 > data.length) throw Error("Incomplete RGB sheet");
+        for (let i = offset, j = 0; j < pixels.length; j += 4) {
+            pixels[j] = data[i++];
+            pixels[j + 1] = data[i++];
+            pixels[j + 2] = data[i++];
+            pixels[j + 3] = 255;
+        }
+        upload.call(ctx, target, level, ctx.RGBA8, width, height, border, ctx.RGBA, type, pixels);
+    });
+
+    // The shop has at most four fill lights, one spot and two directional
+    // lights. The racing booths have three fills. Fit the active arrays in
+    // regular uniform limits, with room for eight lights of each type.
+    function convert(source, instances) {
+        return source.replace(/#define (MAX_LIGHT_DATA_STRUCTS|MAX_GLOBAL_SHADER_UNIFORMS)\s+\d+/g, "#define $1 8")
+            .replace(/layout\s*\(std140\)\s*uniform\s+(\w+)\s*\{([^}]+)\}\s*(\w*)\s*;/g,
+                (_, name, fields, instance) => {
+                    if (instance) {
+                        instances.set(name, instance);
+                        return `struct ${name} {${fields}}; uniform ${name} ${instance};`;
+                    }
+                    return fields.replace(/\/\/[^\n]*/g, "").replace(/(^|;)(\s*)(?=\w)/g, "$1$2uniform ");
+                });
+    }
+
+    function reflect(ctx, program, index, name) {
+        // Only material fields vary between these Godot shader variants.
+        if (layouts.has(name)) return layouts.get(name);
+        const indices = ctx.getActiveUniformBlockParameter(program, index, ctx.UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES);
+        const offsets = ctx.getActiveUniforms(program, indices, ctx.UNIFORM_OFFSET);
+        const fields = [];
+        for (let i = 0; i < indices.length; ++i) {
+            const {name: field, type, size} = ctx.getActiveUniform(program, indices[i]);
+            if (/\[(?:[89]|\d{2,})\]/.test(field)) continue;
+            fields.push({field, type, size, offset: offsets[i] / 4});
+        }
+        if (name !== "MaterialUniforms") layouts.set(name, fields);
+        return fields;
+    }
+
+    function writer(ctx, loc, {type, size, offset}) {
+        const scalar = {
+            [ctx.FLOAT]: ["1fv", 1], [ctx.FLOAT_VEC2]: ["2fv", 2],
+            [ctx.FLOAT_VEC3]: ["3fv", 3], [ctx.FLOAT_VEC4]: ["4fv", 4],
+            [ctx.INT]: ["1iv", 1], [ctx.INT_VEC2]: ["2iv", 2],
+            [ctx.BOOL]: ["1iv", 1], [ctx.UNSIGNED_INT]: ["1uiv", 1],
+            [ctx.FLOAT_MAT4]: ["Matrix4fv", 16], [ctx.FLOAT_MAT3x4]: ["Matrix3x4fv", 12]
+        };
+        if (!scalar[type] || size !== 1) throw Error("Unsupported active shop uniform " + type + "/" + size);
+        const [suffix, width] = scalar[type];
+        const write = ctx["uniform" + suffix].bind(ctx, loc);
+        if (suffix.startsWith("Matrix")) return data => write(false, data.f, offset, width);
+        const view = suffix.includes("u") ? "u" : suffix.includes("i") ? "i" : "f";
+        return data => write(data[view], offset, width);
+    }
+
+    wrap("linkProgram", (ctx, link, program) => {
+        const stages = ctx.getAttachedShaders(program);
+        const sources = stages.map(shader => ctx.getShaderSource(shader));
+        // Do not transform the standalone shader controls.
+        if (!sources.some(s => s.includes("ubo:"))) return link.call(ctx, program);
+        const original = ctx.createProgram();
+        const instances = new Map();
+        for (const stage of stages) ctx.attachShader(original, stage);
+        link.call(ctx, original);
+        stages.forEach((stage, i) => {
+            const replacement = ctx.createShader(ctx.getShaderParameter(stage, ctx.SHADER_TYPE));
+            ctx.shaderSource(replacement, convert(sources[i], instances));
+            ctx.compileShader(replacement);
+            ctx.detachShader(program, stage);
+            ctx.attachShader(program, replacement);
+            ctx.deleteShader(replacement);
+        });
+        link.call(ctx, program);
+        if (!ctx.getProgramParameter(original, ctx.LINK_STATUS) || !ctx.getProgramParameter(program, ctx.LINK_STATUS)) {
+            throw Error(ctx.getProgramInfoLog(original) || ctx.getProgramInfoLog(program));
+        }
+        if (ctx.getProgramParameter(program, ctx.ACTIVE_UNIFORM_BLOCKS)) {
+            throw Error("Simulator shader still contains a uniform block");
+        }
+        const blocks = [], byName = new Map();
+        const count = ctx.getProgramParameter(original, ctx.ACTIVE_UNIFORM_BLOCKS);
+        for (let i = 0; i < count; ++i) {
+            const name = ctx.getActiveUniformBlockName(original, i);
+            byName.set(name, i);
+            const writers = [];
+            for (const entry of reflect(ctx, original, i, name)) {
+                const field = instances.has(name) ? entry.field.replace(name + ".", instances.get(name) + ".") : entry.field;
+                const location = ctx.getUniformLocation(program, field);
+                if (location) writers.push(writer(ctx, location, entry));
+            }
+            blocks.push({writers, binding: 0});
+        }
+        ctx.deleteProgram(original);
+        programs.set(program, {blocks, byName});
+    });
+
+    wrap("getUniformBlockIndex", (ctx, call, program, name) => {
+        const info = programs.get(program);
+        return info ? (info.byName.get(name) ?? ctx.INVALID_INDEX) : call.call(ctx, program, name);
+    });
+    wrap("uniformBlockBinding", (ctx, call, program, index, slot) => {
+        const info = programs.get(program);
+        if (info) info.blocks[index].binding = slot;
+        else call.call(ctx, program, index, slot);
+    });
+    wrap("useProgram", (ctx, call, program) => {
+        current = programs.get(program);
+        call.call(ctx, program);
+    });
+    wrap("bindBuffer", (ctx, call, kind, buffer) => {
+        if (kind === ctx.UNIFORM_BUFFER) target = buffer;
+        call.call(ctx, kind, buffer);
+    });
+    for (const name of ["bindBufferBase", "bindBufferRange"]) {
+        wrap(name, (ctx, call, kind, index, buffer, ...range) => {
+            if (kind === ctx.UNIFORM_BUFFER) {
+                target = buffer;
+                slots.set(index, {buffer, offset: range[0] || 0});
+            }
+            call.call(ctx, kind, index, buffer, ...range);
+        });
+    }
+
+    // Mirror only uniform data written by the single-threaded Web template.
+    // Emscripten passes a view of its whole heap plus a source offset/count.
+    for (const name of ["bufferData", "bufferSubData"]) {
+        wrap(name, (ctx, call, kind, ...args) => {
+            if (kind === ctx.UNIFORM_BUFFER) {
+                const allocate = name === "bufferData";
+                const [data, skip = 0, length] = allocate ? [args[0], args[2], args[3]] : args.slice(1);
+                const slice = ArrayBuffer.isView(data) ? data.subarray(skip, length ? skip + length : undefined) : data;
+                const bytes = ArrayBuffer.isView(slice) ? new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength) : new Uint8Array(slice);
+                if (allocate) buffers.set(target, {data: new Uint8Array(bytes.length), version: 0});
+                const state = buffers.get(target);
+                state.data.set(bytes, allocate ? 0 : args[0]);
+                state.version++;
+            }
+            call.call(ctx, kind, ...args);
+        });
+    }
+
+    for (const name of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "drawRangeElements"]) {
+        wrap(name, (ctx, call, ...args) => {
+            for (const block of current?.blocks || []) {
+                if (!block.writers.length) continue;
+                const slot = slots.get(block.binding);
+                const buffer = slot && buffers.get(slot.buffer);
+                if (!buffer || (block.last === slot && block.lastBuffer === buffer && block.version === buffer.version)) continue;
+                block.last = slot;
+                block.lastBuffer = buffer;
+                block.version = buffer.version;
+                const src = buffer.data.buffer;
+                const views = {f: new Float32Array(src, slot.offset), u: new Uint32Array(src, slot.offset),
+                    i: new Int32Array(src, slot.offset)};
+                for (const write of block.writers) write(views);
+            }
+            call.call(ctx, ...args);
+            if (current && !window.replayUniformDraw && current.blocks.some(block => block.writers.length)) {
+                window.replayUniformDraw = true;
+                window.report?.("ordinary uniform draw verified");
+            }
+        });
+    }
+})();

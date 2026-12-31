@@ -27,6 +27,7 @@ mkdir -p "$out/Simulator/Sources" "$out/Simulator/web"
 cd "$out/Simulator"
 for file in index.html index.js index.wasm index.pck; do test -s "web/$file"; done
 cp "$scripts/duo/Duo.swift" Sources/
+cp "$scripts/duo/uniforms.js" Sources/SimulatorUniforms.txt
 cp -R ../ReplayJunction/Images.xcassets Sources/
 cp "$scripts/duo/project.yml" .
 xcodegen generate
@@ -35,7 +36,6 @@ xcodebuild -project Duo.xcodeproj -scheme Duo -configuration Release \
     DUO_BUNDLE_ID="$3" build
 app="$PWD/DD/Build/Products/Release-iphonesimulator/Duo.app"
 xcrun vtool -show-build "$app/Duo" | grep 'platform IOSSIMULATOR'
-cmp web/index.pck "$app/web/index.pck"
-test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$3"
-test "$(plutil -extract UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes raw "$app/Info.plist")" = "false"
+python3 "$scripts/check_simulator_package.py" "$app" "$PWD/web" "$3"
+cmp Sources/SimulatorUniforms.txt "$app/SimulatorUniforms.txt"
 echo "Built $app"

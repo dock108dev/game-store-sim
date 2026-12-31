@@ -85,7 +85,7 @@ The simulator target packages the Shop Web export inside a local WKWebView. It l
 
 ### Recover a stalled simulator
 
-Keep the app installed. The simulator withholds taps until the Web export has started, WebGL has a context and the view shows a nonuniform frame. A startup timeout (30 seconds), later display stall, context loss or WebKit process failure opens the native retry screen. Tap the main message to reopen the same local save. If audio startup repeatedly times out, **Reopen without sound** bypasses Web Audio for this session only. The next ordinary launch tries sound again. Recovery depends on the last successful save. A timeout alone cannot identify an audio fault.
+Keep the app installed. The simulator withholds taps until the Web export has started, WebGL has a context and the view shows a nonuniform frame. A startup timeout (30 seconds for the document and a further 30 seconds for WebAssembly and the first visible frame), later display stall, context loss or WebKit process failure opens the native retry screen. Tap the main message to reopen the same local save. If audio startup repeatedly times out, **Reopen without sound** bypasses Web Audio for this session only. The next ordinary launch tries sound again. Recovery depends on the last successful save. A timeout alone cannot identify an audio fault.
 
 For [#57](https://github.com/dock108dev/game-store-sim/issues/57) use the same simulator binary on a conventional iPhone and Duo. On each, compare known healthy and unavailable host audio. Keep silent diagnostics separate. Use dedicated simulator businesses and preserve each installation.
 
@@ -153,3 +153,48 @@ Charge deliberately and reopen once more. Expect $95, five units and one
 receipt. Repeat with a press held across the interruption and release after
 the message appears. The browser and the simulator have separate recovery
 screens. Exercise both before relying on either.
+
+### Disposable browser and Simulator checks
+
+Open the ordinary browser export under a new localhost origin. Use the same port and browser profile when continuing a shop. A new build goes under a different versioned path at that origin. Keep a backup of the entire closed profile with the matching build before testing an upgrade. See [Web upgrades](WEB_UPGRADE.md) and [profiling](PROFILING.md).
+
+For Chromium, install Python Playwright and Pillow and pass the path to Chromium via `--chromium` if necessary. Use new output directories outside the project. These checks create isolated businesses. The week export includes a test driver and must stay separate from the playable package.
+
+```sh
+python3 encounter/scripts/check_web_startup.py "$out/web" --headed
+python3 encounter/scripts/check_web_recovery.py "$out/web" "$out/recovery" --headed
+python3 encounter/scripts/export_week.py "$out/week" --skip-idle-draws
+python3 encounter/scripts/check_week_web.py "$out/week" "$out/week-check" --headed --ordinary "$out/web"
+```
+
+Repeat the diagnostic export in separate directories with `--reload`, `--refusal`, `--controls singles` or `--controls tray`. Use `--ordinary` only for full weeks. The sparse option skips idle draws during waits. It still renders the actions and the Day 7 transition. Never use the fixed-speed week driver to measure rendering performance.
+
+The Shop iOS build selects an installed iPhone Simulator, preferring Duo. Its ReplayJunction-simulator artifact contains the playable Duo.app archive. Extract both archives before installation. On a fresh Simulator, use `xcrun simctl install "$device" Duo.app` and `xcrun simctl launch "$device" org.example.replayjunction.smoke`. This identity is shared by subsequent smoke builds. Preserve a used Simulator before upgrading. The automation bundles have separate identities and use synthetic shops.
+
+Include `[simulator-profile]` in a PR description before pushing to run the separate timing matrix. The base and candidate shop are measured sequentially on one runner. The functional job checks the ordinary bundle before compiling any probes. Only the functional job captures the opening frame. The gameplay job records two live race frames and the following checkout separately from timing. Run both Simulator week variants with continuous draws. A sparse driver waiting for a display hold can otherwise stop drawing before the host gets a fresh frame.
+
+If hosted Apple silicon capacity is unavailable, include `[simulator-intel]` before pushing to select the standard Intel macOS 15 runner for both jobs. When Duo is unavailable the Intel comparison prefers iOS 18 and Apple silicon prefers iOS 26. The logs identify the actual runtime and model. Record the architecture alongside the results. After a cold launch failure the suite also tries a minimal WebGL 2 canvas under the same display watchdog. Its two-tone frame isolates WebKit and the native snapshot path from Godot, WebAssembly, storage and audio. A separate diagnostic launch logs WebGL activity when startup fails. These controls cannot turn a failed launch into a pass.
+
+On Intel, the functional job also builds the pinned native Simulator template with x86_64 and a separate disposable identifier. It checks the native PCK and privacy declarations, looks for the first saved six-copy delivery and captures the screen. This isolates the game from WebKit. Inspect the frame before drawing conclusions about the graphics path. The native control uses a different save container and does not test an upgrade from Duo.app.
+
+If a high-density Simulator loses its WebGL context, try one drawable pixel per point on the same installed build. Quit the app first. The following command applies only to that launch. Normal launches retain native density. Text and edges can appear coarser. Confirm the actual canvas dimensions before comparing results.
+
+```sh
+SIMCTL_CHILD_REPLAY_STANDARD_DENSITY=1 xcrun simctl launch "$device" org.example.replayjunction.smoke
+```
+
+For a matched CI comparison include `[simulator-1x]` before pushing. Both the baseline and proposed Web packs use the same host and density. This comparison does not establish a native-density pass.
+
+### Hosted Simulator graphics comparison
+
+Some virtual Macs lose the WebKit GPU process in the Metal argument encoder during the first shop draw. On hosted Apple silicon use the compatibility mode below with one pixel per point. Run this command after installation, using the same Simulator ID and isolated bundle as above.
+
+```sh
+SIMCTL_CHILD_REPLAY_STANDARD_DENSITY=1 SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS=1 xcrun simctl launch "$device" org.example.replayjunction.smoke
+```
+
+The host logs “Replay Junction using ordinary uniforms”. This mode reflects the original Godot 4.6.2 shader layouts and uploads the shop's values as ordinary WebGL uniforms. It can take extra time and memory. The initial covered wait after navigation is 90 seconds in this mode. The eight-second watchdog after opening and immediate input hold are unchanged. Relaunch without either environment variable for the standard path. In CI use `[simulator-uniforms]` and `[simulator-1x]` for both versions in the same comparison. Keep its measurements separate from the standard path. Check the two-tone controls with ordinary uniforms and with a uniform block if startup fails.
+
+This opt-in path is specific to the bundled single-context Web export, its uniform types and the shop's light counts. Recheck the mappings and rendered frames when changing Godot versions, shaders or lighting. The browser build does not include this adapter.
+
+On hosted Metal the same option uploads the three RGB shop sheets as RGBA with opaque alpha, retaining the original colors and mip levels. Verify the racing banner, boxed deliveries, unpacked sleeves and wood counter against the browser. Review the hosted opening and synthetic checkpoint artifacts, including the gameplay captures. Only the functional and gameplay jobs capture images. The timing job runs alone on a separate Simulator. Keep automated sales, blocked storage tests and full-quota checks in the dedicated diagnostic identities.

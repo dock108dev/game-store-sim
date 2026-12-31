@@ -93,11 +93,14 @@ func trade():
 	if d.day == 1:
 		await tap("pin_Blair")
 		await shot("blair-promised")
+		var before = d.cash
 		await tap("offer_672")
+		await need(d.seller.status=="counter" and d.cash==before,"Sam counters without payment")
 		await tap("offer_800")
+		await need(d.seller.status=="accepted" and d.seller.accepted==800 and d.cash==before,"$8 agreement only")
 		await shot("accepted")
 		await tap("purchase_")
-		await need(d.hold.get("unit")=="7" and d.items["7"].cost==800,"Blair's #7")
+		await need(d.cash==before-800 and d.hold.get("unit")=="7" and d.items["7"].cost==800,"Blair's #7")
 	else:
 		await tap("refuse_")
 	await leave()
@@ -112,14 +115,18 @@ func serve():
 		await tap("page_Customer")
 		await shot("jo")
 		await leave()
-	for i in buyer.basket.size():
+	var basket = buyer.basket.duplicate()
+	var count = d.receipts.size()
+	for i in basket.size():
 		await tap("scan_"+id)
-	await need(before==d.cash and s.scan_ready(),"unpaid scan")
+	await need(before==d.cash and d.receipts.size()==count and s.scan_ready(),"unpaid scan")
 	if d.day<4 or d.day==8: await shot("scan-"+buyer.name)
 	await tap("sale_"+id)
-	await need(d.cash==before+buyer.offer,"charged once")
+	await need(d.cash==before+buyer.offer and d.receipts.size()==count+1,"charged once")
 	var receipt = d.receipts.back()
 	print("RECEIPT ",JSON.stringify(receipt))
+	await need(receipt.lines.map(func(line): return line.id)==basket
+		and basket.all(func(unit): return not d.items.has(unit)),"sold basket leaves inventory")
 	if d.day==1 and buyer.name=="Alex":
 		await need(d.cash==9500,"first sale")
 	if d.day==2 and buyer.name=="Blair":
@@ -130,7 +137,6 @@ func serve():
 		await pin("Dee")
 
 func run():
-	Engine.time_scale = 4
 	root.size = Vector2i(390,844)
 	var args := OS.get_cmdline_user_args()
 	var replay := 0
@@ -148,7 +154,16 @@ func run():
 		quit(1)
 		return
 	print("OUTPUT ",out)
-	s = Shop.instantiate()
+	await play_week(replay)
+
+
+func opening_shop():
+	return Shop.instantiate()
+
+
+func play_week(replay: int):
+	Engine.time_scale = 4
+	s = opening_shop()
 	# Optional replay selects only visitor randomness before first save.
 	if replay: s.store.data.seed = replay
 	s.touch = true
@@ -173,7 +188,7 @@ func run():
 		await display()
 		if day==1: await need(s.shop.slots.size()==6,"six cases on the starting bay")
 		if day==2: await need(d.items["7"].price==1600 and d.items["4"].price==2000,"used versus new")
-		if day==3:
+		if day==3 and not OS.has_feature("web"):
 			root.size = Vector2i(1024,700)
 			await frames(8)
 		await tap("open_")
@@ -205,12 +220,17 @@ func run():
 		if day==1: await need(d.cash==12700,"$127 till")
 		if day==7:
 			var balance = d.cash
-			await restart()
+			await verify_save()
 			await need(s.store.data.cash==balance and s.store.data.phase=="report","rent reload")
 			print("WEEK ",total," margin ",margin," sold ",sold," missed ",missed," taps ",pressed)
 		await tap("advance_")
 		if day==7:
 			var expected = s.store.data.cash
-			await restart()
+			await verify_save()
 			await need(s.store.data.cash==expected and s.store.data.day==8,"next-morning reload")
+			if OS.has_feature("web"): return # Continue in the ordinary export.
 	await need(false,"day eight sale missing")
+
+
+func verify_save():
+	await restart()

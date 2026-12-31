@@ -228,7 +228,37 @@ func check_pickup(floor_node: Floor, crowd: Crowd):
 		crowd.people([],0)
 
 
+func check_web_frames():
+	var fast := Floor.WebFrameBudget.new()
+	for i in 120:
+		check(not fast.observe(true,i,16000*i),"Preserve MSAA at 60 fps")
+	var budget := Floor.WebFrameBudget.new()
+	var now := 0
+	for i in 6:
+		now += 90000
+		check(not budget.observe(true,i,now),"Ignore initial shader work")
+	for i in 30:
+		now += 33301 if i<23 else 33300
+		check(not budget.observe(true,i+6,now),"Keep MSAA below the sustained threshold")
+	for i in 30:
+		now += 33301 if i<24 else 33300
+		check(budget.observe(true,i+36,now)==(i==29),"Reduce MSAA on the thirtieth draw only")
+	for i in 60:
+		now += 16000 if i<30 else 60000
+		check(not budget.observe(true,i+66,now),"No toggling within a session")
+	for interruption in ["hidden","skipped","stalled"]:
+		budget = Floor.WebFrameBudget.new()
+		for i in 61:
+			now += 2000000 if interruption=="stalled" and i==29 else 50000
+			var frame := i+int(interruption=="skipped" and i>=29)
+			var active: bool = interruption!="hidden" or i!=29
+			var change := budget.observe(active,frame,now)
+			var expected := 60 if interruption=="hidden" else 59
+			check(change==(i==expected),"Reset on "+interruption)
+
+
 func _run():
+	check_web_frames()
 	var floor_node := Floor.new()
 	root.add_child(floor_node)
 	check_growth(floor_node)

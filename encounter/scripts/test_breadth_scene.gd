@@ -34,8 +34,14 @@ func run():
  for p in ["signal","rally"]:
   if scene.state.count_at("shelf",p)==0:
    await press(scene.copies_button);await frames(4)
-   var rows=controls(dialog(),HBoxContainer).filter(func(row):return controls(row,Label).any(func(label):return label.text.begins_with("Curb Circuit 02 · NEW / new · shelf")))
-   await press(controls(rows[0],Button).filter(func(button):return button.text=="Return")[0]);await settle()
+   var title=scene.State.CATALOG.curb.name+" · New · Shelf"
+   var rows=controls(dialog(),HBoxContainer).filter(func(row):return controls(row,Label).any(func(label):return label.text.get_slice("\n",0)==title))
+   check("new Curb copy on display",not rows.is_empty())
+   if rows.is_empty():return
+   var buttons=controls(rows[0],Button).filter(func(button):return button.text=="Return" and not button.disabled)
+   check("one available Return for this copy",buttons.size()==1)
+   if buttons.size()!=1:return
+   await press(buttons[0]);await settle()
    var slot=scene.state.free_slot();var index=scene.Layout.racks(scene.state.data.layout).find(slot.fixture_id)
    scene.rack_select.select(index);scene.rack_select.item_selected.emit(index)
    await stock_one(scene.State.PRODUCTS.find(p))

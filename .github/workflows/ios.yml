@@ -6,19 +6,39 @@ on:
       - 'encounter/scripts/export_ios.py'
       - 'encounter/scripts/check_ios_pack.gd'
       - 'encounter/scripts/test_ios_preflight.py'
-      - 'encounter/scripts/duo/Duo.swift'
+      - 'encounter/scripts/duo/**'
+      - 'encounter/scripts/simulator_smoke.sh'
+      - 'encounter/scripts/build_ios_simulator.sh'
+      - 'encounter/scripts/check_simulator_package.py'
+      - 'encounter/scripts/simulator_upgrade.py'
+      - 'encounter/scripts/export_diagnostic.py'
+      - 'encounter/scripts/export_week.py'
+      - 'encounter/scripts/week_web.gd'
+      - 'encounter/scripts/simulate_display.gd'
+      - 'encounter/scripts/profile_web.*'
+      - 'encounter/scripts/profile_entry.gd'
+      - 'encounter/scripts/profile_shop.gd'
+      - 'encounter/first_person/**'
       - 'encounter/export_presets.cfg'
       - 'encounter/project.godot'
 permissions:
   contents: read
-concurrency:
-  group: shop-ios-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   unsigned:
-    runs-on: macos-26-intel
-    timeout-minutes: 20
+    concurrency:
+      # Recheck each suite independently. Don't cancel an architecture comparison.
+      group: shop-ios-${{ contains(github.event.pull_request.body, '[simulator-uniforms]') }}-${{ github.event.pull_request.number }}-${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'intel' || 'arm' }}-${{ contains(github.event.pull_request.body, '[simulator-1x]') }}-${{ matrix.suite }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","gameplay","timing"]' || '["functional","gameplay"]') }}
+    # Keep baseline and candidate on one host even when the ARM pool is full.
+    runs-on: ${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'macos-15-intel' || 'macos-26' }}
+    env:
+      SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS: ${{ contains(github.event.pull_request.body, '[simulator-uniforms]') && '1' || '0' }}
+      SIMCTL_CHILD_REPLAY_STANDARD_DENSITY: ${{ contains(github.event.pull_request.body, '[simulator-1x]') && '1' || '0' }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,6 +49,9 @@ jobs:
           xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library \
             -target arm64-apple-ios17.0-simulator \
             -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" encounter/scripts/duo/Duo.swift
+          xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -D REPLAY_CHECKS \
+            -target arm64-apple-ios17.0-simulator \
+            -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" encounter/scripts/duo/*.swift
       - name: Install verified Godot Standard and iOS template
         shell: bash
         run: |
@@ -38,11 +61,11 @@ jobs:
           curl -fLsS --retry 2 --max-time 300 -o godot.zip "$url/Godot_v4.6.2-stable_macos.universal.zip"
           echo '666b2a64e4b5c59db0e4974605b888eb72eb7d4e60e870d2be6cc19727b50807  godot.zip' | shasum -a 256 -c -
           ditto -x -k godot.zip godot
-          curl -fLsS --retry 2 --max-time 300 -o templates.tpz "$url/Godot_v4.6.2-stable_export_templates.tpz"
+          curl -fLsS --retry 2 --retry-all-errors --max-time 300 -o templates.tpz "$url/Godot_v4.6.2-stable_export_templates.tpz"
           echo 'ce6a91e8d86df3183452c5e40d75fa0faf94268257b1d3dc1e4538caa277ca7c0fd3d113f8104a5515c3af84d49c5cefc77d7d1e7847ba422413d5466feb49fd  templates.tpz' | shasum -a 512 -c -
           dest="$HOME/Library/Application Support/Godot/export_templates/4.6.2.stable"
           mkdir -p "$dest"
-          unzip -j templates.tpz templates/ios.zip templates/version.txt -d "$dest"
+          unzip -j templates.tpz templates/ios.zip templates/version.txt templates/web_nothreads_release.zip -d "$dest"
       - name: Prepare the shop and build for generic iOS without signing
         shell: bash
         run: |
@@ -68,3 +91,65 @@ jobs:
           check_built_app(Path(sys.argv[1]), 'org.example.replayjunction')
           PY
           echo "Verified arm64 application and matching game data"
+      - name: Launch WebKit shop in iOS Simulator
+        id: simulator
+        timeout-minutes: 14
+        run: bash encounter/scripts/simulator_smoke.sh "${{ matrix.suite }}"
+      - name: Retain playable Simulator bundle
+        if: always() && matrix.suite == 'functional'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ReplayJunction-simulator
+          path: ${{ runner.temp }}/Simulator/ReplayJunction-simulator.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain synthetic opening frame
+        if: always() && matrix.suite == 'functional' && steps.simulator.outputs.installed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-opening
+          path: ${{ runner.temp }}/Simulator/opening.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Compare the native Intel Simulator launch with WebKit
+        if: "!cancelled() && runner.arch == 'X64' && steps.simulator.outputs.installed == 'true' && matrix.suite == 'functional'"
+        timeout-minutes: 6
+        run: bash encounter/scripts/duo/native_control.sh
+      - name: Retain the native Intel comparison
+        if: "always() && runner.arch == 'X64' && matrix.suite == 'functional'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-intel
+          path: |
+            ${{ runner.temp }}/Simulator/native.png
+            ${{ runner.temp }}/Simulator/ReplayJunction-native-Intel.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Prepare the previous Web pack for an isolated upgrade
+        id: previous
+        if: "!cancelled() && matrix.suite != 'gameplay' && steps.simulator.outputs.installed == 'true'"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: encounter
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: previous
+      - name: Export the previous Web pack
+        if: "!cancelled() && steps.previous.outcome == 'success'"
+        run: |
+          mkdir "$RUNNER_TEMP/baseline-web"
+          engine="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
+          "$engine" --headless --path previous/encounter --editor --import --quit
+          "$engine" --headless --path previous/encounter --export-release "Shop Web" "$RUNNER_TEMP/baseline-web/index.html"
+      - name: Exercise the selected WebKit suite
+        if: "!cancelled() && steps.simulator.outputs.installed == 'true' && (matrix.suite == 'gameplay' || steps.previous.outcome == 'success')"
+        run: bash encounter/scripts/duo/run_checks.sh "${{ matrix.suite }}"
+
+      - name: Retain synthetic Simulator checkpoints
+        if: always() && matrix.suite != 'timing'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-${{ matrix.suite }}-frames
+          path: ${{ runner.temp }}/Simulator/frames/*.png
+          if-no-files-found: warn
+          retention-days: 7
