@@ -1,0 +1,27 @@
+// Each cold process owns a disposable fixture. Repeated launches must find
+// the same shop. A changing context clock distinguishes sound from fallback.
+window.shopReady = async () => {
+    const key = 'replay-junction.shop-floor.v1';
+    const data = () => JSON.parse(localStorage.getItem(key));
+    const wait = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const start = performance.now();
+    while (!data() && performance.now() - start < 10000) await wait();
+    const d = data();
+    if (!d || d.cash !== 7500 || d.day !== 1 || d.receipts.length) return report('FAIL opening');
+    const initial = outputs[0]?.currentTime;
+    const canvas = document.getElementById('canvas');
+    const toggle = () => {
+        canvas.focus();
+        for (const type of ['keydown','keyup']) {
+            canvas.dispatchEvent(new KeyboardEvent(type, {key:'Escape',code:'Escape',bubbles:true}));
+        }
+    };
+    toggle();
+    while (performance.now() - start < 2000) await wait();
+    toggle();
+    if (window.replayDisplayLost || window.replayHoldInput || document.hidden) return report('FAIL display lost');
+    if (!window.AudioContext) return report('PASS fallback');
+    if (outputs.length !== 1 || outputs[0].state !== 'running' || outputs[0].currentTime <= initial)
+        return report('FAIL audio did not advance');
+    report('PASS normal');
+};

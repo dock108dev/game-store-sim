@@ -19,7 +19,7 @@ concurrency:
 jobs:
   unsigned:
     runs-on: macos-26-intel
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,7 +39,7 @@ jobs:
           curl -fLsS --retry 2 --max-time 300 -o godot.zip "$url/Godot_v4.6.2-stable_macos.universal.zip"
           echo '666b2a64e4b5c59db0e4974605b888eb72eb7d4e60e870d2be6cc19727b50807  godot.zip' | shasum -a 256 -c -
           ditto -x -k godot.zip godot
-          curl -fLsS --retry 2 --max-time 300 -o templates.tpz "$url/Godot_v4.6.2-stable_export_templates.tpz"
+          curl -fLsS --retry 2 --retry-all-errors --max-time 300 -o templates.tpz "$url/Godot_v4.6.2-stable_export_templates.tpz"
           echo 'ce6a91e8d86df3183452c5e40d75fa0faf94268257b1d3dc1e4538caa277ca7c0fd3d113f8104a5515c3af84d49c5cefc77d7d1e7847ba422413d5466feb49fd  templates.tpz' | shasum -a 512 -c -
           dest="$HOME/Library/Application Support/Godot/export_templates/4.6.2.stable"
           mkdir -p "$dest"
@@ -78,3 +78,17 @@ jobs:
           path: ${{ runner.temp }}/Simulator/opening.png
           if-no-files-found: error
           retention-days: 7
+      - name: Prepare the previous Web pack for an isolated upgrade
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: encounter
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: previous
+      - name: Exercise audio, same-identity upgrades and the first week
+        run: |
+          mkdir "$RUNNER_TEMP/baseline-web"
+          engine="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
+          "$engine" --headless --path previous/encounter --editor --import --quit
+          "$engine" --headless --path previous/encounter --export-release "Shop Web" "$RUNNER_TEMP/baseline-web/index.html"
+          bash encounter/scripts/duo/run_checks.sh

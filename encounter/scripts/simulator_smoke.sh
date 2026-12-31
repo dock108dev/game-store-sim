@@ -14,6 +14,7 @@ print(next((uid for name, uid in phones if "Duo" in name), phones[-1][1]))
 xcrun simctl list devices available | grep -F "$device"
 xcrun simctl bootstatus "$device" -b
 mkdir -p "$out/Sources" "$out/web"
+echo "$device" > "$out/device"
 cp encounter/scripts/duo/Duo.swift "$out/Sources/"
 cp encounter/scripts/duo/project.yml "$out"
 cp -R "$RUNNER_TEMP/shop/ReplayJunction/Images.xcassets" "$out/Sources/"
@@ -27,7 +28,7 @@ xcodebuild -quiet -project Duo.xcodeproj -scheme Duo -configuration Release \
     -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$out/DD" \
     DUO_BUNDLE_ID="$bundle" build
 app="$out/DD/Build/Products/Release-iphonesimulator/Duo.app"
-diff -qr web "$app/web"
+python3 "$GITHUB_WORKSPACE/encounter/scripts/check_simulator_package.py" "$app" web "$bundle"
 shasum -a 256 "$app/Duo" "$app"/web/index.{html,js,pck,wasm}
 xcrun simctl install "$device" "$app"
 xcrun simctl launch --stderr="$out/launch.log" "$device" "$bundle"

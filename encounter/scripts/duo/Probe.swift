@@ -1,0 +1,55 @@
+// Compiled only in a separate, disposable Simulator diagnostic bundle.
+import WebKit
+
+final class Probe: NSObject, WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let line = message.body as? String else { return }
+        // Do not forward page logs from arbitrary assets or write save contents.
+        if line.hasPrefix("RJ ") { NSLog("%@", line) }
+    }
+
+    static func observe(_ config: WKWebViewConfiguration, silent: Bool) {
+        let controller = config.userContentController
+        controller.add(Probe(), name: "results")
+        let deny = !silent && ProcessInfo.processInfo.arguments.contains("--deny-audio")
+        let bridge = """
+        window.report = text => webkit.messageHandlers.results.postMessage("RJ " + text);
+        console.log = (...args) => {
+            const line = args.join(" ");
+            if (line.startsWith("RJ ")) report(line.slice(3));
+            else if (/^(PROFILE|ROUTE|PROBE|REPORT|AUDIO|RUN |READY|CHECKPOINT|PASS |STOP )/.test(line))
+                report(line);
+        };
+        window.addEventListener("error", e => report("ERROR " + e.message));
+        window.addEventListener("unhandledrejection", e => report("ERROR " + e.reason));
+        document.addEventListener("visibilitychange", () => report("hidden=" + document.hidden));
+        window.outputs = [];
+        if (window.AudioContext) {
+            window.AudioContext = class extends AudioContext {
+                constructor(...args) {
+                    if (\(deny)) throw new DOMException("Audio denied by probe", "NotAllowedError");
+                    super(...args);
+                    outputs.push(this);
+                }
+            };
+        }
+        """
+        controller.addUserScript(WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if let url = Bundle.main.url(forResource: "probe", withExtension: "js", subdirectory: "web"),
+           let script = try? String(contentsOf: url, encoding: .utf8) {
+            controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+    }
+
+    static func visible(_ shop: WKWebView) {
+        shop.evaluateJavaScript("""
+            if (!window.replayWeekReady) {
+                window.replayWeekReady = true;
+                report(JSON.stringify({ready_ms: performance.now(), audio: outputs.map(c => [c.state,c.currentTime]),
+                    width: innerWidth, height: innerHeight, scale: devicePixelRatio,
+                    canvas: [canvas.width,canvas.height]}));
+                window.shopReady?.();
+            }
+            """)
+    }
+}
