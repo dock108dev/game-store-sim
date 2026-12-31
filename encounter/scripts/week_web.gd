@@ -98,6 +98,7 @@ func present():
 func ready():
 	while JavaScriptBridge.eval("location.protocol==='replay:' && !window.replayWeekReady"):
 		await process_frame
+	await need(s.shop.camera.environment and s.shop.lights.is_inside_tree(),"shop lighting initialized")
 	await need(s.store.data.seed==174288 and not s.failed_save,"fresh seeded profile")
 	print("READY ",root.size," HUD ",s.hud.size," scale ",s.layer.scale," offset ",s.layer.offset,
 		" seam ",s.hud.fold_gap," settings ",JSON.stringify(s.store.data.settings))

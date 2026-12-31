@@ -114,11 +114,16 @@ fi
 build_probe startup playable "$scripts/duo/startup.js"
 if [[ -e "$out/launch-failed" ]]; then
     # Separate diagnostic launch. Do not instrument the startup or timing trials.
+    touch "$out/before-trace"
     trial trace 'PASS normal' 85 --fresh-start --trace-gl || true
     python3 - <<'PYCRASH'
 from pathlib import Path
 import json
-for path in sorted((Path.home() / 'Library/Logs/DiagnosticReports').glob('*WebKit*GPU*.ips'))[-2:]:
+reports = Path.home() / 'Library/Logs/DiagnosticReports'
+start = Path('before-trace').stat().st_mtime
+for path in reports.glob('*WebKit*GPU*.ips'):
+    if path.stat().st_mtime < start:
+        continue
     try:
         crash = json.loads(path.read_text().split('\n', 1)[1])
         print("GPU exception", crash.get("exception", {}).get("type"), crash.get("termination", {}).get("namespace"))

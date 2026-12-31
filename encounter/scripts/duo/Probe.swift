@@ -57,8 +57,10 @@ import WebKit
         }, true);
         if (\(ProcessInfo.processInfo.arguments.contains("--trace-gl"))) {
             const proto = WebGL2RenderingContext.prototype;
-            for (const name of ["compileShader", "linkProgram", "getProgramParameter",
-                                "texImage2D", "drawElements", "drawArrays", "blitFramebuffer"]) {
+            for (const name of ["compileShader", "linkProgram", "getProgramParameter", "getShaderParameter",
+                                "texImage2D", "texStorage2D", "compressedTexImage2D", "renderbufferStorageMultisample",
+                                "drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced",
+                                "blitFramebuffer", "readPixels"]) {
                 const call = proto[name];
                 let count = 0;
                 proto[name] = function(...args) {
