@@ -247,15 +247,23 @@ final class Shop: UIViewController, WKNavigationDelegate {
         let requestedDuring = activation
         shop.evaluateJavaScript("""
             (() => {
-                if (window.replayDisplayLost) return "lost";
+                if (window.replayDisplayLost) return "lost-signal";
                 if (window.replayAudioDenied) return "audio";
                 if (document.getElementById("status")) return "starting";
                 const gl = document.getElementById("canvas")?.getContext("webgl2");
-                return gl && !gl.isContextLost() ? "ready" : "lost";
+                if (!gl) return "no-context";
+                return gl.isContextLost() ? "lost-context" : "ready";
             })()
             """) { [weak self] value, error in
             guard let self, shop === self.web, self.activation == requestedDuring else { return }
-            if error != nil || value as? String == "lost" { return self.stop(shop, "Renderer unavailable") }
+            if let error = error as NSError? {
+                NSLog("Replay Junction renderer check failed %@ %ld", error.domain, error.code)
+                return self.stop(shop, "Renderer unavailable")
+            }
+            if let result = value as? String, ["lost-signal", "no-context", "lost-context"].contains(result) {
+                NSLog("Replay Junction renderer check %@", result)
+                return self.stop(shop, "Renderer unavailable")
+            }
             if value as? String == "audio" { return self.stop(shop, "Audio unavailable") }
             guard value as? String == "ready" else { self.checking = false; return }
             let settings = WKSnapshotConfiguration()

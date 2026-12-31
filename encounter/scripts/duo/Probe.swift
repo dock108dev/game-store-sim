@@ -48,7 +48,7 @@ import WebKit
     private static let trace = ProcessInfo.processInfo.arguments.contains("--display-trace")
 
     static func event(_ result: String, _ activation: Int) {
-        if trace {
+        if trace || ["hold", "late", "inactive", "flat", "missing"].contains(result) {
             NSLog("RJ snapshot %@ wall_ms %.0f activation %ld", result,
                   Date().timeIntervalSince1970 * 1000, activation)
         }
