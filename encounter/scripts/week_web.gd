@@ -37,6 +37,24 @@ var probe_count := 0
 var blank := 0
 
 
+# Read the voice when the action actually dispatches, including after a walk.
+# At accelerated speed, another customer can arrive before click() returns.
+class ObservedShop extends "res://first_person/shop.gd":
+	var cue := ""
+
+	func dispatch(cmd: String, arg: String):
+		super.dispatch(cmd,arg)
+		if cmd in ["scan","sale","trade","offer","purchase"]:
+			var clip = sounds.clips.find_key(sounds.cue.stream)
+			var live = sounds.enabled and sounds.room.playing and sounds.get_child_count()==3
+			cue = str(clip) if live else ""
+			print("AUDIO ",cmd," ",arg," ",clip," enabled ",sounds.enabled," loop ",sounds.room.playing)
+
+
+func opening_shop():
+	return ObservedShop.new()
+
+
 func run():
 	var storage = Store.new()
 	if not OS.has_feature("web") or not await storage.acquire_web() or JavaScriptBridge.eval("localStorage.length") != 0:
@@ -90,16 +108,13 @@ func click(cmd: String):
 	var css_scale = JavaScriptBridge.eval("document.getElementById('canvas').getBoundingClientRect().width") / root.size.x
 	print("BOUNDS ",cmd," ",bounds," CSS ",bounds.size*css_scale)
 	await need(minf(bounds.size.x,bounds.size.y)*css_scale>=43.99,"44 CSS pixel control "+cmd)
+	if s.store.data.day==1: s.cue = ""
 	await super.click(cmd)
 	if s.store.data.day==1:
 		var expected = {"trade_":"trade","offer_800":"offer","purchase_":"purchase",
 			"scan_day1-00":"scan","sale_day1-00":"receipt"}.get(cmd,"")
 		if expected:
-			var audio = s.sounds
-			var actual = audio.clips.find_key(audio.cue.stream)
-			print("AUDIO ",cmd," ",actual," enabled ",audio.enabled," loop ",audio.room.playing)
-			await need(audio.enabled and actual==expected and audio.room.playing
-				and audio.get_child_count()==3,"feedback "+cmd)
+			await need(s.cue==expected,"feedback "+cmd)
 
 
 func place(slot: int):
@@ -191,7 +206,7 @@ func probe():
 
 func decline():
 	Engine.time_scale = 4
-	s = Shop.instantiate()
+	s = opening_shop()
 	s.store.data.seed = 174288
 	s.touch = true
 	root.add_child(s)

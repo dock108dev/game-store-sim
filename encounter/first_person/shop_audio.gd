@@ -45,6 +45,10 @@ func _set_playback(audible: bool, walking: bool, delta: float):
 		feet.play()
 
 func play(id: String):
+	# Visitors step immediately after a register action. A simultaneous
+	# arrival must not cut off the scan, agreement or payment sound.
+	if id=="door" and cue.playing:
+		return
 	if enabled and id in LENGTH:
 		cue.stream = clip(id)
 		cue.play()

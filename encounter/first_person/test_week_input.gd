@@ -157,9 +157,13 @@ func run():
 	await play_week(replay)
 
 
+func opening_shop():
+	return Shop.instantiate()
+
+
 func play_week(replay: int):
 	Engine.time_scale = 4
-	s = Shop.instantiate()
+	s = opening_shop()
 	# Optional replay selects only visitor randomness before first save.
 	if replay: s.store.data.seed = replay
 	s.touch = true
