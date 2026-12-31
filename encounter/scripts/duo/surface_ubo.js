@@ -53,9 +53,13 @@ function linkShape(padding = "") {
     add(program, gl.VERTEX_SHADER, `
         ${useBlock ? `layout(std140) uniform Shape { ${padding}vec4 size; vec4 shift; };` : "uniform vec4 size, shift;"}
         ${window.rebind ? "// ubo:0" : ""}
+        uniform vec3 compressed_aabb_position;
+        uniform vec4 uv_scale;
+        uniform uint model_flags;
         void main() {
             vec2 point = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
-            gl_Position = vec4(point * size.xy + shift.xy, 0.0, 1.0);
+            vec2 offset = compressed_aabb_position.xy + uv_scale.xy + vec2(float(model_flags));
+            gl_Position = vec4(point * size.xy + shift.xy + offset, 0.0, 1.0);
         }`);
     add(program, gl.FRAGMENT_SHADER, `
         precision highp float;
@@ -64,6 +68,30 @@ function linkShape(padding = "") {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
     return program;
+}
+function checkMesh(program) {
+    const bounds = gl.getUniformLocation(program, "compressed_aabb_position");
+    const alias = gl.getUniformLocation(program, "compressed_aabb_position");
+    const scale = gl.getUniformLocation(program, "uv_scale");
+    const flags = gl.getUniformLocation(program, "model_flags");
+    const data = new Float32Array([7, 1, 2, 3, 4]);
+    gl.uniform3fv(bounds, data, 1, 3);
+    gl.uniform4fv(scale, data, 1, 4);
+    gl.uniform1ui(flags, 3);
+    if (gl.getUniform(program, bounds)[1] !== 2 || gl.getUniform(program, scale)[3] !== 4 ||
+        gl.getUniform(program, flags) !== 3) throw Error("Missing first mesh values");
+    data[2] = 5;
+    gl.uniform3fv(alias, data, 1, 3);
+    if (gl.getUniform(program, bounds)[1] !== 5) throw Error("Missed in-place mesh edit");
+    data[2] = 2;
+    gl.uniform3fv(bounds, data, 1, 3);
+    gl.uniform4f(scale, 0, 0, 0, 0);
+    gl.uniform4fv(scale, data, 1, 4);
+    gl.uniform1uiv(flags, new Uint32Array([0]));
+    gl.uniform1ui(flags, 3);
+    if (gl.getUniform(program, bounds)[1] !== 2 || gl.getUniform(program, scale)[3] !== 4 ||
+        gl.getUniform(program, flags) !== 3) throw Error("Stale mesh values");
+    if (gl.getError() !== gl.NO_ERROR) throw Error("WebGL mesh state error");
 }
 const program = linkShape();
 gl.useProgram(program);
@@ -122,6 +150,7 @@ function draw() {
                 gl.readPixels(48, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
                 if (gl.getError() !== gl.NO_ERROR || !rgba.every(channel => channel === 255))
                     return report("FAIL uniform layout " + padding);
+                checkMesh(other);
                 gl.deleteProgram(other);
             }
             gl.useProgram(program);

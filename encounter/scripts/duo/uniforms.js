@@ -246,8 +246,64 @@
             blocks.push({writers, binding: 0});
         }
         ctx.deleteProgram(original);
-        programs.set(program, {blocks, byName, active: blocks.filter(block => block.writers.length)});
+        programs.set(program, {blocks, byName, active: blocks.filter(block => block.writers.length),
+            mesh: new Map()});
     });
+
+    // Godot uploads these non-array mesh uniforms directly for every
+    // surface, outside the block writers. Multiple locations for one
+    // uniform share its last value only within the same linked program.
+    const meshFields = new Set(["compressed_aabb_position", "compressed_aabb_size", "uv_scale",
+        "model_flags", "layer_mask", "positional_shadow_index", "spot_light_index", "omni_light_count"]);
+    const fields = new WeakMap();
+    const locate = gl.getUniformLocation;
+    gl.getUniformLocation = function (program, name) {
+        const location = locate.call(this, program, name);
+        const info = programs.get(program);
+        if (location && info && meshFields.has(name)) {
+            if (!info.mesh.has(name)) info.mesh.set(name, {});
+            fields.set(location, info.mesh.get(name));
+        }
+        return location;
+    };
+    const uint = gl.uniform1ui;
+    gl.uniform1ui = function (location, value) {
+        const field = fields.get(location);
+        if (field && field.value === value) return;
+        uint.call(this, location, value);
+        if (field) field.value = value;
+    };
+    for (const width of [3, 4]) {
+        const name = "uniform" + width + "fv";
+        const send = gl[name];
+        gl[name] = function (location, data, first = 0, length = 0) {
+            const field = fields.get(location);
+            if (!field || (length || data.length - first) !== width) {
+                if (field) field.value = undefined;
+                return send.apply(this, arguments);
+            }
+            // Emscripten reuses the heap view. Copy components, never
+            // retain a reference to mutable source data.
+            const previous = field.value;
+            let i = 0;
+            if (previous) {
+                while (i < width && Object.is(previous[i], data[first + i])) ++i;
+                if (i === width) return;
+            }
+            send.call(this, location, data, first, length);
+            const next = previous || (field.value = []);
+            for (; i < width; ++i) next[i] = data[first + i];
+        };
+    }
+    // The same GLSL types can also be written by the alternate setters.
+    for (const name of ["uniform1uiv", "uniform3f", "uniform4f"]) {
+        const send = gl[name];
+        gl[name] = function (location, ...args) {
+            const field = fields.get(location);
+            if (field) field.value = undefined;
+            send.call(this, location, ...args);
+        };
+    }
 
     wrap("getUniformBlockIndex", (ctx, call, program, name) => {
         const info = programs.get(program);
