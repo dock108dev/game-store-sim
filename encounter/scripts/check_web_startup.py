@@ -9,8 +9,6 @@ from pathlib import Path
 from threading import Thread
 from time import monotonic
 
-from playwright.sync_api import sync_playwright
-
 KEY = "replay-junction.shop-floor.v1"
 # Observe the engine's own context. A successful new AudioContext by the
 # harness would prove neither the game mixer nor the fallback path.
@@ -80,6 +78,8 @@ def launch_flags(headed):
 
 
 def main():
+    from playwright.sync_api import sync_playwright
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("web", type=Path)
     parser.add_argument("--chromium", default="/usr/bin/chromium", type=Path)

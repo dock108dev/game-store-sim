@@ -6,18 +6,25 @@ from contextlib import contextmanager
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import mimetypes
 from pathlib import Path
 import shutil
 import subprocess
 from threading import Thread
 
-from playwright.sync_api import sync_playwright
-
 import check_migration
 from check_simulator_package import WEB_FILES, web_manifest
 from check_web_startup import KEY, launch_flags
 from simulator_upgrade import diagnostic
+
+
+# Assign headers from the verified export before accepting any requests.
+CONTENT_TYPES = {
+    ".html": "text/html",
+    ".js": "text/javascript",
+    ".wasm": "application/wasm",
+    ".pck": "application/octet-stream",
+    ".png": "image/png",
+}
 
 
 def require(condition, message):
@@ -36,8 +43,9 @@ def serve(*builds):
         prefix = "/" if not prefixes else "/" + revision + "/"
         prefixes.append(prefix)
         print(build, "SHA-256", json.dumps(manifest, sort_keys=True))
-        for name in manifest:
-            files[prefix + name] = (build / name, manifest[name])
+        for name, digest in manifest.items():
+            path = build / name
+            files[prefix + name] = (path, digest, CONTENT_TYPES[path.suffix])
 
     class Assets(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -45,12 +53,11 @@ def serve(*builds):
                 # Storage setup only. No game page or pending lock.
                 body, mime = b'<title>Disposable profile</title><link rel="icon" href="data:,">', "text/html"
             elif self.path in files:
-                path, expected = files[self.path]
+                path, expected, mime = files[self.path]
                 body = path.read_bytes()
                 if hashlib.sha256(body).hexdigest() != expected:
                     self.send_error(500, "Build changed during the check")
                     return
-                mime = mimetypes.guess_type(self.path)[0] or "application/octet-stream"
             else:
                 self.send_error(404)
                 return
@@ -353,6 +360,8 @@ def exercise(args, chromium, origin, prefixes, original):
 
 
 def main():
+    from playwright.sync_api import sync_playwright
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path)
     parser.add_argument("candidate", type=Path)
