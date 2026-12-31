@@ -144,7 +144,10 @@ def main():
             run_check(work, output, name + '-normal', options)
             run_check(work, output, name + '-retina', [*options, '--', '--retina'])
             frames = work / 'evidence/frames' / ('b6' if name == 'week' else 'b6-breadth')
+            # A scaled Mac display can produce odd dimensions. Keep every
+            # source pixel and pad the right/bottom edge for 4:2:0 encoding.
             subprocess.run(['ffmpeg', '-v', 'error', '-framerate', '6', '-i', str(frames / '%05d.png'),
+                            '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2:0:0',
                             '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p',
                             str(output / (name + '-interaction.mp4'))], check=True)
     shutil.copytree(
