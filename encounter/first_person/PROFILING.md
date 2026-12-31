@@ -22,6 +22,16 @@ Capture the page console. Record actual drawable dimensions, browser and host ve
 - **Earned** runs the six-trial close described below. Each `ROUTE` has pre-close and race frame distributions. Each `PROFILE OUTCOME` reports the close checkpoint and refresh within the input handler, HUD rebuild distribution and next sale. The fresh Store reads local storage in the same process. Check a full cold reopen separately.
 - **Busy** starts from the same 40-unit fixture as the native measurement. After fixture setup it leaves simulation speed unchanged, sends a sale or scan on separate frames after closing and waits for actual departures. It exercises the visibility pause/resume handler at one quarter of the run. `PROFILE PAUSE` records the excluded interval in microseconds. This injection does not establish that the OS backgrounded the application. `PROFILE SAMPLE` records workload and checkpoint counters roughly every ten active seconds. `PROFILE SUMMARY` gives nearest-rank frame intervals across 600 active seconds, including checkout and race entry. Shorter `--seconds` runs are for diagnosis only.
 
+To check the normal game separately, install Python Playwright and Chromium. Run this command against the ordinary **Shop Web** export at 720×420. `--headed` requests a host graphics display. Omit it for headless SwiftShader. Choose a new output directory. Keep it private because it includes the test profile.
+
+```sh
+python3 encounter/scripts/check_web_cup.py ./web "$checkpoint" ./cup-evidence --headed --capture
+```
+
+The check drives Close, Finish, Count the till and Start day 67. It compares both the payout and original gear, starts a new browser process on that same profile and completes the next sale. Compare the two race screenshots to verify both feeds advance. Keep this run separate from timing.
+
+The Web renderer starts with 2× multisampling in the 3D scene. After five warm-up intervals, the floor checks blocks of 30 consecutive active frames. If 24 or more exceed 33.3 ms, it switches off 3D multisampling for that scene. Texture detail, resolution, the HUD and race feeds stay unchanged. Pauses, long gaps and skipped draws reset the block. The switch interval is included in measured frames. `switch_us` gives the first post-draw interval after switching, or −1 if no switch occurred. The fallback trigger is separate from the 95% frame target.
+
 Zero static-memory counters in release builds are unavailable measurements. Track host resource use separately. Input timings end at Godot’s post-draw signal. They include scheduling and submission but do not isolate the GPU or display presentation.
 
 ## Run a comparable desktop pair

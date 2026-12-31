@@ -1,4 +1,3 @@
-class_name ReplayWeekWeb
 extends "res://first_person/test_week_input.gd"
 ## Diagnostic export only. Must start on an empty, disposable origin.
 const Store = preload("res://first_person/store.gd")
@@ -65,6 +64,9 @@ func run():
 	reload_scene = "--reload" in args
 	out = "user://"
 	print("RUN ", Engine.get_version_info().string, " ", root.size, " audio ", AudioServer.get_driver_name(), " ", args)
+	if "--singles" in args or "--tray" in args:
+		await controls("--tray" in args)
+		return
 	if "--refusal" in args:
 		await decline()
 		return
@@ -77,7 +79,7 @@ func run():
 	await need([book.opening,book.closing,book.served,book.missed,book.promises,
 		book.sales,book.cost,book.rent]==[7500,18500,15,19,3,41600,20600,15000],"weekly books")
 	await need(receipts==RECEIPTS,"15 exact receipts")
-	await need(probe_count>1 and (reload_scene or blank==0),"continuous visible advance")
+	await need(probe_count>1 and (blank>0 if reload_scene else blank==0),"expected display during advance")
 	print("PASS Day 8 $185, receipts ",receipts.size()," blank ",blank,"/",probe_count," checks ",checks)
 
 
@@ -97,7 +99,8 @@ func ready():
 	while JavaScriptBridge.eval("location.protocol==='replay:' && !window.replayWeekReady"):
 		await process_frame
 	await need(s.store.data.seed==174288 and not s.failed_save,"fresh seeded profile")
-	print("READY ",root.size," HUD ",s.hud.size," scale ",s.hud.get_global_transform_with_canvas().get_scale())
+	print("READY ",root.size," HUD ",s.hud.size," scale ",s.layer.scale," offset ",s.layer.offset,
+		" seam ",s.hud.fold_gap," settings ",JSON.stringify(s.store.data.settings))
 
 
 func click(cmd: String):
@@ -107,6 +110,7 @@ func click(cmd: String):
 	var bounds = b.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,b.size)
 	var css_scale = JavaScriptBridge.eval("document.getElementById('canvas').getBoundingClientRect().width") / root.size.x
 	print("BOUNDS ",cmd," ",bounds," CSS ",bounds.size*css_scale)
+	await need(Rect2(Vector2.ZERO,root.size).grow(1).encloses(bounds),"control in viewport "+cmd)
 	await need(minf(bounds.size.x,bounds.size.y)*css_scale>=43.99,"44 CSS pixel control "+cmd)
 	if s.store.data.day==1: s.cue = ""
 	await super.click(cmd)
@@ -177,7 +181,9 @@ func trade():
 
 
 func verify_save():
-	if reload_scene: await restart()
+	if reload_scene:
+		await restart()
+		await present()
 	var d = s.store.data
 	for i in 2:
 		var copy = Store.new()
@@ -200,8 +206,11 @@ func probe():
 			high = maxi(high,light)
 	probe_count += 1
 	if high-low<=12: blank += 1
+	var active = is_instance_valid(s)
 	print("PROBE ",Engine.get_process_frames()," ",Time.get_ticks_msec()," range ",high-low,
-		" shop ",is_instance_valid(s)," visible ",JavaScriptBridge.eval("!document.hidden && !window.replayDisplayLost"))
+		" shop ",active," paused ",s.paused if active else null,
+		" pending ",s.pending if active else null," input ",JavaScriptBridge.eval(
+		"!document.hidden && !window.replayDisplayLost && !window.replayHoldInput"))
 
 
 func decline():
@@ -234,3 +243,115 @@ func decline():
 	await need(d.customers["day1-00"].decision=="decline" and d.items["1"].price==2500
 		and d.items["1"].location=="shelf" and d.cash==7500 and d.receipts.is_empty(),"Alex declines $25")
 	print("PASS Alex declined $25, unpaid $75")
+
+
+func movement():
+	await present()
+	var camera = s.shop.camera
+	var start = camera.transform
+	var pad = s.hud.pad.get_global_transform_with_canvas()*Vector2(48,48)
+	var look = Vector2(root.size)*Vector2(.5,.35)
+	finger(0,pad,true)
+	finger(1,look,true)
+	drag(0,pad,Vector2(0,-28))
+	drag(1,look,Vector2(56,-10))
+	await frames()
+	await need(camera.position!=start.origin and camera.basis!=start.basis,"simultaneous move and look")
+	s.set_page_hidden(true)
+	s.set_page_hidden(false)
+	finger(0,pad,false)
+	finger(1,look,false)
+	await need(not s.looking and not s.pending and s.hud.stick==Vector2.ZERO,"gesture reset")
+
+
+func tray_delivery():
+	await tap("stack_")
+	await tap("adjust_-1")
+	await tap("to_bay_")
+	var d = s.store.data
+	var p = s.shop.camera.unproject_position(s.Interior.slot_position(4))
+	finger(2,p,true)
+	s.set_page_hidden(true)
+	s.set_page_hidden(false)
+	finger(2,p,false)
+	await frames()
+	await need(d.carried=="1" and not s.shop.slots,"stale shelf release")
+	# Place a shopper in front of the same destination, then clear it.
+	var blocker = Node3D.new()
+	s.crowd.add_child(blocker)
+	blocker.position = s.shop.camera.position.lerp(s.Interior.slot_position(4),.5)
+	blocker.position.y = 0
+	s.crowd.actors["blocked"] = blocker
+	await place(4)
+	await need(d.carried=="1" and not s.shop.slots,"blocked shelf")
+	s.crowd.actors.erase("blocked")
+	blocker.queue_free()
+	await place(4)
+	await place(4)
+	await need(d.carried=="2" and d.items["1"].slot==4,"occupied destination")
+	for slot in [0,1,2,3,5]:
+		await place(slot)
+
+
+func controls(tray: bool):
+	# Separate funded fixture. Carry the same six starter copies and a paid GX
+	# into the supplier's January 23 assortment. No grant enters the week.
+	Engine.time_scale = 4
+	s = opening_shop()
+	s.touch = true
+	var st = s.store
+	var d = st.data
+	d.seed = 174288
+	d.day = 22
+	d.rep = 90
+	d.cash = 100000
+	d.opening_cash = d.cash
+	for setting in ["left","large","contrast","slow"]:
+		d.settings[setting] = tray
+	await need(st.receive() and st.order("gx",1) and st.open() and st.close()
+		and st.finalize() and st.advance(),"synthetic hardware delivery")
+	root.add_child(s)
+	await frames(12)
+	await ready()
+	await movement()
+	await tap("receive_")
+	var start := pressed
+	if tray:
+		await tray_delivery()
+	else:
+		for i in 6:
+			await tap("pick_")
+			if i==0: await tap("adjust_-1")
+			await tap("stock_")
+	await need(s.shop.slots.size()==6 and d.items["1"].price==1900 and
+		d.items["1"].slot==(4 if tray else 0),"same $19 sticker on selected row")
+	print("STOCK buttons ",pressed-start," slot taps ",8 if tray else 0)
+	await tap("pick_")
+	await need(d.carried=="7" and not st.fits(7,2),"GX cannot cross row")
+	await tap("stock_")
+	await need(st.capacity()==8 and st.occupied_spaces()==8 and d.items["7"].slot==6,"all eight spaces")
+	await tap("page_Desk")
+	await tap("page_Supplier")
+	await tap("filter_Gear")
+	var cash = d.cash
+	await tap("order_pad")
+	await need(s.hud.scroll.scroll_vertical>0 and d.cash==cash-800,"one scrolled accessory")
+	# The accidental-double-tap guard uses wall time, independent of game speed.
+	while Time.get_ticks_msec()<=s.hud.repeat_until:
+		await process_frame
+	await tap("order_pad")
+	await need(d.items["8"].product=="pad" and d.items["9"].product=="pad"
+		and d.cash==cash-1600,"intentional repeat")
+	await leave()
+	var stock = d.items.duplicate(true)
+	for id in ["rack","expand","remodel"]:
+		await tap("page_Desk")
+		await tap("page_Upgrades")
+		await tap("upgrade_"+id)
+		await need(id in d.upgrades and st.capacity()==(16 if id=="rack" else 32)
+			and d.items==stock,"preserve stock through "+id)
+		print("CAPACITY ",st.capacity()," ",id)
+	var copy = Store.new()
+	await need(copy.load_from(s.save_path) and copy.data==d,"reopen remodeled shop")
+	await present()
+	print("PASS controls ","tray" if tray else "singles"," checks ",checks)

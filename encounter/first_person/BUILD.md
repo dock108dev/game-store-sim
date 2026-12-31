@@ -153,3 +153,22 @@ Charge deliberately and reopen once more. Expect $95, five units and one
 receipt. Repeat with a press held across the interruption and release after
 the message appears. The browser and the simulator have separate recovery
 screens. Exercise both before relying on either.
+
+### Disposable browser and Simulator checks
+
+Open the ordinary browser export under a new localhost origin. Use the same port and browser profile when continuing a shop. A new build goes under a different versioned path at that origin. Keep a backup of the entire closed profile with the matching build before testing an upgrade. See [Web upgrades](WEB_UPGRADE.md) and [profiling](PROFILING.md).
+
+For Chromium, install Python Playwright and Pillow and pass the path to Chromium via `--chromium` if necessary. Use new output directories outside the project. These checks create isolated businesses. The week export includes a test driver and must stay separate from the playable package.
+
+```sh
+python3 encounter/scripts/check_web_startup.py "$out/web" --headed
+python3 encounter/scripts/check_web_recovery.py "$out/web" "$out/recovery" --headed
+python3 encounter/scripts/export_week.py "$out/week" --skip-idle-draws
+python3 encounter/scripts/check_week_web.py "$out/week" "$out/week-check" --headed --ordinary "$out/web"
+```
+
+Repeat the diagnostic export in separate directories with `--reload`, `--refusal`, `--controls singles` or `--controls tray`. Use `--ordinary` only for full weeks. The sparse option skips idle draws during waits. It still renders the actions and the Day 7 transition. Never use the fixed-speed week driver to measure rendering performance.
+
+The Shop iOS build selects an installed iPhone Simulator, preferring Duo. Its ReplayJunction-simulator artifact contains the playable Duo.app archive. Extract both archives before installation. On a fresh Simulator, use `xcrun simctl install "$device" Duo.app` and `xcrun simctl launch "$device" org.example.replayjunction.smoke`. This identity is shared by subsequent smoke builds. Preserve a used Simulator before upgrading. The automation bundles have separate identities and use synthetic shops.
+
+Include `[simulator-profile]` in a PR description before pushing to run the separate timing matrix. The base and candidate shop are measured sequentially on one runner. The functional job checks the ordinary bundle before compiling any probes. Only the functional job captures the opening frame.

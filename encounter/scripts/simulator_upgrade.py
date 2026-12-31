@@ -50,8 +50,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--godot", default="godot")
+    scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument("--recovery", action="store_true")
+    scenario.add_argument("--layout", action="store_true")
     args = parser.parse_args()
-    template = (Path(__file__).parent / "duo" / "upgrade.js").read_text()
-    source = template.replace("__QUEUE__", json.dumps(make_fixture(args.godot)))
+    script = "layout.js" if args.layout else "recovery.js" if args.recovery else "upgrade.js"
+    template = (Path(__file__).parent / "duo" / script).read_text()
+    source = template.replace("__QUEUE__", json.dumps(make_fixture(args.godot, closing=args.recovery or args.layout)))
     with args.output.open("x") as target:
         target.write(source)

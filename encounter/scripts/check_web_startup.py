@@ -72,10 +72,8 @@ def start(browser, url, denied):
 
 
 def launch_flags(headed):
-    flags = ["--autoplay-policy=no-user-gesture-required"]
-    flags += (["--use-gl=angle", "--use-angle=gl", "--ignore-gpu-blocklist", "--enable-gpu"]
-              if headed else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
-    return flags
+    return (["--use-gl=angle", "--use-angle=gl", "--ignore-gpu-blocklist", "--enable-gpu"]
+            if headed else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
 
 
 def main():

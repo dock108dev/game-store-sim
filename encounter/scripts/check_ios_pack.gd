@@ -29,6 +29,9 @@ func check_sale(path: String) -> bool:
 # The directory in the shipped Web pack is shared by the browser and Duo.
 # A newly bundled script or asset needs review, even if never referenced.
 func check_web_files() -> bool:
+	for entry in ProjectSettings.get_global_class_list():
+		if str(entry.path).begins_with("res://scripts/"):
+			return false
 	var expected := PackedStringArray([
 		"shop.tscn.remap", "shop_icon.svg", "glazing.gdshader", "vinyl.gdshader",
 		"covers.res", "releases.res", "surfaces.res",

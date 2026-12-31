@@ -7,6 +7,7 @@ out="$RUNNER_TEMP/Simulator"
 device=$(cat "$out/device")
 scripts="$PWD/encounter/scripts"
 godot="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
+export SIMCTL_CHILD_OS_ACTIVITY_DT_MODE=YES
 cd "$out"
 cp "$scripts/duo/Probe.swift" Sources/
 mv web playable
@@ -30,31 +31,100 @@ trial() {
     shift 3
     local log="$out/$label.log"
     echo "Running $label"
-    xcrun simctl launch --terminate-running-process --stderr="$log" "$device" "$bundle" "$@"
+    xcrun simctl launch --terminate-running-process --stderr="$log" "$device" "$bundle" "$@" || return 1
     for ((i=0; i<seconds; ++i)); do
-        if grep -qE 'RJ (STOP |FAIL |PROFILE FAILED)|Replay Junction stopped: (Display|Renderer|Web process)' "$log"; then break; fi
+        if grep -qE 'RJ (STOP |FAIL |PROFILE FAILED)|Replay Junction stopped: (Display|Web process)' "$log"; then break; fi
         if grep -Fq "RJ $expected" "$log"; then
             grep -E 'RJ |Replay Junction' "$log"
             return 0
         fi
         sleep 1
     done
-    tail -35 "$log"
+    grep -E 'RJ |Replay Junction' "$log" || tail -12 "$log"
     echo "::error::No verified $label result"
     return 1
 }
 
+failed=0
+if [[ ${1:-} == timing ]]; then
+    for version in previous current; do
+        directory="$scripts"
+        if [[ $version == previous ]]; then
+            directory="$GITHUB_WORKSPACE/previous/encounter/scripts"
+            cp "$scripts"/{profile_web.py,profile_web.gd,export_diagnostic.py,profile_entry.gd,profile_shop.gd} "$directory/"
+        fi
+        # Use one earned checkpoint for both revisions.
+        if [[ $version == previous ]]; then
+            "$godot" --headless --path "$directory/.." --script res://first_person/test_growth.gd > growth.log
+            fixture="$(sed -n 's/^Output //p' growth.log)/pre-cup.json"
+            shasum -a 256 "$fixture"
+        fi
+        for mode in earned busy; do
+            name="$version-$mode"
+            python3 "$directory/profile_web.py" "$fixture" "$out/$name" --godot "$godot" --mode "$mode"
+            build_probe "$name" "$out/$name"
+            trial "$name" 'PROFILE COMPLETE' 900 --fresh-start || failed=1
+            xcrun simctl terminate "$device" "$bundle" || true
+        done
+    done
+    exit "$failed"
+fi
+
 build_probe startup playable "$scripts/duo/startup.js"
-for n in 1 2 3 4 5; do trial "normal-$n" 'PASS normal' 55 --fresh-start; done
+for n in 1 2 3 4 5; do trial "normal-$n" 'PASS normal' 55 --fresh-start || failed=1; done
 for n in 1 2 3 4 5; do
-    trial "denied-$n" 'PASS fallback' 80 --fresh-start --deny-audio
-    grep -q 'Replay Junction stopped: Audio unavailable' "denied-$n.log"
+    trial "denied-$n" 'PASS fallback' 80 --fresh-start --deny-audio || failed=1
+    grep -q 'Replay Junction stopped: Audio unavailable' "denied-$n.log" || failed=1
 done
 python3 "$scripts/simulator_upgrade.py" "$out/upgrade.js" --godot "$godot"
 build_probe upgrade "$RUNNER_TEMP/baseline-web" "$out/upgrade.js"
-trial prior 'PASS 1' 80
-build_probe upgrade playable "$out/upgrade.js"
-for n in 2 3 4 5 6; do trial "upgrade-$n" "PASS $n" 90; done
-python3 "$scripts/export_week.py" "$out/week" --godot "$godot" --skip-idle-draws
-build_probe week "$out/week"
-trial week 'PASS Day 8' 600
+if trial prior 'PASS 1' 80; then
+    build_probe upgrade playable "$out/upgrade.js"
+    for n in 2 3 4 5 6; do
+        if ! trial "upgrade-$n" "PASS $n" 90; then failed=1; break; fi
+    done
+else
+    failed=1
+fi
+
+python3 "$scripts/simulator_upgrade.py" "$out/recovery.js" --godot "$godot" --recovery
+build_probe recovery playable "$out/recovery.js"
+if trial recovery 'PASS recovered charge' 95 --retry-loss; then
+    grep -q 'RJ HELD display lost unpaid' recovery.log || failed=1
+    grep -q 'Replay Junction stopped: Renderer unavailable' recovery.log || failed=1
+    trial paid 'PASS payment retained' 60 || failed=1
+else
+    failed=1
+fi
+
+python3 "$scripts/simulator_upgrade.py" "$out/layout.js" --godot "$godot" --layout
+build_probe layout playable "$out/layout.js"
+if trial layout 'PASS rotations' 90; then
+    xcrun simctl launch "$device" com.apple.Preferences
+    sleep 10
+    xcrun simctl launch "$device" "$bundle"
+    sleep 8
+    grep -E 'RJ |Replay Junction' layout.log
+    grep -q 'RJ PASS resume unpaid' layout.log || failed=1
+else
+    failed=1
+fi
+
+week_trial() {
+    local name=$1 expected=$2
+    shift 2
+    python3 "$scripts/export_week.py" "$out/$name" --godot "$godot" --skip-idle-draws "$@"
+    build_probe "$name" "$out/$name"
+    trial "$name" "$expected" 600 || failed=1
+}
+week_trial refusal 'PASS Alex declined' --refusal
+week_trial week 'PASS Day 8'
+if grep -q 'RJ PASS Day 8' week.log; then
+    build_probe week playable "$scripts/duo/day8.js"
+    trial sale 'PASS Day 8 sale' 180 || failed=1
+    trial advance 'PASS Day 7 advance' 120 || failed=1
+fi
+week_trial reload 'PASS Day 8' --reload
+week_trial singles 'PASS controls singles' --controls singles
+week_trial tray 'PASS controls tray' --controls tray
+exit "$failed"

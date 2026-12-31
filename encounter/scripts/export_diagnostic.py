@@ -24,6 +24,10 @@ def export_diagnostic(source, output, godot, script_names, main_loop_type, test_
         scripts.mkdir()
         for name in script_names:
             shutil.copyfile(source / "scripts" / name, scripts / name)
+        # Register only in the disposable project. Otherwise the playable
+        # package keeps a class pointing at a deliberately excluded script.
+        entry = scripts / script_names[0]
+        entry.write_text(f"class_name {main_loop_type}\n" + entry.read_text())
         presets = project / "export_presets.cfg"
         filters = presets.read_text().replace("scripts/*,", "")
         if test_names:

@@ -1,4 +1,3 @@
-class_name ReplayProfileWeb
 extends "res://scripts/profile_entry.gd"
 
 # Same script as the exported shop scene. Time only the close checkpoint
@@ -7,6 +6,20 @@ class TimedShop extends "res://first_person/shop.gd":
 	var close_save_us := 0
 	var close_refresh_us := 0
 	var hud_us := PackedInt64Array()
+	var previous_draw := 0
+	var switch_us := -1
+
+	func _enter_tree():
+		RenderingServer.frame_post_draw.connect(_watch_sampling)
+
+	func _watch_sampling():
+		# Registered before the floor. The first interval with MSAA off
+		# includes the cost of changing the framebuffer.
+		var now := Time.get_ticks_usec()
+		if previous_draw and get_viewport().msaa_3d == Viewport.MSAA_DISABLED:
+			switch_us = now - previous_draw
+			RenderingServer.frame_post_draw.disconnect(_watch_sampling)
+		previous_draw = now
 
 	func save_progress():
 		var closing: bool = store.event_active() and not shop.league
@@ -54,14 +67,19 @@ func run():
 			return fail("Expected a following sale.")
 		print("PROFILE OUTCOME ",JSON.stringify({"trial":n,"day":shop.day,
 			"receipts":shop.receipts.size(),"close_save_us":session.close_save_us,
-			"close_refresh_us":session.close_refresh_us,"hud":distribution(session.hud_us)}))
+			"close_refresh_us":session.close_refresh_us,"switch_us":session.switch_us,
+			"hud":distribution(session.hud_us)}))
+		# Keep a visible intermission for WebKit's display watchdog.
 		var loading := ColorRect.new()
 		loading.size = Vector2(root.size.x,root.size.y/2)
 		loading.color = Color("122337")
+		var status := Label.new()
+		status.text = "Cup trial %d of 6 complete" % (n + 1)
+		loading.add_child(status)
 		root.add_child(loading)
 		session.queue_free()
 		for i in 5: await RenderingServer.frame_post_draw
-		loading.free()
+		if n<5: loading.free()
 	print("PROFILE COMPLETE")
 
 
@@ -155,6 +173,7 @@ func sustained(seconds: int):
 	if split<=0 or split>=times.size() or not session.shop.league.is_processing():
 		return fail("Insufficient frames.")
 	var summary := {"store":frames(times.slice(0,split)), "cup":frames(times.slice(split)),
-		"overall":frames(times), "saves":distribution(saves), "hud":distribution(session.hud_us)}
+		"overall":frames(times), "saves":distribution(saves), "hud":distribution(session.hud_us),
+		"switch_us":session.switch_us}
 	print("PROFILE SUMMARY ",JSON.stringify(summary))
 	print("PROFILE COMPLETE")

@@ -261,6 +261,11 @@ final class Shop: UIViewController, WKNavigationDelegate {
         curtain.isEnabled = true
         curtain.isHidden = false
         #if REPLAY_CHECKS
+        if reason == "Renderer unavailable" && ProcessInfo.processInfo.arguments.contains("--retry-loss") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                self.curtain.sendActions(for: .touchUpInside)
+            }
+        }
         if reason == "Audio unavailable" && ProcessInfo.processInfo.arguments.contains("--deny-audio") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 self.quiet.sendActions(for: .touchUpInside)

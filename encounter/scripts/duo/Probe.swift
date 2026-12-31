@@ -1,11 +1,18 @@
 // Compiled only in a separate, disposable Simulator diagnostic bundle.
+import UIKit
 import WebKit
 
 @MainActor final class Probe: NSObject, WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let line = message.body as? String else { return }
+        if line == "RJ landscape" || line == "RJ portrait" {
+            let target: UIInterfaceOrientationMask = line == "RJ landscape" ? .landscape : .portrait
+            message.webView?.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: target)) { error in
+                NSLog("RJ orientation error %@", error.localizedDescription)
+            }
+        }
         // Do not forward page logs from arbitrary assets or write save contents.
-        if line.hasPrefix("RJ ") { NSLog("%@", line) }
+        if line.hasPrefix("RJ ") { FileHandle.standardError.write(Data((line + "\n").utf8)) }
     }
 
     private static let ephemeral = WKWebsiteDataStore.nonPersistent()
@@ -23,7 +30,7 @@ import WebKit
         console.log = (...args) => {
             const line = args.join(" ");
             if (line.startsWith("RJ ")) report(line.slice(3));
-            else if (/^(PROFILE|ROUTE|PROBE|REPORT|AUDIO|RUN |READY|CHECKPOINT|PASS |STOP )/.test(line))
+            else if (/^(BOUNDS|STOCK|CAPACITY|RECEIPT|READ |TAP |FRAME |WEEK |PROFILE|ROUTE|PROBE|REPORT|AUDIO|RUN |READY|CHECKPOINT|PASS |STOP )/.test(line))
                 report(line);
         };
         window.addEventListener("error", e => report("ERROR " + e.message));
