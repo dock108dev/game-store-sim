@@ -102,7 +102,18 @@ func _web_draw():
 		WebFrameBudget.reduce_sampling(get_viewport())
 
 
+# Recheck after camera and customer motion, before this frame is drawn.
+func _update_print():
+	if not camera.is_inside_tree(): return
+	var eye := Vector3.INF
+	if camera.current and camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
+		eye = camera.get_camera_transform().origin
+	for id in display_models:
+		display_models[id].update_print(eye)
+
+
 func _ready():
+	RenderingServer.frame_pre_draw.connect(_update_print)
 	add_child(camera)
 	camera.current = true
 	camera.near = .04
@@ -430,6 +441,7 @@ func sync(data: Dictionary):
 			game.transform = frame*Transform3D(Basis.IDENTITY,Interior.slot_position(item.slot,width))
 			slots[id] = game.position
 			display_models[id] = game
+			game.rack = game.transform
 			var price_pos := Interior.slot_position(item.slot,width)+Vector3(0,-.114,Interior.RAIL+.018)
 			art.local = frame
 			# One paper ticket per item, centred across both slots for a console.

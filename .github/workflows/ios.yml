@@ -69,7 +69,7 @@ jobs:
           dest="$HOME/Library/Application Support/Godot/export_templates/4.6.2.stable"
           mkdir -p "$dest"
           unzip -j templates.tpz templates/ios.zip templates/version.txt templates/web_nothreads_release.zip -d "$dest"
-      - name: Prepare the shop and build for generic iOS without signing
+      - name: Prepare the shop and Simulator icon assets
         shell: bash
         run: |
           set -euo pipefail
@@ -77,6 +77,13 @@ jobs:
           xcodebuild -version
           python3 encounter/scripts/export_ios.py "$RUNNER_TEMP/shop" \
             --bundle org.example.replayjunction --engine "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
+      # Only the functional suite needs the additional native package.
+      # Every suite independently builds and inspects its Simulator app.
+      - name: Build and verify the unsigned generic iOS package
+        if: matrix.suite == 'functional'
+        shell: bash
+        run: |
+          set -euo pipefail
           cd "$RUNNER_TEMP/shop"
           xcodebuild -list -project ReplayJunction.xcodeproj
           xcrun lipo -archs ReplayJunction.xcframework/ios-arm64/libgodot.a

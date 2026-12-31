@@ -281,8 +281,53 @@ func jacket_back(product: String):
 	face(surface(null),local*Vector3(0,-.05,.001),local.basis.x*.125,local.basis.y*.002,YELLOW)
 
 
+# Cull only printing fully occluded by the opaque case itself. Restoring
+# visibility on reparent keeps all five labels available during handoffs.
+class ShelfCase extends Node3D:
+	var rack := Transform3D.IDENTITY
+	var back: Array[Label3D] = []
+	var checked := false
+	var hidden := false
+	var last_eye := Vector3.INF
+
+	func _exit_tree():
+		restore_print()
+
+	func restore_print():
+		last_eye = Vector3.INF
+		_hide_back(false)
+
+	func _hide_back(value: bool):
+		if hidden == value: return
+		hidden = value
+		for label in back: label.visible = not value
+
+	func update_print(eye: Vector3):
+		if eye == Vector3.INF or transform != rack:
+			restore_print()
+			return
+		if eye == last_eye: return
+		if not checked:
+			# Check shaped glyph bounds once. Leave any overflow visible.
+			var depth: float = get_meta("half_depth")
+			var safe := AABB(Vector3(-.061,-.088,-depth-.0025),Vector3(.122,.176,.0025))
+			back.clear()
+			for child in get_children():
+				if child is Label3D and child.basis.z.z < -.99:
+					var bounds: AABB = child.transform*child.get_aabb()
+					if bounds.size.x <= 0 or bounds.size.y <= 0: return
+					if safe.encloses(bounds): back.append(child)
+			checked = true
+		last_eye = eye
+		# The narrowest flat back face extends to ±70.7 and ±97.2 mm.
+		# At most 2.5 mm to that face times a ray slope of 3 + 88/250
+		# shifts a glyph <8.4 mm, inside the 9.2 mm minimum margin.
+		var p := to_local(eye)
+		_hide_back(p.z > .25 and 3*p.z > maxf(absf(p.x),absf(p.y)))
+
+
 static func make_case(product: String, tag := "", used := false, condition := "good", variant := {}) -> Node3D:
-	var node = Node3D.new()
+	var node = ShelfCase.new()
 	var art = new(node)
 	var info: Dictionary = products[product]
 	var wide := footprint(product)==2

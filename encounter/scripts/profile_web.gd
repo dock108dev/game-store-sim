@@ -197,6 +197,8 @@ func sustained(seconds: int):
 	var next_save := 0
 	var stops := ["rack0","booth","rack3","trade","home","register"]
 	var stop := 0
+	var views := {}
+	var leg := "opening"
 	var duration := seconds * SECOND
 	var interrupted := false
 	var start := Time.get_ticks_usec()
@@ -257,7 +259,8 @@ func sustained(seconds: int):
 			action = Time.get_ticks_usec()
 			session.dispatch("close","")
 		elif transition<0 and elapsed>=next_walk:
-			session.shop.travel(stops[stop%stops.size()])
+			leg = stops[stop%stops.size()]
+			session.shop.travel(leg)
 			stop += 1
 			next_walk = elapsed + 8*SECOND
 		elif transition>=0 and d.queue:
@@ -297,6 +300,11 @@ func sustained(seconds: int):
 		var now := Time.get_ticks_usec()
 		if action: responses.append(now-action)
 		times.append(now-previous)
+		# Include the approach, turns and arrival in each guided view.
+		if phase=="store":
+			if not views.has(leg):
+				views[leg] = PackedInt64Array()
+			views[leg].append(now-previous)
 		# Splits for diagnosis only. The full draw-to-draw interval above
 		# includes browser scheduling, engine physics and any long stalls.
 		gaps.append(process_start-previous)
@@ -307,7 +315,9 @@ func sustained(seconds: int):
 	if demo_start<0 or demo_end<=demo_start or checkout<=demo_end or split<=checkout or split>=times.size() or not session.shop.league.is_processing():
 		return fail("Insufficient frames.")
 	process_frame.disconnect(mark_process)
-	var summary := {"to_process":distribution(gaps),"process_to_draw":distribution(updates),
+	for target in views:
+		views[target] = frames(views[target])
+	var summary := {"views":views,"to_process":distribution(gaps),"process_to_draw":distribution(updates),
 		"demo":frames(times.slice(demo_start,demo_end)),"store":frames(times.slice(0,split)), "cup":frames(times.slice(split)),
 		"checkout":frames(times.slice(checkout,split)), "shopping":frames(times.slice(0,checkout)),
 		"action_to_draw":distribution(responses), "draw":distribution(submit_us),
