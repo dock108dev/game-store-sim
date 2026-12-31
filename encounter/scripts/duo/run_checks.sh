@@ -45,9 +45,9 @@ trial() {
 }
 
 build_probe startup playable "$scripts/duo/startup.js"
-for n in 1 2 3 4 5; do trial "normal-$n" 'PASS normal' 55; done
+for n in 1 2 3 4 5; do trial "normal-$n" 'PASS normal' 55 --fresh-start; done
 for n in 1 2 3 4 5; do
-    trial "denied-$n" 'PASS fallback' 80 --deny-audio
+    trial "denied-$n" 'PASS fallback' 80 --fresh-start --deny-audio
     grep -q 'Replay Junction stopped: Audio unavailable' "denied-$n.log"
 done
 python3 "$scripts/simulator_upgrade.py" "$out/upgrade.js" --godot "$godot"

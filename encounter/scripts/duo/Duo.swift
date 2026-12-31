@@ -37,6 +37,7 @@ final class Shop: UIViewController, WKNavigationDelegate {
     private let quiet = UIButton(type: .system)
     private var checking = false
     private var waitingForFrame = false
+    private var missedProbe = false
     private var activation = 0
     private var deadline = Date.distantPast
     private var watchdog: Timer?
@@ -174,10 +175,12 @@ final class Shop: UIViewController, WKNavigationDelegate {
         // A GPU crash can leave a snapshot pending for several seconds.
         // Stop accepting taps on the first missed probe, before the retry timeout.
         guard !checking, !shop.isLoading else {
+            missedProbe = checking
             holdInput(shop)
             return
         }
         checking = true
+        missedProbe = false
         let requestedDuring = activation
         shop.evaluateJavaScript("""
             (() => {
@@ -198,6 +201,9 @@ final class Shop: UIViewController, WKNavigationDelegate {
             shop.takeSnapshot(with: settings) { [weak self] image, _ in
                 guard let self, shop === self.web, self.activation == requestedDuring else { return }
                 self.checking = false
+                // A pre-hold snapshot can finish late. Only a fresh probe
+                // can restore input, and stale results never extend timeout.
+                guard !self.missedProbe else { return }
                 guard self.view.window?.windowScene?.activationState == .foregroundActive else { return }
                 guard let surface = image?.cgImage, self.visible(surface) else {
                     if self.curtain.isHidden {

@@ -1,5 +1,5 @@
-// Each cold process owns a disposable fixture. Repeated launches must find
-// the same shop. A changing context clock distinguishes sound from fallback.
+// Every process starts in a fresh ephemeral WebKit store. Exercise the actual
+// highlighted control and verify the saved inventory before reporting success.
 window.shopReady = async () => {
     const key = 'replay-junction.shop-floor.v1';
     const data = () => JSON.parse(localStorage.getItem(key));
@@ -10,15 +10,19 @@ window.shopReady = async () => {
     if (!d || d.cash !== 7500 || d.day !== 1 || d.receipts.length) return report('FAIL opening');
     const initial = outputs[0]?.currentTime;
     const canvas = document.getElementById('canvas');
-    const toggle = () => {
-        canvas.focus();
-        for (const type of ['keydown','keyup']) {
-            canvas.dispatchEvent(new KeyboardEvent(type, {key:'Escape',code:'Escape',bubbles:true}));
-        }
+    const stocked = where => {
+        const items = Object.values(data().items);
+        return items.length === 6 && items.every(item => item.location === where);
     };
-    toggle();
+    if (!stocked('box')) return report('FAIL expected sealed delivery');
+    canvas.focus();
+    for (const type of ['keydown','keyup']) {
+        canvas.dispatchEvent(new KeyboardEvent(type, {key:'e',code:'KeyE',bubbles:true}));
+    }
+    while (!stocked('backroom') && performance.now() - start < 20000) await wait();
+    if (!stocked('backroom')) return report('FAIL unable to unpack');
+    report('unpacked_ms=' + performance.now());
     while (performance.now() - start < 2000) await wait();
-    toggle();
     if (window.replayDisplayLost || window.replayHoldInput || document.hidden) return report('FAIL display lost');
     if (!window.AudioContext) return report('PASS fallback');
     if (outputs.length !== 1 || outputs[0].state !== 'running' || outputs[0].currentTime <= initial)

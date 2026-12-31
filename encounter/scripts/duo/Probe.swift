@@ -1,14 +1,20 @@
 // Compiled only in a separate, disposable Simulator diagnostic bundle.
 import WebKit
 
-final class Probe: NSObject, WKScriptMessageHandler {
+@MainActor final class Probe: NSObject, WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let line = message.body as? String else { return }
         // Do not forward page logs from arbitrary assets or write save contents.
         if line.hasPrefix("RJ ") { NSLog("%@", line) }
     }
 
+    private static let ephemeral = WKWebsiteDataStore.nonPersistent()
+
     static func observe(_ config: WKWebViewConfiguration, silent: Bool) {
+        if ProcessInfo.processInfo.arguments.contains("--fresh-start") {
+            // New process, new shop. Silent retry uses the same data store.
+            config.websiteDataStore = ephemeral
+        }
         let controller = config.userContentController
         controller.add(Probe(), name: "results")
         let deny = !silent && ProcessInfo.processInfo.arguments.contains("--deny-audio")
