@@ -160,7 +160,7 @@ func activate(b: Button, cmd: String, arg: String):
 		return
 	var ordering := cmd in ["order","invest"]
 	if ordering or cmd in ["sale", "purchase", "refuse", "credit", "refund", "exchange", "repair", "retest"]:
-		if not valid_press:
+		if not valid_press or (OS.has_feature("web") and JavaScriptBridge.eval("!!window.replayInterrupted")):
 			return
 		# A deliberate scroll can bring the next title under the same thumb.
 		var scrolled = ordering and page=="Supplier" and order_scroll >= 0 and abs(scroll.scroll_vertical-order_scroll) >= 28

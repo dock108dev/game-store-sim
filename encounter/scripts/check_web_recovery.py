@@ -53,7 +53,8 @@ def visible_context(chromium, executable, profile, headed):
 
 def unpaid(page):
     d = saved(page)
-    assert d["cash"] == 7500 and not d["receipts"] and d["queue"] == ["day1-00"]
+    status = (d["cash"], len(d["receipts"]), d["queue"])
+    assert status == (7500, 0, ["day1-00"]), status
     assert len(d["items"]) == 6 and d["items"]["1"]["location"] == "customer"
     assert d["customers"]["day1-00"]["scanned"] == 1
 
@@ -86,6 +87,13 @@ def verify(args, chromium, origin, prefix):
             unpaid(page)
 
         point = capture(page, args.output, "before-background")
+        page.evaluate("""() => {
+            window.inputTrace = [];
+            for (const type of ['mousedown','mouseup','keydown','blur','focus','visibilitychange']) {
+                window.addEventListener(type, () =>
+                    inputTrace.push([performance.now(), type, document.hidden]), true);
+            }
+        }""")
         page.mouse.move(*point)
         page.mouse.down()
         with page.expect_popup() as opened:
@@ -95,6 +103,7 @@ def verify(args, chromium, origin, prefix):
         page.wait_for_function("document.hidden", polling=100)
         clock = saved(page)["clock"]
         time.sleep(9)
+        unpaid(page)
         assert saved(page)["clock"] == clock
         print("Hidden 9s, saved clock unchanged", clock)
         page.bring_to_front()
@@ -102,6 +111,7 @@ def verify(args, chromium, origin, prefix):
         page.mouse.up()
         frames(page, 5)
         other.close()
+        print("Interrupted charge trace", page.evaluate("inputTrace"))
         unpaid(page)
         point = capture(page, args.output, "resumed")
         page.mouse.move(*point)
