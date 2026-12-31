@@ -57,6 +57,7 @@ const CREAM = Color("fff4e0")
 const HIP_HEIGHT = .844
 const LEG = .382
 const STEP := .56
+const HEAD_TILT := [.06,-.11,-.05,0.0,0.0,0.0,.045]
 var hand := Node3D.new()
 var two_hands := false
 var reduced_motion := false
@@ -75,9 +76,13 @@ var _height: float
 var _time: float
 var _phase := 0.0
 var _stride := 0.0
+var _planted := false
 var _reach := 0.0
 var _hold := [0.0,0.0]
 var _grasp := [Vector3.ZERO,Vector3.ZERO]
+var _reach_target: Array[Vector3] = [Vector3.INF,Vector3.INF]
+var _shoulder_goal: Array[Basis] = [Basis.IDENTITY,Basis.IDENTITY]
+var _elbow_goal: Array[Basis] = [Basis.IDENTITY,Basis.IDENTITY]
 var _hips := Node3D.new()
 var _body := Node3D.new()
 var _head := Node3D.new()
@@ -92,6 +97,15 @@ var _grips: Array[Node3D] = []
 
 # All skin, clothing and hair colours are in the per-vertex data.
 static var _surface_material: StandardMaterial3D
+
+
+static func surface_material() -> StandardMaterial3D:
+	if not _surface_material:
+		_surface_material = StandardMaterial3D.new()
+		_surface_material.vertex_color_use_as_albedo = true
+		_surface_material.vertex_color_is_srgb = true
+		_surface_material.roughness = .79
+	return _surface_material
 
 
 func _init(appearance: int, customer := "", guest_meshes = null):
@@ -113,12 +127,7 @@ func _init(appearance: int, customer := "", guest_meshes = null):
 	var top := Color(outfit[1] if outfit else palette[2])
 	var trim := Color(outfit[2] if outfit else palette[3])
 	var denim := Color(palette[4])
-	if not _surface_material:
-		_surface_material = StandardMaterial3D.new()
-		_surface_material.vertex_color_use_as_albedo = true
-		_surface_material.vertex_color_is_srgb = true
-		_surface_material.roughness = .79
-	var mat := _surface_material
+	var mat := surface_material()
 	_time = appearance*.731
 	_phase = appearance*1.87
 	_height = outfit[3] if outfit.size()>3 else [1.0, 1.025, .975, 1.04, .99, .986, 1.018][appearance]
@@ -146,7 +155,7 @@ func _init(appearance: int, customer := "", guest_meshes = null):
 		var thigh := _joint(_hips,_thighs,Vector3(.093*side,0,0))
 		var shin := _joint(thigh,_shins,Vector3(0,-LEG,0))
 		_joint(shin,_feet,Vector3(0,-LEG,0))
-	var joints := [_head,_eyes,_body]+_arms+_forearms+_grips+_thighs+_shins+_feet
+	var joints := [_head,_eyes,_body]+_arms+_forearms+_grips+[_hips]
 	if guest_meshes:
 		for i in joints.size():
 			var visual := MeshInstance3D.new()
@@ -160,13 +169,19 @@ func _init(appearance: int, customer := "", guest_meshes = null):
 		_shirt(appearance,skin,top,trim,denim,mat,width)
 		for i in 2:
 			_limbs(i,appearance,skin,top,trim,denim,mat)
-		if guest_meshes!=null:
-			for joint in joints:
-				guest_meshes.append(joint.get_node("Surface").mesh)
 	_grips[1].add_child(hand)
 	hand.position = Vector3(-.083, .048, .022)
 	hand.scale = Vector3.ONE/_height
 	pose(0, false, false)
+	if _guest and not guest_meshes:
+		# Drivers and spectators keep their feet planted all night. Batch
+		# the six stationary pieces per look after solving the resting pose.
+		var legs := Part.new(true)
+		for i in 2:
+			_event_jeans(i,denim,top,legs)
+		legs.mount(_hips,mat)
+		for joint in joints:
+			guest_meshes.append(joint.get_node("Surface").mesh)
 
 
 # Keep the skull, hair and ears static. Blinks and expression keys each
@@ -662,28 +677,29 @@ func _limbs(index: int, look: int, skin: Color, top: Color, trim: Color, denim: 
 	fingers.line(skin,Vector3(-side*.015,.016,-.009),Vector3(-side*.033,.042,-.004),.02,.013)
 	fingers.bead(skin,Vector3(-side*.033,.045,-.003),Vector3(.013,.016,.013))
 	fingers.mount(grip, mat)
-	if _guest:
-		_event_jeans(index,denim,top,mat)
-	else:
+	if not _guest:
 		_skate_jeans(index,denim,top,mat)
 
 
 # Racing guests stand in one spot. Use fewer rings for the pant cuffs
 # and keep the same colour blocking and tread height as the daily cast.
-func _event_jeans(index: int, denim: Color, top: Color, mat: Material):
+func _event_jeans(index: int, denim: Color, top: Color, legs: Part):
+	var joint := _thighs[index].transform
 	var jeans := Part.new(_guest)
 	jeans.shape(denim, [
 		[-.446, 0, 0], [-.429, .064, .068], [-.374, .084, .096], [-.24, .085, .093], [-.086, .094, .101],
 		[.017, .088, .084], [.04, 0, 0]
 	])
-	jeans.mount(_thighs[index],mat)
+	_merge_leg(legs,jeans,joint)
+	joint *= _shins[index].transform
 	var pants := Part.new(_guest)
 	pants.shape(denim, [
 		[-.397, 0, 0], [-.379, .089, .09], [-.333, .096, .094], [-.317, .085, .091],
 		[-.21, .079, .089], [-.04, .075, .084], [.013, .075, .085], [.044, 0, 0]
 	])
 	pants.shape(denim.lightened(.11), [[-.37, .093, .094], [-.338, .097, .096]])
-	pants.mount(_shins[index],mat)
+	_merge_leg(legs,pants,joint)
+	joint *= _feet[index].transform
 	var shoe := Part.new(_guest)
 	shoe.shape(INK, [[-.093, .074, .143, .05], [-.056, .079, .148, .05], [.014, .073, .084], [.031, 0, 0]], Vector3.ZERO, 12)
 	shoe.shape(top.darkened(.26),[[-.088,.08,.147,.05],[-.082,.081,.15,.05]],Vector3.ZERO,12)
@@ -692,7 +708,16 @@ func _event_jeans(index: int, denim: Color, top: Color, mat: Material):
 		shoe.line(CREAM, Vector3(-.032, -.01-(z-.077)*.6, z), Vector3(.032, -.01-(z-.077)*.6, z), .006)
 	for s in [-1, 1]:
 		shoe.line(top, Vector3(.077*s, -.052, .067), Vector3(.072*s, .003, .004), .011)
-	shoe.mount(_feet[index],mat)
+	_merge_leg(legs,shoe,joint)
+
+
+func _merge_leg(legs: Part, piece: Part, joint: Transform3D):
+	var first := legs.vertices.size()
+	legs.vertices.append_array(joint*piece.vertices)
+	legs.normals.append_array(Transform3D(joint.basis,Vector3.ZERO)*piece.normals)
+	legs.colors.append_array(piece.colors)
+	for index in piece.indices:
+		legs.indices.append(first+index)
 
 
 # Solve the upper arm and forearm in the vertical plane from shoulder to grip.
@@ -700,16 +725,22 @@ func _event_jeans(index: int, denim: Color, top: Color, mat: Material):
 func _reach_for(i: int, target: Vector3, weight: float):
 	var arm := _arms[i]
 	var elbow := _forearms[i]
-	var delta := target-arm.position
-	var distance := delta.length()
-	var upper := -elbow.position.y
-	var lower := -_grips[i].position.y
-	var bend := acos(clampf((distance*distance-upper*upper-lower*lower)/(2*upper*lower),-1,1))
-	var yaw := atan2(delta.x, delta.z)
-	var pitch := atan2(Vector2(delta.x, delta.z).length(),-delta.y)
-	var shoulder := -pitch+atan2(lower*sin(bend), upper+lower*cos(bend))
-	arm.basis = arm.basis.slerp(Basis.from_euler(Vector3(shoulder,yaw,0)),weight)
-	elbow.basis = elbow.basis.slerp(Basis(Vector3.RIGHT,-bend),weight)
+	# Bone lengths and shoulder offsets are fixed at construction. A shopper
+	# holding the same target still blends from the live breathing pose.
+	if _reach_target[i] != target:
+		_reach_target[i] = target
+		var delta := target-arm.position
+		var distance := delta.length()
+		var upper := -elbow.position.y
+		var lower := -_grips[i].position.y
+		var bend := acos(clampf((distance*distance-upper*upper-lower*lower)/(2*upper*lower),-1,1))
+		var yaw := atan2(delta.x, delta.z)
+		var pitch := atan2(Vector2(delta.x, delta.z).length(),-delta.y)
+		var shoulder := -pitch+atan2(lower*sin(bend), upper+lower*cos(bend))
+		_shoulder_goal[i] = Basis.from_euler(Vector3(shoulder,yaw,0))
+		_elbow_goal[i] = Basis(Vector3.RIGHT,-bend)
+	arm.basis = arm.basis.slerp(_shoulder_goal[i],weight)
+	elbow.basis = elbow.basis.slerp(_elbow_goal[i],weight)
 
 
 # A separate pad stays in the supporting hand when the console is scanned.
@@ -724,6 +755,18 @@ func support_pad(separate: bool):
 func _offset(wide: bool, depth: float, side: int) -> Vector3:
 	var grip := (.145 if wide else .0725)/_height+.017
 	return Vector3(-grip if side else grip,.032,.031-depth/_height)
+
+
+# Stationary spectators keep their planted feet and empty hands.
+# Their breathing, gaze and blinking follow the same clock as shoppers.
+func _sway(motion: float, swing: float) -> float:
+	var breath := sin(_time*1.85)*motion
+	var idle := (1.0-_stride)*(1.0-_playing)
+	_body.rotation = Vector3(.045*_stride+.011*breath, swing*.106 + idle*.095*motion,
+		-.033*sin(_phase)*_stride*motion+.013*breath*idle)
+	_head.rotation = Vector3(.012*breath,.072*sin(_time*1.2)*motion-_body.rotation.y,0)
+	_eyes.scale.y = clampf(absf(fmod(_time, 3.87)-2.1)*15, .09, 1)
+	return breath
 
 
 func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact := false,
@@ -756,31 +799,37 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 	var grip_x := absf(hand.position.x)
 	# Lift the hips over a planted foot, lower them as the other heel lands.
 	var swing := -cos(_phase)*_stride
-	var breath := sin(_time*1.85)*motion
-	var idle := (1.0-_stride)*(1.0-_playing)
-	_hips.position.y = _height*(HIP_HEIGHT-.044*_stride*pow(cos(_phase),2))
-	_body.rotation.y = swing*.106 + idle*.095*motion
-	_body.rotation.z = -.033*sin(_phase)*_stride*motion+.013*breath*idle
-	_body.rotation.x = .045*_stride+.011*breath
-	_head.rotation = Vector3(.012*breath,.072*sin(_time*1.2)*motion-_body.rotation.y,0)
-	_head.rotation.x += (.41+.075*sin(_time*3.5)*motion)*_browse
-	_head.rotation.y += .29*cos(_time*2.8)*_browse*motion
-	_head.rotation.x += .18*_playing
-	var habit: float = [.06,-.11,-.05,0,0,0,.045][_look]
-	_head.rotation.z = habit*_contact + .027*sin(_time*2.1)*_browse*motion
-	_body.rotation.x += .095*_browse + (.12 if _look==6 else .043)*_contact
-	_head.rotation.x -= .04*_contact
-	if _contact > 0.0 and get_viewport().get_camera_3d():
-		var aim := _body.to_local(get_viewport().get_camera_3d().global_position) - _head.position
-		_head.rotation.y = lerp_angle(_head.rotation.y, clampf(atan2(aim.x,aim.z),-.62,.62), _contact)
-		_head.rotation.x -= clampf(atan2(aim.y,aim.length()),-.32,.35)*_contact
+	# At rest the feet and hips stay fixed through breathing and handoffs.
+	# Replant on first pose, after walking or after leaning into a low shelf.
+	var solve_legs := not _planted or _stride > 0
+	if solve_legs:
+		_hips.position.y = _height*(HIP_HEIGHT-.044*_stride*pow(cos(_phase),2))
+		_planted = _stride == 0
+	var breath := _sway(motion,swing)
+	# Preserve each component's Vector3 rounding while applying the gaze
+	# in one update, including contact with a moving camera.
+	var gaze := _head.rotation
+	if _browse > 0:
+		gaze.x += (.41+.075*sin(_time*3.5)*motion)*_browse
+		gaze.y += .29*cos(_time*2.8)*_browse*motion
+	gaze.x += .18*_playing
+	if _browse > 0 or _contact > 0:
+		gaze.z = HEAD_TILT[_look]*_contact + .027*sin(_time*2.1)*_browse*motion
+		gaze.x -= .04*_contact
+		_body.rotation.x += .095*_browse + (.12 if _look==6 else .043)*_contact
+	if _contact > 0.0:
+		var camera := get_viewport().get_camera_3d()
+		if camera:
+			var aim := _body.to_local(camera.global_position) - _head.position
+			gaze.y = lerp_angle(gaze.y,clampf(atan2(aim.x,aim.z),-.62,.62),_contact)
+			gaze.x -= clampf(atan2(aim.y,aim.length()),-.32,.35)*_contact
 	# Glance down as the parcel comes forward, then meet the owner's eyes.
 	var offer := sin(PI*_contact)*_reach*motion if contact else 0.0
-	_head.rotation.x += .23*offer
+	gaze.x += .23*offer
 	# A nod as a paid copy changes hands, a glance away when leaving empty.
-	_head.rotation.x += .18*maxf(0,departure)*motion
-	_head.rotation.y += .3*minf(0,departure)*motion
-	_eyes.scale.y = clampf(absf(fmod(_time, 3.87)-2.1)*15, .09, 1)
+	gaze.x += .18*maxf(0,departure)*motion
+	gaze.y += .3*minf(0,departure)*motion
+	_head.rotation = gaze
 	for i in 2:
 		var sign_x := -1.0 if i == 0 else 1.0
 		var engaged := i==_support or two_hands or pad!=null
@@ -809,13 +858,21 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 		if _playing>0:
 			var controller := Vector3(sign_x*.113, 1.087, .462)/_height - Vector3.UP*HIP_HEIGHT
 			_reach_for(i,controller,_playing)
-		var upright := (_arms[i].basis*_forearms[i].basis).inverse()
-		var wrist := Basis.IDENTITY.slerp(upright, maxf(reach,_browse if i==1 else 0.0))
-		if _playing>0:
-			var tap := .85+.11*sin(_time*13+i*2)*motion
-			wrist = wrist.slerp(upright*Basis(Vector3.RIGHT,tap),_playing)
+		var hold := maxf(reach,_browse if i==1 else 0.0)
+		var wrist := Basis.IDENTITY
+		if hold>0 or _playing>0:
+			var upright := (_arms[i].basis*_forearms[i].basis).inverse()
+			if hold>0:
+				wrist = wrist.slerp(upright,hold)
+			if _playing>0:
+				wrist = wrist.slerp(_controller_tap(upright,i,motion),_playing)
 		_grips[i].basis = wrist
-		_step(i,sign_x)
+		if solve_legs: _step(i,sign_x)
+
+
+func _controller_tap(upright: Basis, i: int, motion: float) -> Basis:
+	var tap := .85+.11*sin(_time*13+i*2)*motion
+	return upright*Basis(Vector3.RIGHT,tap)
 
 
 func _step(i: int, sign_x: float):
@@ -860,6 +917,7 @@ func examine_case(model: Node3D, extra: Node3D, t: float, returning: bool):
 	var pull := smoothstep(.41,.8,progress)
 	var lean := smoothstep(0,.3,progress)*(1.0-pull)
 	var dip := clampf(1.24-shelf.origin.y,0,.32)*lean
+	_planted = false
 	_hips.position.y -= dip*.43
 	_body.rotation.x += lean*.14+dip*.45
 	_body.rotation.y -= .07*lean

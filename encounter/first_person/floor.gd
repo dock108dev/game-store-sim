@@ -40,17 +40,31 @@ var league: Node3D
 var _reserved: Node3D
 var _booking := []
 var overheads: Array[Light3D] = []
+var _vinyl: ShaderMaterial
 
 
 # A software WebGL renderer can spend much of a frame resolving 3D MSAA.
 # Check consecutive active draws only, ignoring startup and interruptions.
 class WebFrameBudget:
+	const REDUCED_MSAA := &"_replay_reduced_msaa"
+
 	var previous_draw := -1
 	var previous_us := 0
 	var warmup := 5
 	var samples := 0
 	var late := 0
 	var reduced := false
+
+	# Scene replacement keeps the viewport. Re-enabling MSAA there
+	# needlessly rebuilds a framebuffer already known to miss budget.
+	static func start_sampling(target: Viewport, simulator: bool) -> bool:
+		var sample := not simulator and not target.has_meta(REDUCED_MSAA)
+		target.msaa_3d = Viewport.MSAA_2X if sample else Viewport.MSAA_DISABLED
+		return sample
+
+	static func reduce_sampling(target: Viewport):
+		target.set_meta(REDUCED_MSAA,true)
+		target.msaa_3d = Viewport.MSAA_DISABLED
 
 	func observe(active: bool, frame: int, now_us: int) -> bool:
 		if reduced:
@@ -86,10 +100,21 @@ func _web_draw():
 	if _web_budget.observe(active,Engine.get_process_frames(),Time.get_ticks_usec()):
 		# Leave the HUD, render resolution and both live screens unchanged.
 		RenderingServer.frame_post_draw.disconnect(_web_draw)
-		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+		WebFrameBudget.reduce_sampling(get_viewport())
+
+
+# Recheck after camera and customer motion, before this frame is drawn.
+func _update_print():
+	if not camera.is_inside_tree(): return
+	var eye := Vector3.INF
+	if camera.current and camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
+		eye = camera.get_camera_transform().origin
+	for id in display_models:
+		display_models[id].update_print(eye)
 
 
 func _ready():
+	RenderingServer.frame_pre_draw.connect(_update_print)
 	add_child(camera)
 	camera.current = true
 	camera.near = .04
@@ -101,8 +126,8 @@ func _ready():
 	# adaptive sampler has any evidence. Avoid its multisample allocation.
 	# The Web bridge returns integer 0 or 1 for a JS Boolean.
 	var simulator := OS.has_feature("web") and bool(JavaScriptBridge.eval("window.replaySimulator === true"))
-	get_viewport().msaa_3d = Viewport.MSAA_DISABLED if simulator else Viewport.MSAA_2X
-	if OS.has_feature("web") and not simulator:
+	var sample := WebFrameBudget.start_sampling(get_viewport(),simulator)
+	if OS.has_feature("web") and sample:
 		_web_budget = WebFrameBudget.new()
 		RenderingServer.frame_post_draw.connect(_web_draw)
 	var env = Environment.new()
@@ -141,6 +166,7 @@ func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false):
 	add_child(room)
 	var interior = Interior.new(room)
 	interior.build(upgrades,plan,wood,plaque)
+	_vinyl = interior.polish
 	var props = preload("res://first_person/props.gd").new()
 	room.add_child(props)
 	props.build(upgrades)
@@ -257,6 +283,8 @@ func show_league(attendance: int, two_booths: bool, cup: bool, booked := 0):
 			add_child(_reserved)
 			_reserved.reduced_motion = reduced_motion
 			_reserved.build(details[0],two_booths,cup)
+			if OS.has_feature("web") and not attendance and _vinyl:
+				_reserved.prepare_lighting(_vinyl)
 	if _reserved: _reserved.reduced_motion = reduced_motion
 	if (attendance and league == _reserved) or (not attendance and not was_live):
 		return
@@ -348,7 +376,10 @@ func walk(move: Vector2, delta: float):
 		camera.rotation.x = lerp_angle(camera.rotation.x,goal.x,blend)
 	if walking:
 		movement_time += delta*12.0
-	camera.v_offset = lerpf(camera.v_offset,.016*sin(movement_time) if walking and not reduced_motion else 0.0,minf(delta*12,1))
+	if walking or camera.v_offset != 0:
+		var bob := .016*sin(movement_time) if walking and not reduced_motion else 0.0
+		var offset := lerpf(camera.v_offset,bob,minf(delta*12,1))
+		camera.v_offset = 0.0 if not walking and is_zero_approx(offset) else offset
 	if held:
 		held.rotation.z = (.11 if left_grip else -.11) + camera.v_offset*.65
 		held.position.y = carry_height + camera.v_offset*.4 - lift
@@ -363,6 +394,7 @@ func look(relative: Vector2):
 func sync(data: Dictionary):
 	# Reprice or carry one copy without rebuilding every untouched jacket
 	# and label in the shop. Keep only this frame's actual shelf units.
+	var printed := {}
 	var previous := stock
 	var reuse := {}
 	if previous:
@@ -414,6 +446,7 @@ func sync(data: Dictionary):
 			game.transform = frame*Transform3D(Basis.IDENTITY,Interior.slot_position(item.slot,width))
 			slots[id] = game.position
 			display_models[id] = game
+			game.rack = game.transform
 			var price_pos := Interior.slot_position(item.slot,width)+Vector3(0,-.114,Interior.RAIL+.018)
 			art.local = frame
 			# One paper ticket per item, centred across both slots for a console.
@@ -423,7 +456,14 @@ func sync(data: Dictionary):
 			art.box(price_pos-Vector3.BACK*.004,Vector3(paper_width,.036,.005),Art.WHITE)
 			for side in [-1,1]:
 				art.box(price_pos+Vector3(side*paper_width*.5,0,-.002),Vector3(.005,.036,.004),Interior.SHELF)
-			art.sign_text(price_pos,price,.034 if price.length()<=4 else .026,Art.INK).name = "Ticket"+id
+			var ticket := art.sign_text(price_pos,price,.034 if price.length()<=4 else .026,Art.INK)
+			ticket.name = "Ticket"+id
+			# Keep each rack separately culled. Back labels have their own
+			# view-dependent visibility and stay on the original case.
+			var labels: Array = printed.get_or_add(item.slot/8,[])
+			labels.append(ticket)
+			for label in game.get_children():
+				if label is Label3D and label.basis.z.z > -.01: labels.append(label)
 			if data.get("hold",{}).get("unit")==id:
 				var tab := price_pos+Vector3(0,.043,.004)
 				art.box(tab,Vector3(.149,.036,.002),Art.YELLOW)
@@ -446,6 +486,7 @@ func sync(data: Dictionary):
 		previous.queue_free()
 	if not art.batches.is_empty():
 		art.finish()
+	for labels in printed.values(): Art.print_labels(stock,labels)
 	var key = data.carried
 	if key != "":
 		var copy = data.items[key]

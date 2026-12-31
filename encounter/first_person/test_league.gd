@@ -156,6 +156,64 @@ func _initialize():
 	call_deferred("check_admission")
 
 
+func check_spectator():
+	const League = preload("res://first_person/league.gd")
+	var shared := []
+	var fan := League.Fan.new(2,"",shared)
+	var reference := League.Fan.new(2,"",shared)
+	var legs := fan._hips.get_node_or_null("Surface") as MeshInstance3D
+	check(legs and legs.mesh in shared, "A stationary guest shares its planted stance")
+	for reduced in [false,true,false]:
+		fan.reduced_motion = reduced
+		reference.reduced_motion = reduced
+		for wave in [0.0,.34,1.0,.52,0.0]:
+			var cheer: float = 0.0 if reduced else wave
+			fan.watch(.075,cheer)
+			reference.pose(.075,false,false)
+			reference._head.rotation.x -= .24+.07*cheer
+			reference._arms[0].rotation.x -= 1.9*cheer
+			reference._forearms[0].rotation.x -= .86*cheer
+			var before := [reference._body,reference._head,reference._eyes]+reference._arms+reference._forearms
+			var after := [fan._body,fan._head,fan._eyes]+fan._arms+fan._forearms
+			for j in before.size():
+				check(before[j].transform.is_equal_approx(after[j].transform),
+					"Spectators keep their gaze, breathing, blinking and cheer")
+	fan.free()
+	reference.free()
+
+
+func check_broadcast(scene):
+	var league = scene.shop.league
+	var before = scene.store.data.duplicate(true)
+	check(league._actors.size() == 12 and league.positions.size() == 12,
+		"Both drivers and ten spectators admitted")
+	if league._feeds.size() != 2:
+		check(false, "Two feeds required")
+		return
+	var a = league._feeds[0]
+	var b = league._feeds[1]
+	check(a.get_viewport() != b.get_viewport(), "Each driver has a separate screen")
+	var overhead := []
+	for node in league.get_children():
+		if node is MeshInstance3D and node.mesh is QuadMesh and node.position.y > 2:
+			overhead.append(node.mesh.material.albedo_texture)
+	check(overhead.size() == 2 and a.get_viewport().get_texture() in overhead
+		and b.get_viewport().get_texture() in overhead, "Both live feeds above the crowd")
+	for heat in 2:
+		for i in 20: league._process(.1)
+		# The driver who brakes early trails at the start and wins at the line.
+		var winner = a if heat == 0 else b
+		var runner_up = b if heat == 0 else a
+		check(winner.distance > 0 and runner_up.distance > winner.distance,
+			"Independent live driver positions in heat " + str(heat))
+		for i in 140: league._process(.1)
+		check(a.race == a.Race.WIN and b.race == b.Race.WIN and a.score == 12 and b.score == 12,
+			"Both drivers finish all twelve passes")
+		check(winner.elapsed < runner_up.elapsed, "Late charge wins heat " + str(heat))
+		for i in 12: league._process(.1)
+	check(scene.store.data == before, "Finishing heats cannot collect admission or move gear")
+
+
 func check_admission():
 	prepare(85, 2)
 	check(shop.assign_demo() and shop.schedule_event("cup") and shop.open() and shop.save_to(path),
@@ -163,6 +221,23 @@ func check_admission():
 	var scene := CupShop.new()
 	scene.save_path = path
 	root.add_child(scene)
+	scene.hud.prepare_event_text()
+	var atlas: RID = scene.hud.bold.get_rids()[0]
+	var size := Vector2i(scene.hud.action_size(),0)
+	var server := TextServerManager.get_primary_interface()
+	var glyphs := server.font_get_glyph_list(atlas,size)
+	for letter in "Race a lap Finish +$84":
+		check(server.font_get_glyph_index(atlas,size.x,letter.unicode_at(0),0) in glyphs,
+			"Race control glyph prepared before closing: "+letter)
+	# Simulate Close arriving with a lighting draw queued. The stage
+	# belongs only to this reservation and must not replace the shop view.
+	var booking = scene.shop._reserved
+	booking.prepare_lighting(scene.shop._vinyl)
+	var lights = booking._lighting
+	for i in 8: lights._process(0.016)
+	check(lights.gui_disable_input and lights.own_world_3d and lights.surfaces.size()==2
+		and lights.render_target_update_mode==SubViewport.UPDATE_ONCE
+		and root.get_camera_3d()==scene.shop.camera,"Isolated lighting preparation")
 	scene.pending = ["visit","register"]
 	scene.looking[3] = Vector2.ONE
 	scene.hud_builds = 0
@@ -172,6 +247,11 @@ func check_admission():
 		"Cup cancels travel and held input")
 	check(scene.hud_builds == 1 and scene.hud.primary and scene.hud.primary.text == "Race a lap"
 		and not scene.hud.primary.disabled, "Build the usable race controls once")
+	check(lights.is_queued_for_deletion() and not lights.is_processing()
+		and lights.render_target_update_mode==SubViewport.UPDATE_DISABLED,
+		"Immediate admission cancels pending lighting preparation")
+	check_broadcast(scene)
+	check_spectator()
 	scene.free()
 	prerequisites()
 	host("qualifier", 16, 1000, 4, 1600)

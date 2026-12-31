@@ -13,6 +13,8 @@ const TILL_LINE = Interior.TILL + Vector3(.97, 0, 0)
 const QUEUE_GAP = .71
 const INTAKE = TILL_LINE + Vector3(0, 0, 1.42)
 const FRONT = Interior.FRONT
+const NO_LINES := []
+const NO_VARIANT := {}
 var reduced_motion := false
 var scanning_id := ""
 var actors := {}
@@ -176,7 +178,7 @@ func people(visitors: Array, delta: float):
 			add_child(person)
 			Art.shadow(person, Vector3.ZERO, Vector2(1.05, .66))
 			actors[v.id] = person
-		var actor = actors[v.id]
+		var actor: Shopper = actors[v.id]
 		active.append(v.id)
 		var pos := _position(v)
 		if v.route=="out" and v.carrying and not reduced_motion:
@@ -187,7 +189,7 @@ func people(visitors: Array, delta: float):
 			progress = 1.0-(1.0-v.t)*Visitors.DEMO_BROWSE[v.fixture]/TRIAL_INSPECTION
 		var model: Node3D
 		var extra: Node3D
-		if not reduced_motion and v.get("preview",[]) and progress>=-.16:
+		if not reduced_motion and v.get("preview",NO_LINES) and progress>=-.16:
 			model = _shelf_copy(v.preview[0])
 			if model:
 				_rest[model] = model.transform
@@ -195,7 +197,7 @@ func people(visitors: Array, delta: float):
 				if v.preview.size()>1:
 					extra = _shelf_copy(v.preview[1])
 					if extra: _rest[extra] = extra.transform
-		var taking: bool = not reduced_motion and v.route=="to_counter" and v.get("lines",[]).size()>0
+		var taking: bool = not reduced_motion and v.route=="to_counter" and v.get("lines",NO_LINES).size()>0
 		if taking:
 			var line: Dictionary = v.lines[0]
 			var frame := Interior.Plan.transform(v.fixture,plan)
@@ -203,21 +205,29 @@ func people(visitors: Array, delta: float):
 			frame.origin = frame*Interior.slot_position(line.slot,width)
 			pos = _align(v,pos,_spot(frame,width==2),progress)
 		var shift: Vector3 = pos - actor.position
-		var moving := not spawned and shift.length() > .0001
+		var distance := shift.length()
+		var moving := not spawned and distance > .0001
 		var playing: bool = v.get("demo",false) and v.route=="browse" and pos.is_equal_approx(BOOTH)
 		var angle := _direction(v,moving,shift,playing,taking,model)
-		actor.rotation.y = lerp_angle(actor.rotation.y,angle,1.0 if spawned else 1.0-exp(-delta*13))
-		actor.position = pos
+		# Compare at Node3D precision so settled visitors don't invalidate
+		# their entire hierarchy while the independent pose keeps animating.
+		var facing: Vector3 = actor.rotation
+		var previous_yaw := facing.y
+		facing.y = lerp_angle(previous_yaw,angle,1.0 if spawned else 1.0-exp(-delta*13))
+		if facing.y != previous_yaw:
+			actor.rotation = facing
+		if shift != Vector3.ZERO:
+			actor.position = pos
 		var scanning: bool = v.route == "queue" and v.id == scanning_id
 		# Draw only outstanding lines. Previously scanning one item hid the
 		# entire basket. Reloading midway derives the same pose from the scan.
-		var lines: Array = []
+		var lines: Array = NO_LINES
 		if v.carrying:
 			if v.has("lines"):
-				lines = v.lines.slice(v.scanned)
+				lines = v.lines if v.scanned == 0 else v.lines.slice(v.scanned)
 			elif not scanning:
-				lines.append(v.unit)
-				if v.get("extra",{}):
+				lines = [v.unit]
+				if v.has("extra") and v.extra:
 					lines.append(v.extra)
 		_basket(actor,lines,taking)
 		var browsing: bool = v.route == "browse" and not playing
@@ -229,7 +239,7 @@ func people(visitors: Array, delta: float):
 		if v.route=="out":
 			departure = sin(PI*minf(v.t/.33,1))*(1.0 if v.carrying else -1.0)
 		actor.pose(delta,moving,not lines.is_empty(),browsing and not model,contact,playing,spawned,
-			shift.length() if moving else 0.0,departure)
+			distance if moving else 0.0,departure)
 		if model and v.route in ["browse","out"]:
 			actor.examine_case(model,extra,progress,v.route=="out")
 		elif taking:
@@ -251,13 +261,23 @@ func people(visitors: Array, delta: float):
 			_paid.erase(id)
 
 
+func _same_basket(previous: Array, lines: Array) -> bool:
+	if previous.size() != lines.size():
+		return false
+	for i in lines.size():
+		var old: Dictionary = previous[i]
+		var line: Dictionary = lines[i]
+		if old.get("id","") != line.get("id","") or old.product != line.product or old.price != line.price \
+				or old.get("condition","") != line.get("condition","") \
+				or old.get("variant",NO_VARIANT) != line.get("variant",NO_VARIANT):
+			return false
+	return true
+
+
 func _basket(actor: Shopper, lines: Array, taking: bool):
-	if not lines and not actor.get_meta("basket",[]):
-		return
-	var identity := lines.map(func(line): return [line.get("id",""),line.product,line.price,
-		line.get("condition",""),line.get("variant",{})])
-	if identity != actor.get_meta("basket",[]):
-		actor.set_meta("basket",identity.duplicate(true))
+	if not _same_basket(actor.get_meta("basket",NO_LINES),lines):
+		# Variants can change in place, including the seal on a seller's copy.
+		actor.set_meta("basket",lines.duplicate(true))
 		for child in actor.hand.get_children():
 			child.free()
 		var stack := 0.0

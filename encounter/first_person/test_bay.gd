@@ -229,6 +229,18 @@ func check_pickup(floor_node: Floor, crowd: Crowd):
 
 
 func check_web_frames():
+	var viewport := SubViewport.new()
+	check(Floor.WebFrameBudget.start_sampling(viewport,false)
+		and viewport.msaa_3d == Viewport.MSAA_2X, "Start fresh with multisampling")
+	Floor.WebFrameBudget.reduce_sampling(viewport)
+	check(not Floor.WebFrameBudget.start_sampling(viewport,false)
+		and viewport.msaa_3d == Viewport.MSAA_DISABLED, "Scene replacement preserves fallback")
+	viewport.free()
+	viewport = SubViewport.new()
+	check(Floor.WebFrameBudget.start_sampling(viewport,false), "Fallback ends with the viewport")
+	check(not Floor.WebFrameBudget.start_sampling(viewport,true)
+		and viewport.msaa_3d == Viewport.MSAA_DISABLED, "Simulator always starts without MSAA")
+	viewport.free()
 	var fast := Floor.WebFrameBudget.new()
 	for i in 120:
 		check(not fast.observe(true,i,16000*i),"Preserve MSAA at 60 fps")
@@ -259,6 +271,10 @@ func check_web_frames():
 
 func _run():
 	check_web_frames()
+	check(Art.sheet(null)==Art.sheet(null) and Art.sheet(Art.COVERS)==Art.sheet(Art.COVERS)
+		and Art.sheet(null)!=Art.sheet(Art.COVERS),"Shared immutable fixture materials by shop sheet")
+	var ephemeral := ImageTexture.new()
+	check(Art.sheet(ephemeral)!=Art.sheet(ephemeral),"Do not retain generated textures between shops")
 	var floor_node := Floor.new()
 	root.add_child(floor_node)
 	check_growth(floor_node)

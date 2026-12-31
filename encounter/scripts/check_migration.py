@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Exercise native v1 migration and rollback using 42e1aaa2's actual save writer."""
+"""Exercise migration and rollback using historical save writers."""
 
 import argparse
+import io
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import zipfile
 
-from simulate_weeks import BASELINE, prepare
+from simulate_weeks import BASELINE, ROOT, prepare
 
 
+PREVIOUS = "21d5251fdb56976f2f27ed7589910609f3493e18"
 CASES = ("prep", "open", "closing", "report", "upgraded", "console")
 
 
@@ -51,10 +54,10 @@ def faults(directory):
     return damaged
 
 
-def run(engine, project, operation, saves, *extra):
-    shutil.copy(Path(__file__).with_name("migration.gd"), project)
+def run(engine, project, operation, saves, *extra, script="migration.gd"):
+    shutil.copy(Path(__file__).with_name(script), project)
     result = subprocess.run([
-        engine, "--headless", "--path", str(project), "--script", "res://migration.gd",
+        engine, "--headless", "--path", str(project), "--script", "res://" + script,
         "--", operation, str(saves), *extra,
     ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
     print(result.stdout, end="")
@@ -62,9 +65,67 @@ def run(engine, project, operation, saves, *extra):
         raise SystemExit(f"Migration check failed during {operation}")
 
 
+def check_previous(engine, work, current):
+    # Run the earlier v2 writer against its own model scripts. Only the
+    # fixtures cross into the current model. Leave the rollback copy closed.
+    archive = subprocess.check_output([
+        "git", "archive", "--format=zip", PREVIOUS, "encounter/week_content.gd",
+        "encounter/first_person/*.gd",
+    ], cwd=ROOT)
+    with zipfile.ZipFile(io.BytesIO(archive)) as files:
+        files.extractall(work)
+    old = work / "encounter"
+    shutil.copy(current / "project.godot", old)
+    original = work / "original"
+    original.mkdir()
+    script = "migration_v2.gd"
+    print("Native v2 checkpoints from", PREVIOUS)
+    run(engine, old, "create", original, script=script)
+    names = sorted(path.stem for path in original.glob("*.json"))
+    if len(names) != 13:
+        raise SystemExit("Incomplete v2 fixture set")
+    upgraded = shutil.copytree(original, work / "upgraded")
+    run(engine, current, "convert", upgraded, *names, script=script)
+    for name in names:
+        path = upgraded / (name + ".json")
+        before = (original / path.name).read_bytes()
+        if (upgraded / (path.name + ".v2")).read_bytes() != before:
+            raise SystemExit("Changed original " + name)
+        # Independent expected edits for these specific historical records.
+        # Every other value, including costs, credit and ownership, must match.
+        expected = json.loads(before)
+        expected["handheld"].pop("round")
+        expected["handheld"].pop("gear")
+        expected["bonus_tickets"] = 500 if name == "ticketed" else 0
+        if name == "reserved":
+            for unit in ("7", "11", "8", "12", "9"):
+                expected["items"][unit]["location"] = "backroom"
+        if name in ("reserved", "ticketed"):
+            expected["items"]["9"]["product"] = "stand"
+            for unit in ("11", "12"):
+                expected["items"][unit]["product"] = "comet"
+        if "toast" in expected["market"]:
+            expected["market"]["comet"] = expected["market"].pop("toast")
+        if "link" in expected["upgrades"]:
+            expected["upgrades"][expected["upgrades"].index("link")] = "booth"
+        if expected["event"] == "lan":
+            expected["event"] = "league"
+        for record in expected["archive"].values():
+            for entry in record["history"]:
+                if entry["party"] == "lan":
+                    entry["party"] = "league"
+        actual = json.loads(path.read_bytes())
+        if actual != expected:
+            changed = [k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k)]
+            raise SystemExit(f"Unexpected v2 migration in {name}: {changed}")
+    run(engine, old, "rollback", original, *names, script=script)
+    print("13 v2 shops reopened twice, all fields reconciled and originals preserved")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", default="godot")
+    parser.add_argument("--v2", action="store_true", help="Also replay the historical v2 writer")
     args = parser.parse_args()
     version = subprocess.check_output([args.engine, "--version"], text=True).strip()
     if version != "4.6.2.stable.official.71f334935":
@@ -95,6 +156,8 @@ def main():
             raise SystemExit("Conflicting backup lost one of the originals")
         run(args.engine, old, "rollback", saves)
         print(f"{len(CASES)} v1 originals preserved byte for byte, {len(damaged)} invalid files protected")
+        if args.v2:
+            check_previous(args.engine, work / "previous", new)
 
 
 if __name__ == "__main__":

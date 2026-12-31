@@ -72,6 +72,18 @@ final class Shop: UIViewController, WKNavigationDelegate {
         }
     }
 
+    #if REPLAY_CHECKS
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let shop = web {
+            NSLog("RJ layout wall_ms %.0f bounds %@ web frame %@ native scale %.1f safe insets %@",
+                  Date().timeIntervalSince1970 * 1000, String(describing: view.bounds),
+                  String(describing: shop.frame), Double(view.traitCollection.displayScale),
+                  String(describing: view.safeAreaInsets))
+        }
+    }
+    #endif
+
     private func fit(_ child: UIView) {
         child.translatesAutoresizingMaskIntoConstraints = false
         let safe = view.safeAreaLayoutGuide
@@ -180,6 +192,9 @@ final class Shop: UIViewController, WKNavigationDelegate {
         shop.isUserInteractionEnabled = false
         guard !waitingForFrame, curtain.isHidden else { return }
         waitingForFrame = true
+        #if REPLAY_CHECKS
+        Probe.event("hold", activation)
+        #endif
         curtain.setTitle("Checking the shop display…", for: .normal)
         curtain.isHidden = false
         shop.evaluateJavaScript("""
@@ -188,15 +203,31 @@ final class Shop: UIViewController, WKNavigationDelegate {
             """)
     }
 
-    // The watchdog may not tick at all during a suspension. Never authorize
-    // new taps using a snapshot requested before the interruption.
-    func suspendDisplay() {
+    // The CSS and drawable dimensions can change before UIKit has finished
+    // rotating the WebKit layer. Invalidate old snapshots and stale touches
+    // immediately. Only a new watchdog sample may reopen the shop.
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
         activation += 1
         checking = false
         if let shop = web { holdInput(shop) }
     }
 
+    // The watchdog may not tick at all during a suspension. Never authorize
+    // new taps using a snapshot requested before the interruption.
+    func suspendDisplay() {
+        activation += 1
+        #if REPLAY_CHECKS
+        Probe.event("inactive", activation)
+        #endif
+        checking = false
+        if let shop = web { holdInput(shop) }
+    }
+
     func resumeDisplay() {
+        #if REPLAY_CHECKS
+        Probe.event("active", activation)
+        #endif
         guard web != nil else { return }
         deadline = Date().addingTimeInterval(30)
         inspect()
@@ -212,6 +243,10 @@ final class Shop: UIViewController, WKNavigationDelegate {
             return
         }
         if Date() > deadline { return stop(shop, "Display timeout") }
+        guard transitionCoordinator == nil else {
+            holdInput(shop)
+            return
+        }
         // A GPU crash can leave a snapshot pending for several seconds.
         // Stop accepting taps on the first missed probe, before the retry timeout.
         guard !checking, !shop.isLoading else {
@@ -226,28 +261,52 @@ final class Shop: UIViewController, WKNavigationDelegate {
         let requestedDuring = activation
         shop.evaluateJavaScript("""
             (() => {
-                if (window.replayDisplayLost) return "lost";
+                if (window.replayDisplayLost) return "lost-signal";
                 if (window.replayAudioDenied) return "audio";
                 if (document.getElementById("status")) return "starting";
                 const gl = document.getElementById("canvas")?.getContext("webgl2");
-                return gl && !gl.isContextLost() ? "ready" : "lost";
+                if (!gl) return "no-context";
+                if (gl.isContextLost()) return "lost-context";
+                if (window.replayHoldInput &&
+                    (gl.drawingBufferWidth > gl.drawingBufferHeight) !== (innerWidth > innerHeight)) {
+                    return "starting";
+                }
+                return "ready";
             })()
             """) { [weak self] value, error in
             guard let self, shop === self.web, self.activation == requestedDuring else { return }
-            if error != nil || value as? String == "lost" { return self.stop(shop, "Renderer unavailable") }
+            if let error = error as NSError? {
+                NSLog("Replay Junction renderer check failed %@ %ld", error.domain, error.code)
+                return self.stop(shop, "Renderer unavailable")
+            }
+            if let result = value as? String, ["lost-signal", "no-context", "lost-context"].contains(result) {
+                NSLog("Replay Junction renderer check %@", result)
+                return self.stop(shop, "Renderer unavailable")
+            }
             if value as? String == "audio" { return self.stop(shop, "Audio unavailable") }
             guard value as? String == "ready" else { self.checking = false; return }
             let settings = WKSnapshotConfiguration()
             settings.snapshotWidth = 48
             settings.afterScreenUpdates = false
+            #if REPLAY_CHECKS
+            Probe.event("request", requestedDuring)
+            #endif
             shop.takeSnapshot(with: settings) { [weak self] image, _ in
                 guard let self, shop === self.web, self.activation == requestedDuring else { return }
                 self.checking = false
                 // A pre-hold snapshot can finish late. Only a fresh probe
                 // can restore input, and stale results never extend timeout.
-                guard !self.missedProbe, Date() <= self.deadline else { return }
+                guard !self.missedProbe, Date() <= self.deadline else {
+                    #if REPLAY_CHECKS
+                    Probe.event("late", requestedDuring)
+                    #endif
+                    return
+                }
                 guard self.view.window?.windowScene?.activationState == .foregroundActive else { return }
-                guard let surface = image?.cgImage, self.visible(surface) else {
+                guard let surface = image?.cgImage, Self.visible(surface) else {
+                    #if REPLAY_CHECKS
+                    Probe.event(image == nil ? "missing" : "flat", requestedDuring)
+                    #endif
                     if self.curtain.isHidden {
                         NSLog("Replay Junction display probe: %@", image == nil ? "missing" : "flat")
                     }
@@ -270,13 +329,27 @@ final class Shop: UIViewController, WKNavigationDelegate {
                 shop.isUserInteractionEnabled = true
                 self.curtain.isHidden = true
                 #if REPLAY_CHECKS
+                Probe.event("visible", requestedDuring)
                 Probe.visible(shop)
                 #endif
             }
         }
     }
 
-    private func visible(_ frame: CGImage) -> Bool {
+    static func visible(_ frame: CGImage) -> Bool {
+        // The shop is opaque. A snapshot during rotation can have a detailed
+        // top half but a transparent band where the buttons should be.
+        var rgba = [UInt8](repeating: 0, count: 16 * 16 * 4)
+        let covered = rgba.withUnsafeMutableBytes { pixels -> Bool in
+            guard let context = CGContext(data: pixels.baseAddress, width: 16, height: 16,
+                bitsPerComponent: 8, bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { return false }
+            context.draw(frame, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+            // Allow a fractional edge pixel in the scaled watchdog snapshot.
+            return stride(from: 3, to: pixels.count, by: 4).allSatisfy { pixels[$0] >= 224 }
+        }
+        guard covered else { return false }
         var gray = [UInt8](repeating: 0, count: 16 * 16)
         return gray.withUnsafeMutableBytes { pixels in
             guard let context = CGContext(data: pixels.baseAddress, width: 16, height: 16,
@@ -365,6 +438,11 @@ final class Assets: NSObject, WKURLSchemeHandler {
         ])!)
         task.didReceive(data)
         task.didFinish()
+        #if REPLAY_CHECKS
+        if ["index.html", "index.pck"].contains(url.lastPathComponent) {
+            NSLog("RJ asset %@ bytes=%ld", url.lastPathComponent, data.count)
+        }
+        #endif
     }
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }

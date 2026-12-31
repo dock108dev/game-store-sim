@@ -1,13 +1,84 @@
 // Opt-in workaround for hosted Simulator Metal failures during ANGLE's
 // argument encoding. Only the Godot 4.6.2 Web export runs in this view.
-// Link the original program for std140 offsets, but only draw with an
+// Link an original program per std140 interface, but only draw with an
 // equivalent program using ordinary uniforms. Keep all geometry and lights.
+// A WebKit WebGL call may cross into a separate GPU process. The 4.6.2
+// renderer repeats these settings for each surface and CRT primitive.
+// Only coalesce known identical values on this context. Divisors belong
+// to the VAO, texture bindings to the active unit, ARRAY_BUFFER to neither.
+(() => {
+    const gl = WebGL2RenderingContext.prototype;
+    const contexts = new WeakMap();
+    function state(ctx) {
+        let s = contexts.get(ctx);
+        if (!s) {
+            s = {textures: [], unit: 0, array: null, vao: null, divisors: new WeakMap()};
+            contexts.set(ctx, s);
+            ctx.canvas.addEventListener("webglcontextrestored", () => contexts.delete(ctx), {once: true});
+        }
+        return s;
+    }
+    const active = gl.activeTexture;
+    gl.activeTexture = function (unit) {
+        active.call(this, unit);
+        state(this).unit = unit - this.TEXTURE0;
+    };
+    const texture = gl.bindTexture;
+    gl.bindTexture = function (target, value) {
+        if (target === this.TEXTURE_2D) {
+            // WebIDL converts undefined to null. Reserve an empty slot for unknown state.
+            value = value ?? null;
+            const s = state(this);
+            if (s.textures[s.unit] === value) return;
+            s.textures[s.unit] = value;
+        }
+        texture.call(this, target, value);
+    };
+    const vertex = gl.bindVertexArray;
+    gl.bindVertexArray = function (vao) {
+        vertex.call(this, vao);
+        state(this).vao = vao;
+    };
+    const divisor = gl.vertexAttribDivisor;
+    gl.vertexAttribDivisor = function (index, step) {
+        const s = state(this);
+        const vao = s.vao || this;
+        let values = s.divisors.get(vao);
+        if (!values) {
+            values = [];
+            s.divisors.set(vao, values);
+        }
+        if (values[index] === step) return;
+        divisor.call(this, index, step);
+        values[index] = step;
+    };
+    const buffer = gl.bindBuffer;
+    gl.bindBuffer = function (target, value) {
+        if (target === this.ARRAY_BUFFER) {
+            const s = state(this);
+            if (s.array === value) return;
+            s.array = value;
+        }
+        buffer.call(this, target, value);
+    };
+    // Deleting an active object changes the binding without another bind.
+    for (const name of ["deleteTexture", "deleteVertexArray", "deleteBuffer"]) {
+        const remove = gl[name];
+        gl[name] = function (value) {
+            remove.call(this, value);
+            const s = state(this);
+            if (name === "deleteTexture") s.textures.length = 0;
+            if (name === "deleteBuffer" && s.array === value) s.array = null;
+            if (name === "deleteVertexArray" && s.vao === value) s.vao = null;
+        };
+    }
+})();
+
 (() => {
     const gl = WebGL2RenderingContext.prototype;
     const programs = new WeakMap();
     const buffers = new WeakMap();
     const slots = new Map();
-    const layouts = new Map();
     let current, target;
 
     function wrap(name, fn) {
@@ -67,9 +138,7 @@
                 });
     }
 
-    function reflect(ctx, program, index, name) {
-        // Only material fields vary between these Godot shader variants.
-        if (layouts.has(name)) return layouts.get(name);
+    function reflect(ctx, program, index) {
         const indices = ctx.getActiveUniformBlockParameter(program, index, ctx.UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES);
         const offsets = ctx.getActiveUniforms(program, indices, ctx.UNIFORM_OFFSET);
         const fields = [];
@@ -78,7 +147,6 @@
             if (/\[(?:[89]|\d{2,})\]/.test(field)) continue;
             fields.push({field, type, size, offset: offsets[i] / 4});
         }
-        if (name !== "MaterialUniforms") layouts.set(name, fields);
         return fields;
     }
 
@@ -93,9 +161,56 @@
         if (!scalar[type] || size !== 1) throw Error("Unsupported active shop uniform " + type + "/" + size);
         const [suffix, width] = scalar[type];
         const write = ctx["uniform" + suffix].bind(ctx, loc);
-        if (suffix.startsWith("Matrix")) return data => write(false, data.f, offset, width);
+        const matrix = suffix.startsWith("Matrix");
         const view = suffix.includes("u") ? "u" : suffix.includes("i") ? "i" : "f";
-        return data => write(data[view], offset, width);
+        // Uniforms belong to this linked program. Rebinding a material or
+        // changing one scene field need not resend every other field to WebKit.
+        // Compare raw words so negative zero and all integer bits survive.
+        const previous = new Uint32Array(width);
+        let initialized = false;
+        return (buffer, start) => {
+            const first = start + offset;
+            let i = 0;
+            if (initialized) {
+                while (i < width && previous[i] === buffer.u[first + i]) ++i;
+                if (i === width) return;
+            }
+            if (matrix) write(false, buffer.f, first, width);
+            else write(buffer[view], first, width);
+            for (; i < width; ++i) previous[i] = buffer.u[first + i];
+            initialized = true;
+        };
+    }
+
+    // Godot varies lighting and instancing across shaders sharing the same
+    // std140 layout. Match the block and struct declarations from both stages
+    // and the uniforms actually linked after conversion. Only reuse offsets.
+    // Locations, bindings and last uploaded values remain program-local.
+    const interfaces = new Map();
+    function interfaceFor(ctx, link, original, program, sources) {
+        const declarations = sources.map(s => s.match(
+            /layout\s*\(std140\)\s*uniform\s+\w+\s*\{[^}]+\}\s*\w*\s*;|struct\s+\w+\s*\{[^}]+\}\s*;|#define MAX_\w+\s+\d+/g));
+        const active = [];
+        const count = ctx.getProgramParameter(program, ctx.ACTIVE_UNIFORMS);
+        for (let i = 0; i < count; ++i) {
+            const {name, type, size} = ctx.getActiveUniform(program, i);
+            active.push([name, type, size]);
+        }
+        // A preprocessor branch inside a declaration could change padding
+        // without changing any of the final active names.
+        const conditional = declarations.some(stage => stage?.some(s => /\{[^}]*#/.test(s)));
+        const key = conditional ? null : JSON.stringify([declarations, active]);
+        if (interfaces.has(key)) return interfaces.get(key);
+        link.call(ctx, original);
+        if (!ctx.getProgramParameter(original, ctx.LINK_STATUS)) throw Error(ctx.getProgramInfoLog(original));
+        const blocks = [];
+        const n = ctx.getProgramParameter(original, ctx.ACTIVE_UNIFORM_BLOCKS);
+        for (let i = 0; i < n; ++i) {
+            const name = ctx.getActiveUniformBlockName(original, i);
+            blocks.push([name, reflect(ctx, original, i)]);
+        }
+        if (key) interfaces.set(key, blocks);
+        return blocks;
     }
 
     wrap("linkProgram", (ctx, link, program) => {
@@ -106,7 +221,6 @@
         const original = ctx.createProgram();
         const instances = new Map();
         for (const stage of stages) ctx.attachShader(original, stage);
-        link.call(ctx, original);
         stages.forEach((stage, i) => {
             const replacement = ctx.createShader(ctx.getShaderParameter(stage, ctx.SHADER_TYPE));
             ctx.shaderSource(replacement, convert(sources[i], instances));
@@ -116,19 +230,15 @@
             ctx.deleteShader(replacement);
         });
         link.call(ctx, program);
-        if (!ctx.getProgramParameter(original, ctx.LINK_STATUS) || !ctx.getProgramParameter(program, ctx.LINK_STATUS)) {
-            throw Error(ctx.getProgramInfoLog(original) || ctx.getProgramInfoLog(program));
-        }
+        if (!ctx.getProgramParameter(program, ctx.LINK_STATUS)) throw Error(ctx.getProgramInfoLog(program));
         if (ctx.getProgramParameter(program, ctx.ACTIVE_UNIFORM_BLOCKS)) {
             throw Error("Simulator shader still contains a uniform block");
         }
         const blocks = [], byName = new Map();
-        const count = ctx.getProgramParameter(original, ctx.ACTIVE_UNIFORM_BLOCKS);
-        for (let i = 0; i < count; ++i) {
-            const name = ctx.getActiveUniformBlockName(original, i);
-            byName.set(name, i);
+        for (const [name, fields] of interfaceFor(ctx, link, original, program, sources)) {
+            byName.set(name, blocks.length);
             const writers = [];
-            for (const entry of reflect(ctx, original, i, name)) {
+            for (const entry of fields) {
                 const field = instances.has(name) ? entry.field.replace(name + ".", instances.get(name) + ".") : entry.field;
                 const location = ctx.getUniformLocation(program, field);
                 if (location) writers.push(writer(ctx, location, entry));
@@ -136,8 +246,64 @@
             blocks.push({writers, binding: 0});
         }
         ctx.deleteProgram(original);
-        programs.set(program, {blocks, byName});
+        programs.set(program, {blocks, byName, active: blocks.filter(block => block.writers.length),
+            mesh: new Map()});
     });
+
+    // Godot uploads these non-array mesh uniforms directly for every
+    // surface, outside the block writers. Multiple locations for one
+    // uniform share its last value only within the same linked program.
+    const meshFields = new Set(["compressed_aabb_position", "compressed_aabb_size", "uv_scale",
+        "model_flags", "layer_mask", "positional_shadow_index", "spot_light_index", "omni_light_count"]);
+    const fields = new WeakMap();
+    const locate = gl.getUniformLocation;
+    gl.getUniformLocation = function (program, name) {
+        const location = locate.call(this, program, name);
+        const info = programs.get(program);
+        if (location && info && meshFields.has(name)) {
+            if (!info.mesh.has(name)) info.mesh.set(name, {});
+            fields.set(location, info.mesh.get(name));
+        }
+        return location;
+    };
+    const uint = gl.uniform1ui;
+    gl.uniform1ui = function (location, value) {
+        const field = fields.get(location);
+        if (field && field.value === value) return;
+        uint.call(this, location, value);
+        if (field) field.value = value;
+    };
+    for (const width of [3, 4]) {
+        const name = "uniform" + width + "fv";
+        const send = gl[name];
+        gl[name] = function (location, data, first = 0, length = 0) {
+            const field = fields.get(location);
+            if (!field || (length || data.length - first) !== width) {
+                if (field) field.value = undefined;
+                return send.apply(this, arguments);
+            }
+            // Emscripten reuses the heap view. Copy components, never
+            // retain a reference to mutable source data.
+            const previous = field.value;
+            let i = 0;
+            if (previous) {
+                while (i < width && Object.is(previous[i], data[first + i])) ++i;
+                if (i === width) return;
+            }
+            send.call(this, location, data, first, length);
+            const next = previous || (field.value = []);
+            for (; i < width; ++i) next[i] = data[first + i];
+        };
+    }
+    // The same GLSL types can also be written by the alternate setters.
+    for (const name of ["uniform1uiv", "uniform3f", "uniform4f"]) {
+        const send = gl[name];
+        gl[name] = function (location, ...args) {
+            const field = fields.get(location);
+            if (field) field.value = undefined;
+            send.call(this, location, ...args);
+        };
+    }
 
     wrap("getUniformBlockIndex", (ctx, call, program, name) => {
         const info = programs.get(program);
@@ -160,7 +326,7 @@
         wrap(name, (ctx, call, kind, index, buffer, ...range) => {
             if (kind === ctx.UNIFORM_BUFFER) {
                 target = buffer;
-                slots.set(index, {buffer, offset: range[0] || 0});
+                slots.set(index, {buffer, start: (range[0] || 0) / 4});
             }
             call.call(ctx, kind, index, buffer, ...range);
         });
@@ -173,11 +339,23 @@
             if (kind === ctx.UNIFORM_BUFFER) {
                 const allocate = name === "bufferData";
                 const [data, skip = 0, length] = allocate ? [args[0], args[2], args[3]] : args.slice(1);
-                const slice = ArrayBuffer.isView(data) ? data.subarray(skip, length ? skip + length : undefined) : data;
-                const bytes = ArrayBuffer.isView(slice) ? new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength) : new Uint8Array(slice);
-                if (allocate) buffers.set(target, {data: new Uint8Array(bytes.length), version: 0});
+                const stride = data?.BYTES_PER_ELEMENT || 1;
+                const bytes = ArrayBuffer.isView(data)
+                    ? new Uint8Array(data.buffer, data.byteOffset + skip * stride,
+                        length ? length * stride : data.byteLength - skip * stride)
+                    : typeof data === "number" ? null : new Uint8Array(data);
+                if (allocate) {
+                    // These views live as long as the mirror, including across
+                    // range bindings. A fresh allocation invalidates old draws.
+                    const mirror = new Uint8Array(bytes ? bytes.length : data);
+                    const words = Math.floor(mirror.byteLength / 4);
+                    buffers.set(target, {data: mirror, version: 0,
+                        f: new Float32Array(mirror.buffer, 0, words),
+                        i: new Int32Array(mirror.buffer, 0, words),
+                        u: new Uint32Array(mirror.buffer, 0, words)});
+                }
                 const state = buffers.get(target);
-                state.data.set(bytes, allocate ? 0 : args[0]);
+                if (bytes) state.data.set(bytes, allocate ? 0 : args[0]);
                 state.version++;
             }
             call.call(ctx, kind, ...args);
@@ -186,21 +364,18 @@
 
     for (const name of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "drawRangeElements"]) {
         wrap(name, (ctx, call, ...args) => {
-            for (const block of current?.blocks || []) {
-                if (!block.writers.length) continue;
+            if (current) for (const block of current.active) {
                 const slot = slots.get(block.binding);
                 const buffer = slot && buffers.get(slot.buffer);
-                if (!buffer || (block.last === slot && block.lastBuffer === buffer && block.version === buffer.version)) continue;
-                block.last = slot;
+                if (!buffer || (block.start === slot.start && block.lastBuffer === buffer &&
+                    block.version === buffer.version)) continue;
+                for (const write of block.writers) write(buffer, slot.start);
+                block.start = slot.start;
                 block.lastBuffer = buffer;
                 block.version = buffer.version;
-                const src = buffer.data.buffer;
-                const views = {f: new Float32Array(src, slot.offset), u: new Uint32Array(src, slot.offset),
-                    i: new Int32Array(src, slot.offset)};
-                for (const write of block.writers) write(views);
             }
             call.call(ctx, ...args);
-            if (current && !window.replayUniformDraw && current.blocks.some(block => block.writers.length)) {
+            if (current?.active.length && !window.replayUniformDraw) {
                 window.replayUniformDraw = true;
                 window.report?.("ordinary uniform draw verified");
             }

@@ -51,6 +51,8 @@ func collection():
 	check(Collection.displayed(d)==[disc] and d.cash == cash and d.margin == 0 and d.items[disc].cost == basis,"Unrealized")
 	check(Collection.move(store,disc,false) and Collection.move(store,disc,true),"Reversible")
 	check(Collection.invite(store,disc) and not Collection.invite(store,disc) and not Collection.move(store,disc,true),"Protect Rory pickup")
+	check(not store.pick(disc) and store.load_stack() and disc not in d.stack and d.carried != disc
+		and store.pick("") and d.items[disc].location == "shelf", "Protect signed pickup from hand and tray")
 	check(not Collection.decline(store,disc) and d.hold.unit == disc, "A pass cannot undo an agreement")
 	check(d.cash == cash and store.open(),"No advance payout")
 	Visitors.new(store).step(7)

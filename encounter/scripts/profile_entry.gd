@@ -103,6 +103,18 @@ func budget() -> Dictionary:
 		"static_bytes":OS.get_static_memory_usage()}
 
 
+func wait_for_input() -> bool:
+	return not session.paused and not session.failed_save
+
+
+func before_entry():
+	pass
+
+
+func after_entry(_result: Dictionary, _start: int):
+	pass
+
+
 func intervals(count: int) -> Dictionary:
 	var times := PackedInt64Array()
 	var previous := Time.get_ticks_usec()
@@ -121,7 +133,7 @@ func measure_controls(n: int, earned: bool) -> bool:
 	root.add_child(session)
 	await RenderingServer.frame_post_draw
 	var first := Time.get_ticks_usec()
-	if session.paused or session.failed_save or session.store.needs_load(session.save_path):
+	if not await wait_for_input() or session.store.needs_load(session.save_path):
 		return false
 	var result := {"trial":n,"first_us":first-start}
 	if n==0:
@@ -135,11 +147,13 @@ func measure_controls(n: int, earned: bool) -> bool:
 		if d.event!="cup" or d.booked!=12 or d.demo.size()!=4 or session.hud.primary.text!="Close shop":
 			return reject("Expected a fully attended cup, ready to close.")
 		result.prepared_us = session.shop._reserved.build_us.duplicate()
+		before_entry()
 		var t := Time.get_ticks_usec()
 		press(KEY_E)
 		result.handler_us = Time.get_ticks_usec()-t
 		await RenderingServer.frame_post_draw
 		result.entry_us = Time.get_ticks_usec()-t
+		after_entry(result,t)
 		if not session.shop.league or not session.store.event_active():
 			return false
 		var primary = session.hud.primary

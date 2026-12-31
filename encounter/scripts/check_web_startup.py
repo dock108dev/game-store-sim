@@ -4,6 +4,7 @@ import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import sys
 from pathlib import Path
 from threading import Thread
 from time import monotonic
@@ -72,6 +73,8 @@ def start(browser, url, denied):
 
 
 def launch_flags(headed):
+    if headed and sys.platform == "darwin":
+        return []  # Default ANGLE Metal path, matching the hosted timing run.
     return (["--use-gl=angle", "--use-angle=gl", "--ignore-gpu-blocklist", "--enable-gpu"]
             if headed else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
 

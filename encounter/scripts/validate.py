@@ -52,6 +52,8 @@ def write_context(source, work, output):
 
 
 def run_check(work, output, name, options):
+    # Keep the last check visible even if a runner disappears before upload.
+    print(f'Running {name}', flush=True)
     log_path = output / f'{name}.log'
     with log_path.open('w') as log:
         try:
@@ -130,7 +132,7 @@ def main():
     if args.ci:
         for name in ['service', 'lap', 'intent', 'tray', 'operations', 'products', 'shop_audio', 'aftercare', 'month', 'floor_plan', 'allocation',
                      'handheld', 'turbo_finch', 'supplier', 'market', 'appraisal', 'appraisal_input',
-                     'provenance', 'collection', 'finance', 'market_replay', 'copy_marks', 'seller_memory', 'wrap_input']:
+                     'provenance', 'collection', 'finance', 'market_replay', 'copy_marks', 'seller_memory', 'wrap_input', 'referral']:
             run_check(work, output, 'first-person-' + name,
                       ['--headless', '--fixed-fps', '30', '--script', 'res://first_person/test_' + name + '.gd'])
         print(output)
@@ -144,7 +146,10 @@ def main():
             run_check(work, output, name + '-normal', options)
             run_check(work, output, name + '-retina', [*options, '--', '--retina'])
             frames = work / 'evidence/frames' / ('b6' if name == 'week' else 'b6-breadth')
+            # A scaled Mac display can produce odd dimensions. Keep every
+            # source pixel and pad the right/bottom edge for 4:2:0 encoding.
             subprocess.run(['ffmpeg', '-v', 'error', '-framerate', '6', '-i', str(frames / '%05d.png'),
+                            '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2:0:0',
                             '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p',
                             str(output / (name + '-interaction.mp4'))], check=True)
     shutil.copytree(

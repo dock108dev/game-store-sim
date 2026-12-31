@@ -9,26 +9,42 @@ scripts="$PWD/encounter/scripts"
 godot="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
 export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
 export SIMCTL_CHILD_OS_ACTIVITY_DT_MODE=YES
+simctl() { python3 "$scripts/duo/simctl.py" "$@"; }
 cd "$out"
 cp "$scripts/duo/Probe.swift" Sources/
 mv web playable
 mkdir frames
 
 build_probe() {
+    # The display host and diagnostic driver stay fixed. The WebGL adapter
+    # ships with the game, so measure the actual version in each app.
+    local adapter=${4:-"$scripts/duo/uniforms.js"}
+    cp "$adapter" Sources/SimulatorUniforms.txt
     bundle="org.example.replayjunction.$1"
     if [[ -d web ]]; then mv web "$(mktemp -d "$out/prior.XXXXXX")/web"; fi
     cp -R "$2" web
     if [[ -n ${3:-} ]]; then cp "$3" web/probe.js; fi
     xcodegen generate
     xcodebuild -quiet -project Duo.xcodeproj -scheme Duo -configuration Release \
-        -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$out/DD-$1" \
+        -destination "generic/platform=iOS Simulator" -derivedDataPath "$out/DD-$1" \
         SWIFT_ACTIVE_COMPILATION_CONDITIONS=REPLAY_CHECKS DUO_BUNDLE_ID="$bundle" build
     app="$out/DD-$1/Build/Products/Release-iphonesimulator/Duo.app"
     diff -qr web "$app/web"
-    xcrun simctl install "$device" "$app"
+    cmp "$adapter" "$app/SimulatorUniforms.txt"
+    shasum -a 256 "$app/SimulatorUniforms.txt"
+    simctl install "$device" "$app"
 }
 
+# A completed 3D probe must not keep running during another build. The
+# layout test alone needs to remain active for the foreground check below.
 trial() {
+    local result=0
+    observe_trial "$@" || result=$?
+    if [[ $1 != layout ]]; then simctl terminate "$device" "$bundle" || result=1; fi
+    return "$result"
+}
+
+observe_trial() {
     local label=$1 expected=$2 seconds=$3
     shift 3
     local log="$out/$label.log"
@@ -36,8 +52,22 @@ trial() {
         seconds=$((seconds + 60))
     fi
     echo "Running $label"
-    xcrun simctl launch --terminate-running-process --stderr="$log" "$device" "$bundle" "$@" || return 1
+    simctl launch --terminate-running-process --stderr="$log" "$device" "$bundle" "$@" || return 1
+    local samples=0 observed
     for ((i=0; i<seconds; ++i)); do
+        if ((i > 0 && i % 30 == 0)); then simctl check "$device" || return 1; fi
+        if [[ $label == *-busy ]]; then
+            observed=$(grep -c 'RJ PROFILE SAMPLE ' "$log" || true)
+            if ((observed > samples)); then
+                samples=$observed
+                # Host-wide per-process samples on the isolated runner. Never log arguments.
+                ps -axo pid,rss,comm | awk -v sample="$samples" '
+                    /\/(Duo|com.apple.WebKit.WebContent|com.apple.WebKit.GPU)$/ {
+                        n = split($0, parts, "/")
+                        print "RSS KiB sample", sample, parts[n], "pid", $1, "KiB", $2
+                    }' || return 1
+            fi
+        fi
         if grep -qE 'RJ (STOP |FAIL |PROFILE FAILED)|Replay Junction stopped: (Display|Web process)' "$log"; then break; fi
         if [[ $label != recovery ]] && grep -q 'Replay Junction stopped: Renderer unavailable' "$log"; then break; fi
         if grep -q 'RJ ERROR ' "$log"; then break; fi
@@ -53,23 +83,33 @@ trial() {
                     fi ;;
             esac
             case "$label" in
-                normal-1|morning|storage|layout|cup-sale|week|sale|advance|reload|singles|tray)
-                    xcrun simctl io "$device" screenshot "$out/frames/$label.png" || return 1 ;;
+                normal-1|morning|storage|cup-sale|week|sale|advance|original-reload|reload|singles|tray)
+                    simctl io "$device" screenshot "$out/frames/$label.png" || return 1 ;;
             esac
+            if [[ $label == cup || $label == cup-sale || $label == sale || $label == layout ]]; then
+                local container stage stages
+                container=$(simctl get_app_container "$device" "$bundle" data) || return 1
+                case "$label" in
+                    cup) stages=(race progress) ;;
+                    cup-sale) stages=(scanned) ;;
+                    sale) stages=(walking waiting unpaid) ;;
+                    layout) stages=(landscape portrait) ;;
+                esac
+                for stage in "${stages[@]}"; do
+                    grep -Fq "RJ captured $stage bytes=" "$log" || return 1
+                    cp "$container/tmp/$stage.png" "$out/frames/$stage.png" || return 1
+                done
+            fi
             return 0
-        fi
-        if [[ $label == cup && ! -e "$out/frames/race.png" ]] && grep -q 'RJ CUP running' "$log"; then
-            xcrun simctl io "$device" screenshot "$out/frames/race.png" || return 1
-        fi
-        if [[ $label == cup && ! -e "$out/frames/progress.png" ]] && grep -q 'RJ CUP progress' "$log"; then
-            xcrun simctl io "$device" screenshot "$out/frames/progress.png" || return 1
-        fi
-        if [[ $label == cup-sale && ! -e "$out/frames/scanned.png" ]] && grep -q 'RJ CUP Kit unpaid' "$log"; then
-            xcrun simctl io "$device" screenshot "$out/frames/scanned.png" || return 1
         fi
         sleep 1
     done
-    grep -E 'RJ |Replay Junction|gpuProcessExited' "$log" || tail -12 "$log"
+    if ! simctl check "$device"; then
+        echo "::error::Simulator lost during $label"
+    elif [[ ! -s "$log" ]]; then
+        echo "::error::No host output during $label"
+    fi
+    grep -E 'RJ |Replay Junction|gpuProcessExited' "$log" || true
     echo "::error::No verified $label result"
     return 1
 }
@@ -87,7 +127,6 @@ if [[ ${SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS:-0} == 1 && ${1:-} == functional ]];
     } > rebind/index.html
     build_probe rebind "$out/rebind"
     trial rebind 'PASS uniform block' 75 --fresh-start || failed=1
-    xcrun simctl terminate "$device" "$bundle" || true
 fi
 # After a failed ordinary launch, isolate WebKit's WebGL 2 and snapshot
 # path from Godot, WebAssembly, storage and audio on the same Simulator.
@@ -124,7 +163,6 @@ if (!gl) {
 HTML
     build_probe surface "$out/surface"
     trial surface 'PASS surface' 75 --fresh-start || failed=1
-    xcrun simctl terminate "$device" "$bundle" || true
     if [[ ${1:-} == functional ]]; then
         for test in ordinary uniform; do
             mkdir "$test"
@@ -143,13 +181,17 @@ HTML
             } > "$test/index.html"
             build_probe "$test" "$out/$test"
             trial "$test" "PASS $expected" 75 --fresh-start || failed=1
-            xcrun simctl terminate "$device" "$bundle" || true
         done
     fi
 fi
 
 if [[ ${1:-} == timing ]]; then
-    for version in previous current; do
+    versions=(previous current)
+    if [[ ${REPLAY_BASELINE:-0} == 1 ]]; then
+        echo "Baseline only. This run cannot qualify the candidate."
+        versions=(previous)
+    fi
+    for version in "${versions[@]}"; do
         directory="$scripts"
         if [[ $version == previous ]]; then
             directory="$GITHUB_WORKSPACE/previous/encounter/scripts"
@@ -159,24 +201,47 @@ if [[ ${1:-} == timing ]]; then
         if [[ $version == previous ]]; then
             "$godot" --headless --path "$directory/.." --script res://first_person/test_growth.gd > growth.log
             fixture="$(sed -n 's/^Output //p' growth.log)/pre-cup.json"
-            shasum -a 256 "$fixture"
+            echo "00553513ed4936dec54713788d8ecdde5a2a711e91dafb08ef92a3874cbc7151  $fixture" | shasum -a 256 -c -
         fi
         for mode in earned busy; do
             name="$version-$mode"
             python3 "$directory/profile_web.py" "$fixture" "$out/$name" --godot "$godot" --mode "$mode"
-            build_probe "$name" "$out/$name"
-            trial "$name" 'PROFILE COMPLETE' 900 --fresh-start || failed=1
-            xcrun simctl terminate "$device" "$bundle" || true
+            build_probe "$name" "$out/$name" "" "$directory/duo/uniforms.js"
+            if trial "$name" 'PROFILE COMPLETE' 900 --fresh-start; then
+                python3 "$scripts/profile_result.py" "$name.log" "$mode" "$version" || failed=1
+            else
+                failed=1
+            fi
         done
     done
     exit "$failed"
 fi
 
 if [[ ${1:-} == gameplay ]]; then
+    # Export once. The six HTML launch arguments use byte-identical game
+    # data, continuous rendering and independent Simulator identities.
+    python3 "$scripts/export_week.py" "$out/variants" --godot "$godot" --matrix
+    week_trial() {
+        build_probe "$1" "$out/variants/$1"
+        trial "$1" "$2" 600 --display-trace || failed=1
+    }
+    week_trial week 'PASS Day 8'
+    if grep -q 'RJ PASS Day 8' week.log; then
+        build_probe week playable "$scripts/duo/day8.js"
+        trial sale 'PASS Day 8 sale' 180 --display-trace || failed=1
+        trial advance 'PASS Day 7 advance' 120 --display-trace || failed=1
+    fi
+    week_trial original-reload 'PASS Day 8'
+    week_trial reload 'PASS Day 8'
+    python3 "$scripts/week_result.py" week.log original-reload.log reload.log || failed=1
+    week_trial refusal 'PASS Alex declined'
+    week_trial singles 'PASS controls singles'
+    week_trial tray 'PASS controls tray'
+
     # Use the same installed app and persistent data store on both launches.
     "$godot" --headless --path "$scripts/.." --script res://first_person/test_growth.gd > "$out/cup-growth.log"
     fixture="$(sed -n 's/^Output //p' "$out/cup-growth.log")/pre-cup.json"
-    shasum -a 256 "$fixture"
+    echo "00553513ed4936dec54713788d8ecdde5a2a711e91dafb08ef92a3874cbc7151  $fixture" | shasum -a 256 -c -
     python3 - "$scripts/duo/cup.js" "$fixture" "$out/cup.js" <<'PYCUP'
 import json
 from pathlib import Path
@@ -194,25 +259,6 @@ PYCUP
         failed=1
     fi
 
-    week_trial() {
-        local name=$1 expected=$2
-        shift 2
-        # Keep drawing while the native watchdog holds input. With idle
-        # drawing disabled a held driver may never present a fresh frame.
-        python3 "$scripts/export_week.py" "$out/$name" --godot "$godot" "$@"
-        build_probe "$name" "$out/$name"
-        trial "$name" "$expected" 600 || failed=1
-    }
-    week_trial refusal 'PASS Alex declined' --refusal
-    week_trial week 'PASS Day 8'
-    if grep -q 'RJ PASS Day 8' week.log; then
-        build_probe week playable "$scripts/duo/day8.js"
-        trial sale 'PASS Day 8 sale' 180 || failed=1
-        trial advance 'PASS Day 7 advance' 120 || failed=1
-    fi
-    week_trial reload 'PASS Day 8' --reload
-    week_trial singles 'PASS controls singles' --controls singles
-    week_trial tray 'PASS controls tray' --controls tray
     exit "$failed"
 fi
 
@@ -244,20 +290,7 @@ for n in 1 2 3 4 5; do
     trial "denied-$n" 'PASS fallback' 135 --fresh-start --deny-audio || failed=1
     grep -q 'Replay Junction stopped: Audio unavailable' "denied-$n.log" || failed=1
 done
-python3 "$scripts/simulator_upgrade.py" "$out/upgrade.js" --godot "$godot"
-build_probe upgrade "$RUNNER_TEMP/baseline-web" "$out/upgrade.js"
-if trial prior 'PASS 1' 80; then
-    build_probe upgrade playable "$out/upgrade.js"
-    for n in 2 3 4 5 6; do
-        if ! trial "upgrade-$n" "PASS $n" 90; then failed=1; break; fi
-    done
-else
-    failed=1
-fi
-
-python3 "$scripts/simulator_upgrade.py" "$out/storage.js" --godot "$godot" --storage
-build_probe storage playable "$out/storage.js"
-trial storage 'PASS storage one $20 receipt' 180 || failed=1
+source "$scripts/duo/check_storage.sh"
 
 python3 "$scripts/simulator_upgrade.py" "$out/recovery.js" --godot "$godot" --recovery
 build_probe recovery playable "$out/recovery.js"
@@ -275,16 +308,20 @@ fi
 
 python3 "$scripts/simulator_upgrade.py" "$out/layout.js" --godot "$godot" --layout
 build_probe layout playable "$out/layout.js"
-if trial layout 'PASS rotations' 90; then
-    xcrun simctl launch "$device" com.apple.Preferences
+if trial layout 'PASS rotations' 90 --display-trace; then
+    simctl launch "$device" com.apple.Preferences
     sleep 10
-    xcrun simctl launch "$device" "$bundle"
-    for ((i=0; i<30; ++i)); do
-        if grep -qE 'RJ (PASS resume unpaid|FAIL )' layout.log; then break; fi
+    simctl launch "$device" "$bundle"
+    for ((i=0; i<120; ++i)); do
+        if grep -qE 'RJ (PASS resumed second sale|FAIL |ERROR )' layout.log; then break; fi
         sleep 1
     done
     grep -E 'RJ |Replay Junction|gpuProcessExited' layout.log
     grep -q 'RJ PASS resume unpaid' layout.log || failed=1
+    grep -q 'RJ PASS resumed charge' layout.log || failed=1
+    grep -q 'RJ PASS resumed second sale' layout.log || failed=1
+    if grep -qE 'RJ (FAIL |ERROR )|Replay Junction stopped:' layout.log; then failed=1; fi
+    simctl terminate "$device" "$bundle" || failed=1
 else
     failed=1
 fi

@@ -15,7 +15,7 @@ def check_cup(args, chromium, origin, prefix):
     initial = json.loads(source)
     gear = initial["demo"]
     require(initial["day"] == 66 and initial["booked"] == 12 and initial["cash"] == 8520
-            and initial["event"] == "cup" and len(set(gear)) == 4,
+            and initial["event"] == "cup" and gear == ["104", "44", "193", "195"],
             "Use test_growth.gd's earned Day 66 pre-cup.json")
     profile = args.output / "profile"
 
@@ -24,13 +24,14 @@ def check_cup(args, chromium, origin, prefix):
 
     with launch(chromium, args, profile, origin, prefix, "after-cup", seed) as page:
         interact(page, "d.phase === 'closing'")
-        frames(page, 5)
-        if args.capture:
-            page.screenshot(path=args.output / "race-start.png")
-        frames(page, 15)
-        if args.capture:
-            page.screenshot(path=args.output / "race-progress.png")
-        require(saved(page)["cash"] == 8520, "Paid before Finish")
+        for delay, name in ((5, "race-start"), (15, "race-progress")):
+            frames(page, delay)
+            if args.capture:
+                page.screenshot(path=args.output / f"{name}.png")
+            race = saved(page)
+            require(race["phase"] == "closing" and race["day"] == 66 and not race["event_done"]
+                    and race["booked"] == 12 and race["cash"] == 8520 and race["demo"] == gear,
+                    f"Race state changed during {name}")
         page.mouse.click(488, 384)  # Finish +$84
         frames(page, 4)
         paid = saved(page)
@@ -65,6 +66,8 @@ def check_cup(args, chromium, origin, prefix):
         }""", arg=KEY, timeout=180000)
         waiting = saved(page)
         buyer = waiting["customers"][waiting["queue"][0]]
+        require(buyer["name"] == "Kit" and buyer["basket"] == ["184"] and buyer["offer"] == 2700,
+                "Expected Kit buying #184 for $27")
         for n, _ in enumerate(buyer["basket"], 1):
             interact(page, f"d.customers[d.queue[0]].scanned === {n}")
             require(saved(page)["cash"] == 16920, "Scan moved the till")
@@ -72,7 +75,9 @@ def check_cup(args, chromium, origin, prefix):
         sold = saved(page)
         receipt = sold["receipts"][0]
         require([line["id"] for line in receipt["lines"]] == buyer["basket"]
-                and receipt["total"] == buyer["offer"] and sold["cash"] == 16920 + buyer["offer"],
+                and receipt["name"] == "Kit" and receipt["total"] == 2700 and sold["cash"] == 19620
+                and receipt["lines"][0]["cost"] == waiting["items"]["184"]["cost"]
+                and "184" not in sold["items"],
                 "Next sale has wrong copies or tender")
         print("Day 67", receipt["name"], receipt["total"], "cents", buyer["basket"], "till", sold["cash"])
 

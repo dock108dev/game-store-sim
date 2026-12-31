@@ -51,17 +51,33 @@ func at(pos := Vector3.ZERO, yaw := 0.0):
 	local = Transform3D(Basis(Vector3.UP, yaw), pos)
 
 
+# Fixture surfaces differ by vertex color and a fixed set of shop sheets.
+# Keep transforms and geometry per copy for picking and handoffs, but let
+# the renderer sort matching materials together across the whole shop.
+static var _sheets := {}
+static var _patches := {}
+
+
+static func sheet(texture: Texture2D) -> StandardMaterial3D:
+	if _sheets.has(texture):
+		return _sheets[texture]
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.albedo_texture = texture
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat.roughness = .89
+	# Never keep a generated texture or viewport alive beyond its scene.
+	if not texture or not texture.resource_path.is_empty():
+		_sheets[texture] = mat
+	return mat
+
+
 func surface(texture) -> SurfaceTool:
 	if not batches.has(texture):
 		var tool = SurfaceTool.new()
 		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var mat = StandardMaterial3D.new()
-		mat.vertex_color_use_as_albedo = true
-		mat.vertex_color_is_srgb = true
-		mat.albedo_texture = texture
-		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-		mat.roughness = .89
-		tool.set_material(mat)
+		tool.set_material(sheet(texture))
 		batches[texture] = tool
 	return batches[texture]
 
@@ -265,8 +281,114 @@ func jacket_back(product: String):
 	face(surface(null),local*Vector3(0,-.05,.001),local.basis.x*.125,local.basis.y*.002,YELLOW)
 
 
+# Identical shelf lettering can share the original shaped glyph mesh.
+# All sign_text labels use the same typeface, weight and font size.
+class ShelfPrint extends MultiMeshInstance3D:
+	var labels: Array
+
+	func setup(copies: Array):
+		labels = copies
+		cast_shadow = labels[0].cast_shadow
+		multimesh = MultiMesh.new()
+		multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		multimesh.instance_count = labels.size()
+		for label in labels:
+			label.hide()
+			var item = label.get_parent()
+			if item is ShelfCase and self not in item.print_runs:
+				item.print_runs.append(self)
+		refresh()
+
+	func refresh():
+		# The first label owns this RID. Rebind before that copy leaves.
+		var mesh: RID = RID() if labels.is_empty() else labels[0].get_base()
+		RenderingServer.multimesh_set_mesh(multimesh.get_rid(),mesh)
+		multimesh.visible_instance_count = labels.size()
+		for i in labels.size():
+			var label: Label3D = labels[i]
+			var item := label.get_parent()
+			var pose := label.transform
+			if item is ShelfCase: pose = item.transform*pose
+			multimesh.set_instance_transform(i,pose)
+
+	func release(item):
+		for label in labels.duplicate():
+			if label.get_parent()==item:
+				label.show()
+				labels.erase(label)
+		refresh()
+
+
+static func print_labels(stock: Node3D, labels: Array):
+	var groups := {}
+	for label in labels:
+		var key := [label.text,label.pixel_size,label.modulate]
+		if not groups.has(key): groups[key]=[]
+		groups[key].append(label)
+	for copies in groups.values():
+		if copies.size()<2: continue
+		var run := ShelfPrint.new()
+		stock.add_child(run)
+		run.setup(copies)
+
+
+# Cull only printing fully occluded by the opaque case itself. Restoring
+# visibility on reparent keeps all five labels available during handoffs.
+class ShelfCase extends Node3D:
+	var rack := Transform3D.IDENTITY
+	var print_runs := []
+	var back: Array[Label3D] = []
+	var checked := false
+	var hidden := false
+	var last_eye := Vector3.INF
+
+	func _exit_tree():
+		restore_print()
+
+	func restore_print():
+		if print_runs:
+			for run in print_runs:
+				if is_instance_valid(run): run.release(self)
+			print_runs.clear()
+		last_eye = Vector3.INF
+		_hide_back(false)
+
+	func _hide_back(value: bool):
+		if hidden == value: return
+		hidden = value
+		for label in back: label.visible = not value
+
+	func update_print(eye: Vector3):
+		if transform != rack:
+			restore_print()
+			return
+		# A temporary camera can see the back but the case has not moved.
+		if eye == Vector3.INF:
+			last_eye = Vector3.INF
+			_hide_back(false)
+			return
+		if eye == last_eye: return
+		if not checked:
+			# Check shaped glyph bounds once. Leave any overflow visible.
+			var depth: float = get_meta("half_depth")
+			var safe := AABB(Vector3(-.061,-.088,-depth-.0025),Vector3(.122,.176,.0025))
+			back.clear()
+			for child in get_children():
+				if child is Label3D and child.basis.z.z < -.99:
+					var bounds: AABB = child.transform*child.get_aabb()
+					if bounds.size.x <= 0 or bounds.size.y <= 0: return
+					if safe.encloses(bounds): back.append(child)
+			checked = true
+		last_eye = eye
+		# The narrowest flat back face extends to ±70.7 and ±97.2 mm.
+		# At most 2.5 mm to that face times a ray slope of 3 + 88/250
+		# shifts a glyph <8.4 mm, inside the 9.2 mm minimum margin.
+		var p := to_local(eye)
+		_hide_back(p.z > .25 and 3*p.z > maxf(absf(p.x),absf(p.y)))
+
+
 static func make_case(product: String, tag := "", used := false, condition := "good", variant := {}) -> Node3D:
-	var node = Node3D.new()
+	var node = ShelfCase.new()
 	var art = new(node)
 	var info: Dictionary = products[product]
 	var wide := footprint(product)==2
@@ -442,15 +564,17 @@ static func shadow_texture() -> GradientTexture2D:
 
 
 static func shadow(node: Node3D, pos: Vector3, size: Vector2, opacity := .55):
-	var mat = StandardMaterial3D.new()
-	mat.albedo_color.a = opacity
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_texture = shadow_texture()
+	if not _patches.has(opacity):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color.a = opacity
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_texture = shadow_texture()
+		_patches[opacity] = mat
 	var patch = MeshInstance3D.new()
 	patch.mesh = PlaneMesh.new()
 	patch.mesh.size = size
-	patch.material_override = mat
+	patch.material_override = _patches[opacity]
 	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	patch.position = pos + Vector3.UP*.004
 	node.add_child(patch)

@@ -43,6 +43,8 @@ var alert_timer := 0.0
 var large := false
 var contrast := false
 var clock: Label
+var shown_second := -1
+var event_sizes := {}
 var preview_id := ""
 var show_details := false
 
@@ -144,6 +146,8 @@ func _input(event):
 
 
 func activate(b: Button, cmd: String, arg: String):
+	if OS.has_feature("web") and JavaScriptBridge.eval("!!window.replayInterrupted"):
+		return
 	if page and (not is_instance_valid(overlay) or not overlay.is_ancestor_of(b)):
 		return
 	if not b.is_visible_in_tree() or b.disabled:
@@ -178,13 +182,17 @@ func target_size() -> float:
 	return maxf(44,ceilf(44*pixels_per_point/get_global_transform_with_canvas().get_scale().x))
 
 
+func action_size() -> int:
+	return (15 if narrow else 16) + (2 if large else 0)
+
+
 func button(node: Node, value: String, cmd: String, arg := "", highlight := false) -> Button:
 	var b = Button.new()
 	b.text = value
 	b.name = cmd + "_" + arg
 	b.custom_minimum_size = Vector2.ONE*target_size()
 	b.add_theme_font_override("font",bold)
-	b.add_theme_font_size_override("font_size",(15 if narrow else 16) + (2 if large else 0))
+	b.add_theme_font_size_override("font_size",action_size())
 	var base = GOLD if highlight else (Color("183249") if contrast or page=="Tabletop" else Color("28416260"))
 	if page=="Desk" and cmd=="page" and not contrast: base = Color.TRANSPARENT
 	for key in ["normal","hover","pressed","disabled","focus"]:
@@ -219,6 +227,24 @@ func cleanup(c):
 		c.queue_free()
 
 
+# WebKit can display only the old glyphs when the racing viewports and
+# new font atlas entries first upload together. Rasterize the upcoming
+# action and clock glyphs during the booking, at their actual HUD sizes.
+func prepare_event_text():
+	var pts := action_size()
+	if event_sizes.has(pts):
+		return
+	var server := TextServerManager.get_primary_interface()
+	for spec in [[bold,pts,"Race a lap  Finish +$0123456789"],
+			[ThemeDB.fallback_font,15+(2 if large else 0),"Race night"]]:
+		var font: Font = spec[0]
+		var rid := font.get_rids()[0]
+		for letter in spec[2]:
+			var code: int = letter.unicode_at(0)
+			server.font_render_range(rid,Vector2i(spec[1],0),code,code)
+	event_sizes[pts] = true
+
+
 func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 	store = s
 	large = s.data.settings.large
@@ -227,6 +253,8 @@ func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 	narrow = size.x < 630
 	tight = size.y < 540
 	var d = s.data
+	if OS.has_feature("web") and d.event:
+		prepare_event_text()
 	primary = null
 	cleanup(main)
 	main = Control.new()
@@ -239,6 +267,7 @@ func rebuild(s, travel: bool, scanning: bool, touch: bool, no_save: bool):
 	var strip = row(card(top,5),narrow,1 if narrow else 10)
 	var day = row(strip,false,9)
 	text(day,"Day %d"%d.day,15,WHITE,true)
+	shown_second = -1
 	clock = text(day,phase_name(),15,SKY)
 	text(day,money(d.cash),16,MINT,true)
 	var due = (7-d.day%7)%7
@@ -507,7 +536,9 @@ func position_alert():
 func _process(delta):
 	if is_instance_valid(clock) and store and store.data.phase=="open" and not store.event_active():
 		var seconds = int(store.data.clock)
-		clock.text = "Open %d:%02d"%[seconds/60,seconds%60]
+		if seconds != shown_second:
+			shown_second = seconds
+			clock.text = "Open %d:%02d"%[seconds/60,seconds%60]
 	if alert_timer > 0:
 		alert_timer -= delta
 		if alert_timer<=0:

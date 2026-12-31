@@ -187,15 +187,88 @@ func _process(delta: float):
 
 
 # Lateral coordinates are in lanes. Perspective scale is 1 at our rear wheels.
+func _center(z: float) -> float:
+	var span := maxf(0, 1-z)
+	return size.x*.5 + curve * (span*span)
+
+
 func _road(x: float, scale_at_z: float) -> Vector2:
-	var bend := curve * pow(maxf(0, 1-scale_at_z), 2)
-	return Vector2(size.x*.5 + bend + lane_width*x*scale_at_z, lerpf(horizon, baseline, scale_at_z))
+	return Vector2(_center(scale_at_z) + lane_width*x*scale_at_z, lerpf(horizon, baseline, scale_at_z))
 
 
-# Four-point canvas primitives let the renderer batch the road and rails.
-# The car body below still needs polygon triangulation.
+# Preserve the full projection precision on both edges before packing.
 func _strip(x: float, width: float, near_z: float, far_z: float, color: Color):
-	draw_primitive([_road(x, near_z), _road(x+width, near_z), _road(x+width, far_z), _road(x, far_z)], [color], [])
+	var a := _center(near_z)
+	var b := _center(far_z)
+	var left := lane_width*x
+	var right := lane_width*(x+width)
+	var y := lerpf(horizon,baseline,near_z)
+	var top := lerpf(horizon,baseline,far_z)
+	draw_primitive([Vector2(a+left*near_z,y),Vector2(a+right*near_z,y),
+		Vector2(b+right*far_z,top),Vector2(b+left*far_z,top)], [color], [])
+
+
+# Submit the lane markings, lamp posts and glows as a single batch.
+# Keep the original back-to-front order and perspective at each depth.
+class Markings:
+	var ring := PackedVector2Array()
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	# Only parity and the clipped ends select a template. Never cache
+	# distance or viewport dimensions. Positions change on every draw.
+	var cache := {}
+	var build := true
+
+	func _init():
+		for i in 64:
+			ring.append(Vector2.from_angle(i*TAU/64))
+
+	func begin(layout: Vector3i):
+		points.clear()
+		build = not cache.has(layout)
+		if build:
+			colors = PackedColorArray()
+			indices = PackedInt32Array()
+		else:
+			colors = cache[layout][0]
+			indices = cache[layout][1]
+
+	func draw(canvas: RID, layout: Vector3i):
+		if build:
+			cache[layout] = [colors,indices]
+		RenderingServer.canvas_item_add_triangle_array(canvas, indices, points, colors, PackedVector2Array())
+
+	func _fill(count: int, color: Color):
+		var start := colors.size()
+		for i in count:
+			colors.append(color)
+			if i>=2:
+				indices.append(start)
+				indices.append(start+i-1)
+				indices.append(start+i)
+
+	func line(a: Vector2, b: Vector2, width: float, color: Color):
+		var half := (b-a).orthogonal().normalized() * (width*.5)
+		points.append(a-half)
+		points.append(a+half)
+		points.append(b+half)
+		points.append(b-half)
+		if build: _fill(4,color)
+
+	func strip(a: Vector2, b: Vector2, aw: float, bw: float, color: Color):
+		points.append(a)
+		points.append(a+Vector2(aw,0))
+		points.append(b+Vector2(bw,0))
+		points.append(b)
+		if build: _fill(4,color)
+
+	func glow(center: Vector2, radius: float):
+		points.append_array(Transform2D(Vector2(radius,0),Vector2(0,radius),center) * ring)
+		if build: _fill(64,Color("ff934631"))
+
+
+var _markings := Markings.new()
 
 
 func _draw():
@@ -220,24 +293,34 @@ func _draw():
 			draw_primitive([edge, end, end + bar*a, edge + bar*b], [Color("46234a")], [])
 			draw_line(edge+bar*b, end+bar*a, Color("fc6767"), maxf(1, lane_width*.027*a))
 	# Continuous road markings move toward the player.
-	for j in range(32, -2, -1):
-		var z := j*4.0 - fmod(distance, 4.0)
-		if z + 1.95 <= 5/near - 5:
-			continue
+	var offset := fmod(distance, 4.0)
+	var parity := floori(distance/4)%2
+	# At each end of the road, a clipped dash can still be visible after
+	# its lamp has passed. Bound the row counts across viewport changes.
+	var clip := 5/near - 5 + offset
+	var last_post := clampi(floori(clip/4.0),-2,32)
+	var stop := clampi(floori((clip-1.95)/4.0),-2,32)
+	var layout := Vector3i(parity,last_post,stop)
+	if stop < 32: _markings.begin(layout)
+	for j in range(32, stop, -1):
+		var z := j*4.0 - offset
 		var far := 5.0/(5 + z + 1.95)
 		var close := 5.0/maxf(5/near, 5 + z)
 		for side in [-1, 1]:
-			_strip(side*.50-.025, .05, close, far, Color("dcccea"))
-			_strip(side*1.79-.075, .15, close, far, Color("ff7670"))
-			if (j + floori(distance/4))%2 == 0 and close < near:
+			_markings.strip(_road(side*.50-.025, close), _road(side*.50-.025, far),
+				lane_width*.05*close, lane_width*.05*far, Color("dcccea"))
+			_markings.strip(_road(side*1.79-.075, close), _road(side*1.79-.075, far),
+				lane_width*.15*close, lane_width*.15*far, Color("ff7670"))
+			if (j + parity)%2 == 0 and j>last_post:
 				var post := _road(side*1.87, close)
 				var height := lane_width * close * 1.62
 				var cap := post - Vector2(0, height)
 				var lamp := cap + Vector2(-side*height*.21, 0)
-				draw_line(post, cap, Color("513763"), maxf(1, height*.026))
-				draw_line(cap, lamp, Color("513763"), maxf(1, height*.026))
-				draw_circle(lamp, height*.095, Color("ff934631"))
-				draw_line(lamp, lamp+Vector2(side*height*.13, 0), WHITE, maxf(1, height*.031))
+				_markings.line(post, cap, maxf(1, height*.026), Color("513763"))
+				_markings.line(cap, lamp, maxf(1, height*.026), Color("513763"))
+				_markings.glow(lamp, height*.095)
+				_markings.line(lamp, lamp+Vector2(side*height*.13, 0), maxf(1, height*.031), WHITE)
+	if stop < 32: _markings.draw(get_canvas_item(), layout)
 	for i in range(GOAL-1, -1, -1):
 		var z := _depth(i)
 		if z > 70 or z < -3.35:
@@ -279,15 +362,38 @@ func _city():
 						draw_rect(Rect2(x+width*.25, roof+row*8+3, width*.5, 2), GOLD if n%3 else Color("ed6498"))
 
 
-# All traffic and both broadcasts use the same lights in car coordinates.
-# Keep the 64-sided discs and their blend order in one reusable canvas mesh.
-static var _rear_lights: ArrayMesh
+# Both broadcasts and the playable kiosk share the six paint schemes.
+# Build each silhouette, trim and 64-sided light stack in original blend order
+# once. Steering, scale, player spoiler and boost remain live.
+static var _cars := {}
 
 
-static func _build_rear_lights() -> ArrayMesh:
+static func _build_car(paint: Color) -> ArrayMesh:
 	var points := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
+	var fill := func(polygon: PackedVector2Array, color: Color):
+		var first := points.size()
+		points.append_array(polygon)
+		for i in polygon.size():
+			colors.append(color)
+		for index in Geometry2D.triangulate_polygon(polygon):
+			indices.append(first+index)
+	var box := func(x: float, y: float, width: float, height: float, color: Color):
+		fill.call(PackedVector2Array([Vector2(x,y),Vector2(x+width,y),
+			Vector2(x+width,y+height),Vector2(x,y+height)]), color)
+	box.call(-61,-9,122,10,Color("101121ba"))
+	for side in [-1,1]:
+		box.call(47*side-10,-29,20,29,INK)
+	fill.call(PackedVector2Array([Vector2(-57,-12), Vector2(-58,-39), Vector2(-41,-43),
+		Vector2(-30,-62), Vector2(30,-62), Vector2(41,-43), Vector2(58,-39), Vector2(57,-12)]), paint)
+	fill.call(PackedVector2Array([Vector2(-37,-43), Vector2(-28,-59),
+		Vector2(28,-59), Vector2(37,-43)]), Color("212448"))
+	box.call(-26,-58.5,52,3,Color("c080ae"))
+	box.call(-56,-38,112,18,INK)
+	box.call(-54,-17,108,8,paint.darkened(.35))
+	box.call(-15,-30,30,13,WHITE)
+	box.call(-11,-27,22,6,INK)
 	var disc := func(center: Vector2, radius: float, color: Color):
 		var first := points.size()
 		for i in 64:
@@ -319,20 +425,9 @@ func _car(point: Vector2, p: float, paint: Color, player: bool):
 	var s := lane_width*.006*p
 	var tilt := (lane-target)*.052 if player else 0.0
 	draw_set_transform(point, tilt, Vector2.ONE*s)
-	draw_rect(Rect2(-61, -9, 122, 10), Color("101121ba"))
-	for side in [-1,1]:
-		draw_rect(Rect2(47*side-10, -29, 20, 29), INK)
-	draw_colored_polygon([Vector2(-57,-12), Vector2(-58,-39), Vector2(-41,-43),
-		Vector2(-30,-62), Vector2(30,-62), Vector2(41,-43), Vector2(58,-39), Vector2(57,-12)], paint)
-	draw_colored_polygon([Vector2(-37,-43), Vector2(-28,-59), Vector2(28,-59), Vector2(37,-43)], Color("212448"))
-	draw_line(Vector2(-26,-57), Vector2(26,-57), Color("c080ae"), 3)
-	draw_rect(Rect2(-56,-38,112,18), INK)
-	draw_rect(Rect2(-54,-17,108,8), paint.darkened(.35))
-	draw_rect(Rect2(-15,-30,30,13), WHITE)
-	draw_rect(Rect2(-11,-27,22,6), INK)
-	if not _rear_lights:
-		_rear_lights = _build_rear_lights()
-	draw_mesh(_rear_lights,null)
+	if not _cars.has(paint):
+		_cars[paint] = _build_car(paint)
+	draw_mesh(_cars[paint], null)
 	if player:
 		for side in [-1,1]:
 			if race == Race.RUNNING and boost_left > 0:

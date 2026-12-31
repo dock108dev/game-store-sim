@@ -65,6 +65,21 @@
             }));
         }
     }
+    async function capture(stage) {
+        window.replayCaptureDone = null;
+        const motion = () => {
+            const c = data().customers['day8-00'];
+            report('Ellis ' + stage + ' state=' + c.state + ' settled=' + c.settled);
+            if (stage === 'walking') check(['arriving','browsing'].includes(c.state) ||
+                (c.state === 'queued' && !c.settled), 'not moving at walking capture');
+            else check(c.settled, 'expected Ellis at checkout');
+        };
+        motion();
+        report('Ellis ' + stage);
+        await waitFor(() => window.replayCaptureDone === stage, stage + ' snapshot');
+        motion();
+        check(data().cash === 16100 && !data().receipts.length, 'Unexpected payment during ' + stage);
+    }
     async function play() {
         canvas = document.getElementById('canvas');
         await waitFor(() => window.rjOwner && !document.getElementById('status'), 'shop');
@@ -96,10 +111,18 @@
         await tap(286, height - 36);
         await waitFor(d => d.items['17'].location === 'shelf', 'display');
         await tap(289, height - 36);
+        await waitFor(d => d.phase === 'open', 'admission');
+        await visible();
+        await waitFor(d => d.customers['day8-00']?.state === 'arriving', 'Ellis entering');
+        await capture('walking');
         await waitFor(d => d.customers['day8-00']?.settled, 'Ellis');
+        await visible();
+        await capture('waiting');
         await press();
         await waitFor(d => d.customers['day8-00'].scanned === 1, 'scan');
         check(data().cash === 16100 && !data().receipts.length, 'Charged at scan');
+        await visible();
+        await capture('unpaid');
         report('Day 8 unpaid $44');
         await press();
         await waitFor(d => d.sold === 1, 'payment');

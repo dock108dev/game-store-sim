@@ -17,6 +17,7 @@ from playwright.sync_api import sync_playwright
 import check_migration
 from check_simulator_package import WEB_FILES, web_manifest
 from check_web_startup import KEY, launch_flags
+from simulator_upgrade import diagnostic
 
 
 def require(condition, message):
@@ -84,6 +85,25 @@ def frames(page, count=2):
 
 def saved(page):
     return page.evaluate("key => JSON.parse(localStorage.getItem(key))", KEY)
+
+
+def capture(page, directory, state):
+    from PIL import Image
+
+    path = directory / (state + ".png")
+    page.screenshot(path=path)
+    with Image.open(path) as image:
+        actual = page.evaluate("[innerWidth, innerHeight, canvas.width, canvas.height, devicePixelRatio]")
+        assert list(image.size) == actual[:2] == actual[2:4], (image.size, actual)
+        print(state, "CSS and drawable", actual)
+        # Find the highlighted action from its solid fill. Never guess at a
+        # charge coordinate if the rendered screen is missing.
+        pixels = image.convert("RGB")
+        for y in range(image.height - 8, 40, -3):
+            row = [x for x in range(image.width) if pixels.getpixel((x, y)) in ((255, 209, 73), (255, 214, 91))]
+            if len(row) > 60:
+                return (row[0] + row[-1]) // 2, y - 15
+    raise AssertionError("No highlighted action on " + state)
 
 
 def ledger(page, sold):
@@ -219,33 +239,64 @@ def storage_failures(args, chromium, origin, prefix, unpaid):
                 "Lost damaged original")
         require(ledger(page, 0)["customers"]["day1-00"]["scanned"] == 1, "Lost unpaid scan")
 
-        # Fill this disposable origin's real quota. Observe errors from the
-        # browser's own setItem without changing whether writes succeed.
+        # Use the same bounded pressure probe on both engines. Keep its
+        # report even if a missing action never reaches the save boundary.
+        page.add_script_tag(path=Path(__file__).parent / "duo/pressure.js")
         page.evaluate("""key => {
-            let fill = '';
-            for (let n = 1 << 22; n; n >>= 1) {
-                const next = fill + 'x'.repeat(n);
-                try { localStorage.setItem('pressure', next); fill = next; }
-                catch (e) { if (e.name !== 'QuotaExceededError') throw e; }
-            }
-            const write = Storage.prototype.setItem;
-            Storage.prototype.setItem = function(k, v) {
-                try { return write.call(this, k, v); }
-                catch (e) {
-                    if (k === key && e.name === 'QuotaExceededError') window.rejected = JSON.parse(v);
-                    throw e;
-                }
-            };
+            window.attempts = [];
+            window.pressure = observePressure(key, detail => attempts.push(detail));
         }""", KEY)
-        keys("e")
-        page.wait_for_function("window.rejected?.cash === 9500")
+        try:
+            keys("e")
+            page.wait_for_function("pressure.attempted()", timeout=15000)
+            page.evaluate("pressure.verify()")
+            ledger(page, 0)
+            keys("Escape")
+            capture("full")
+        finally:
+            print("STORAGE", json.dumps(page.evaluate("attempts")))
+            page.evaluate("pressure.release()")
+        keys("Tab", "Tab")
         ledger(page, 0)
-        keys("Escape")
-        capture("full")
-        page.evaluate("localStorage.removeItem('pressure')")
-        keys("Tab", "Tab", "Enter")  # Retry save without repeating payment
-        ledger(page, 1)
+        keys("Enter")  # Retry save without repeating payment
+        paid = ledger(page, 1)
         print("PASS denied reads, corrupt primary, real quota exhaustion and retry")
+    cold_sales(args, chromium, origin, prefix, profile, "retry-paid", paid)
+    print("PASS quota retry survived two cold reopens and a second sale")
+
+
+def cold_sales(args, chromium, origin, candidate, profile, label, paid, same_icon=False):
+    for trial in (1, 2):
+        with launch(chromium, args, profile, origin, candidate, f"{label}-{trial}", same_icon=same_icon) as page:
+            current = ledger(page, 1)
+            for field in ("items", "receipts", "service", "upgrades", "hold"):
+                require(paid[field] == current[field], f"Changed {field} on paid reopen")
+            if trial == 2:
+                page.wait_for_function("""key =>
+                    JSON.parse(localStorage.getItem(key)).customers['day1-01'].settled""", arg=KEY)
+                interact(page, "d.customers['day1-01'].scanned === 1")
+                ledger(page, 1)
+                interact(page, "d.sold === 2")
+                ledger(page, 2)
+
+
+def split_refund(args, chromium, origin, prefix):
+    """Run the same keyboard trial as the Simulator, including a cold reopen."""
+    script = diagnostic(args.engine, "split")
+
+    def install(page):
+        page.add_init_script("""if (location.pathname.endsWith('/index.html')) {
+            window.results = [];
+            window.report = message => results.push(message);
+        """ + script + "\n}")
+
+    for label, outcome in (("split", "PASS split refunded"), ("split-cold", "PASS refunded shop reopened")):
+        with launch(chromium, args, args.output / "split", origin, prefix, label, install) as page:
+            page.evaluate("void window.shopReady()")
+            page.wait_for_function("results.some(message => /^(PASS|FAIL) /.test(message))", timeout=180000)
+            results = page.evaluate("window.results")
+            print(*results, sep="\n")
+            require(results and results[-1].startswith(outcome), "Unexpected refund result")
 
 
 def exercise(args, chromium, origin, prefixes, original):
@@ -274,20 +325,19 @@ def exercise(args, chromium, origin, prefixes, original):
     with launch(chromium, args, profile, origin, candidate, "upgrade", after_exit, same_icon=same_icon) as page:
         require(ledger(page, 0)["items"] == unpaid["items"], "Stock changed on upgrade")
         require(saved(page)["customers"]["day1-00"]["scanned"] == 1, "Lost unpaid scan")
+        point = capture(page, args.output, "upgrade-unpaid")
+        page.mouse.move(*point)
+        page.mouse.down()
+        page.set_viewport_size({"width": 390, "height": 844})
+        frames(page, 5)
+        page.mouse.up()
+        frames(page, 3)
+        require(ledger(page, 0)["customers"]["day1-00"]["scanned"] == 1, "Stale release charged")
+        page.set_viewport_size({"width": 720, "height": 420})
+        frames(page, 5)
         interact(page, "d.sold === 1")
         paid = ledger(page, 1)
-    for trial in (1, 2):
-        with launch(chromium, args, profile, origin, candidate, f"paid-{trial}", same_icon=same_icon) as page:
-            current = ledger(page, 1)
-            for field in ("items", "receipts", "service", "upgrades", "hold"):
-                require(paid[field] == current[field], f"Changed {field} on paid reopen")
-            if trial == 2:
-                page.wait_for_function("""key =>
-                    JSON.parse(localStorage.getItem(key)).customers['day1-01'].settled""", arg=KEY)
-                interact(page, "d.customers['day1-01'].scanned === 1")
-                ledger(page, 1)
-                interact(page, "d.sold === 2")
-                ledger(page, 2)
+    cold_sales(args, chromium, origin, candidate, profile, "paid", paid, same_icon)
     rollback = args.output / "rollback"
     shutil.copytree(backup, rollback)
 
@@ -299,6 +349,7 @@ def exercise(args, chromium, origin, prefixes, original):
         interact(page, "d.sold === 1")
         ledger(page, 1)
     storage_failures(args, chromium, origin, candidate, pending[KEY])
+    split_refund(args, chromium, origin, candidate)
 
 
 def main():

@@ -64,17 +64,21 @@ func click(cmd: String):
 	if not b: return
 	var center = b.get_global_transform_with_canvas()* (b.size/2)
 	check(root.get_visible_rect().has_point(center),"Button on screen: "+cmd)
+	press_button(center)
+	await frames()
+	for i in 120:
+		if s.pending.is_empty(): break
+		await process_frame
+	await frames(2)
+
+
+func press_button(center: Vector2):
 	for down in [true,false]:
 		var mouse = InputEventMouseButton.new()
 		mouse.position = center
 		mouse.button_index = MOUSE_BUTTON_LEFT
 		mouse.pressed = down
 		root.push_input(mouse,true)
-	await frames()
-	for i in 120:
-		if s.pending.is_empty(): break
-		await process_frame
-	await frames(2)
 
 
 func finger(index: int, point: Vector2, down: bool, canceled := false):

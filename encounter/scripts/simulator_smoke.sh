@@ -3,6 +3,7 @@
 set -euo pipefail
 : "${RUNNER_TEMP:?Requires an isolated CI runner}"
 out="$RUNNER_TEMP/Simulator"
+simctl() { python3 "$GITHUB_WORKSPACE/encounter/scripts/duo/simctl.py" "$@"; }
 device="$(xcrun simctl list devices available -j | python3 -c '
 import json, sys, platform
 phones = [(runtime, d["name"], d["udid"]) for runtime, ds in json.load(sys.stdin)["devices"].items()
@@ -43,29 +44,31 @@ xcodebuild -quiet -project Duo.xcodeproj -scheme Duo -configuration Release \
     DUO_BUNDLE_ID="$bundle" build
 app="$out/DD/Build/Products/Release-iphonesimulator/Duo.app"
 python3 "$GITHUB_WORKSPACE/encounter/scripts/check_simulator_package.py" "$app" web "$bundle"
+if [[ ${1:-functional} == functional ]]; then
+    mkdir pack-check
+    "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" --headless --main-pack "$app/web/index.pck" \
+        --script "$GITHUB_WORKSPACE/encounter/scripts/check_ios_pack.gd" -- "$out/pack-check" --web 2>&1 | tee pack.log
+    grep -q 'Verified Web shop manifest' pack.log
+    if grep -q 'ERROR:' pack.log; then exit 1; fi
+fi
 cmp Sources/SimulatorUniforms.txt "$app/SimulatorUniforms.txt"
 shasum -a 256 "$app/Duo" "$app/SimulatorUniforms.txt" "$app"/web/index.{html,js,pck,wasm}
 ditto -c -k --keepParent "$app" "$out/ReplayJunction-simulator.zip"
 xcrun lipo -archs "$app/Duo"
-echo "Booting selected Simulator"
-python3 - "$device" <<'PYBOOT'
-import subprocess, sys
-subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=360, check=True)
-PYBOOT
 export SIMCTL_CHILD_OS_ACTIVITY_DT_MODE=YES
-xcrun simctl install "$device" "$app"
+simctl install "$device" "$app"
 echo "installed=true" >> "$GITHUB_OUTPUT"
 suite=${1:-functional}
 observe() {
     local log=$1
     shift
-    xcrun simctl launch --terminate-running-process --stderr="$out/$log" "$device" "$bundle" "$@" || return 1
+    simctl launch --terminate-running-process --stderr="$out/$log" "$device" "$bundle" "$@" || return 1
     for ((i=0; i<135; ++i)); do
         if grep -q 'Replay Junction display ready' "$log"; then
             sleep 8
             grep 'Replay Junction' "$log"
             if grep -q 'Replay Junction stopped' "$log"; then return 1; fi
-            if [[ $suite != timing ]]; then xcrun simctl io "$device" screenshot "$out/opening.png" || return 1; fi
+            if [[ $suite != timing ]]; then simctl io "$device" screenshot "$out/opening.png" || return 1; fi
             return 0
         fi
         if grep -q 'Replay Junction stopped' "$log"; then break; fi
@@ -82,3 +85,6 @@ if ! observe launch.log; then
     observe retry.log || observe quiet.log --silent-diagnostic || true
     exit 1
 fi
+
+# Do not render the idle 3D shop through the next import and build.
+simctl terminate "$device" "$bundle"

@@ -85,7 +85,7 @@ The simulator target packages the Shop Web export inside a local WKWebView. It l
 
 ### Recover a stalled simulator
 
-Keep the app installed. The simulator withholds taps until the Web export has started, WebGL has a context and the view shows a nonuniform frame. A startup timeout (30 seconds for the document and a further 30 seconds for WebAssembly and the first visible frame), later display stall, context loss or WebKit process failure opens the native retry screen. Tap the main message to reopen the same local save. If audio startup repeatedly times out, **Reopen without sound** bypasses Web Audio for this session only. The next ordinary launch tries sound again. Recovery depends on the last successful save. A timeout alone cannot identify an audio fault.
+Keep the app installed. The simulator withholds taps until the Web export has started, WebGL has a context and the view shows a nonuniform frame with opaque coverage. Rotation cancels active gestures and invalidates outstanding snapshots. The host holds input until UIKit finishes the transition and a fresh sample shows the shop again. A startup timeout (30 seconds for the document and a further 30 seconds for WebAssembly and the first visible frame), later display stall, context loss or WebKit process failure opens the native retry screen. Tap the main message to reopen the same local save. If audio startup repeatedly times out, **Reopen without sound** bypasses Web Audio for this session only. The next ordinary launch tries sound again. Recovery depends on the last successful save. A timeout alone cannot identify an audio fault.
 
 For [#57](https://github.com/dock108dev/game-store-sim/issues/57) use the same simulator binary on a conventional iPhone and Duo. On each, compare known healthy and unavailable host audio. Keep silent diagnostics separate. Use dedicated simulator businesses and preserve each installation.
 
@@ -163,15 +163,25 @@ For Chromium, install Python Playwright and Pillow and pass the path to Chromium
 ```sh
 python3 encounter/scripts/check_web_startup.py "$out/web" --headed
 python3 encounter/scripts/check_web_recovery.py "$out/web" "$out/recovery" --headed
-python3 encounter/scripts/export_week.py "$out/week" --skip-idle-draws
-python3 encounter/scripts/check_week_web.py "$out/week" "$out/week-check" --headed --ordinary "$out/web"
+python3 encounter/scripts/export_week.py "$out/variants" --matrix
+python3 encounter/scripts/check_week_web.py "$out/variants/week" "$out/week-check" --headed --ordinary "$out/web"
+for variant in original-reload reload; do
+    python3 encounter/scripts/check_week_web.py "$out/variants/$variant" "$out/$variant-check" --headed --compare "$out/week-check/week.json" || exit 1
+done
+for variant in refusal singles tray; do
+    python3 encounter/scripts/check_week_web.py "$out/variants/$variant" "$out/$variant-check" --headed || exit 1
+done
 ```
 
-Repeat the diagnostic export in separate directories with `--reload`, `--refusal`, `--controls singles` or `--controls tray`. Use `--ordinary` only for full weeks. The sparse option skips idle draws during waits. It still renders the actions and the Day 7 transition. Never use the fixed-speed week driver to measure rendering performance.
+The six variants share one diagnostic pack. Each opens a fresh profile. Compare continuous advancement with the historical gap (`--original-reload`) and same-frame replacement (`--reload`). The historical control requires the flat samples to fall inside the interval with no shop. Only the continuous and repaired routes must have zero flat samples. The ordinary continuation reopens the earned morning and separately advances the paid report. Keep profiles and week.json private. They contain synthetic checkpoints.
+
+For an individual check, export a new directory with the matching argument, `--refusal`, `--controls singles` or `--controls tray`. Use `--skip-idle-draws` only for targeted diagnostic work. It still draws actions and the Day 7 transition. Never use the fixed-speed week driver for timing. The optional PR marker `[browser-profile]` runs Chromium on a separate Mac with its default graphics backend. Inspect the logged renderer before classifying the run.
 
 The Shop iOS build selects an installed iPhone Simulator, preferring Duo. Its ReplayJunction-simulator artifact contains the playable Duo.app archive. Extract both archives before installation. On a fresh Simulator, use `xcrun simctl install "$device" Duo.app` and `xcrun simctl launch "$device" org.example.replayjunction.smoke`. This identity is shared by subsequent smoke builds. Preserve a used Simulator before upgrading. The automation bundles have separate identities and use synthetic shops.
 
 Include `[simulator-profile]` in a PR description before pushing to run the separate timing matrix. The base and candidate shop are measured sequentially on one runner. The functional job checks the ordinary bundle before compiling any probes. Only the functional job captures the opening frame. The gameplay job records two live race frames and the following checkout separately from timing. Run both Simulator week variants with continuous draws. A sparse driver waiting for a display hold can otherwise stop drawing before the host gets a fresh frame.
+
+The rotation probe requires a distinct hold and a complete unpaid frame in each orientation. Check the captured lower controls as well as the viewport dimensions. On the disposable CI device only, a timed-out termination can recover through one verified shutdown and reboot with the same app and data containers. Treat any change of identity, failed shutdown or failed boot as an infrastructure error. Never replay a timed-out launch or transaction.
 
 If hosted Apple silicon capacity is unavailable, include `[simulator-intel]` before pushing to select the standard Intel macOS 15 runner for both jobs. When Duo is unavailable the Intel comparison prefers iOS 18 and Apple silicon prefers iOS 26. The logs identify the actual runtime and model. Record the architecture alongside the results. After a cold launch failure the suite also tries a minimal WebGL 2 canvas under the same display watchdog. Its two-tone frame isolates WebKit and the native snapshot path from Godot, WebAssembly, storage and audio. A separate diagnostic launch logs WebGL activity when startup fails. These controls cannot turn a failed launch into a pass.
 
@@ -193,7 +203,7 @@ Some virtual Macs lose the WebKit GPU process in the Metal argument encoder duri
 SIMCTL_CHILD_REPLAY_STANDARD_DENSITY=1 SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS=1 xcrun simctl launch "$device" org.example.replayjunction.smoke
 ```
 
-The host logs “Replay Junction using ordinary uniforms”. This mode reflects the original Godot 4.6.2 shader layouts and uploads the shop's values as ordinary WebGL uniforms. It can take extra time and memory. The initial covered wait after navigation is 90 seconds in this mode. The eight-second watchdog after opening and immediate input hold are unchanged. Relaunch without either environment variable for the standard path. In CI use `[simulator-uniforms]` and `[simulator-1x]` for both versions in the same comparison. Keep its measurements separate from the standard path. Check the two-tone controls with ordinary uniforms and with a uniform block if startup fails.
+The host logs “Replay Junction using ordinary uniforms”. This mode reflects the original Godot 4.6.2 shader layouts and uploads the shop's values as ordinary WebGL uniforms. Variants can reuse the original link's field offsets when both stages agree on declarations and the converted programs agree on all active uniforms. A conditional inside a declaration forces fresh reflection. Locations, bindings and uploaded data stay local to each program. The functional suite checks a second program with the same layout and one with different padding. The initial covered wait after navigation is 90 seconds in this mode. The eight-second watchdog after opening and immediate input hold are unchanged. Relaunch without either environment variable for the standard path. In CI use `[simulator-uniforms]` and `[simulator-1x]` for both versions in the same comparison. Keep its measurements separate from the standard path. Check the two-tone controls with ordinary uniforms and with a uniform block if startup fails.
 
 This opt-in path is specific to the bundled single-context Web export, its uniform types and the shop's light counts. Recheck the mappings and rendered frames when changing Godot versions, shaders or lighting. The browser build does not include this adapter.
 

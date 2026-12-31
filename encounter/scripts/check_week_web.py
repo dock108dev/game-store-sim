@@ -8,17 +8,29 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 
+from week_result import compare_records
 from check_web_startup import KEY, OBSERVE, READY, launch_flags
 from check_web_upgrade import frames, interact, require, saved, serve
 
 
-def run(page, url, output):
+def compare_week(data, reference):
+    # Only compare derived records and the two primary business checkpoints.
+    # Rendering timestamps and the previous rotating backup can differ.
+    compare_records(data["entries"], reference["entries"] if reference else None)
+    if reference:
+        for day in ("7", "8"):
+            require(data["checkpoints"][day][KEY] == reference["checkpoints"][day][KEY],
+                    f"Day {day} primary differs from reference")
+        print("PASS identical reports, receipts, actions, cues and Day 7/8 checkpoints")
+
+
+def run(page, url, output, reference):
     page.add_init_script(OBSERVE.replace("DENY", "false"))
     page.on("console", lambda entry: print(entry.text, flush=True))
     page.on("pageerror", lambda error: print("JS ERROR", error, flush=True))
     page.goto(url)
     try:
-        page.wait_for_function("['passed', 'failed'].includes(window.replayWeek)", timeout=900000)
+        page.wait_for_function("['passed', 'failed'].includes(window.replayWeek)", timeout=1800000)
     finally:
         page.screenshot(path=output / "result.png")
         data = page.evaluate("""() => ({
@@ -32,7 +44,11 @@ def run(page, url, output):
     require(data.get("status") == "passed", "Week driver failed")
     require(len(data["audio"]) == 1 and data["audio"][0][0] == "running"
             and data["audio"][0][1] > 0, "Expected one live mixer")
+    if reference:
+        require(reference["status"] == "passed" and reference.get("checkpoints") and data["checkpoints"],
+                "Compare two complete weeks")
     if data["checkpoints"]:
+        compare_week(data, reference)
         seven, eight = (data["checkpoints"][d] for d in ("7", "8"))
         report = json.loads(seven[KEY])
         require(report["phase"] == "report" and report["rent"] == 15000, "Wrong Tuesday rent")
@@ -50,8 +66,11 @@ def open_build(chromium, args, profile, origin, prefix, day7=None):
         # ordinary startup suite separately tests real autoplay behavior.
         flags.append("--autoplay-policy=no-user-gesture-required")
     print("Chromium flags", flags, flush=True)
+    motion = args.motion and ordinary and day7 is None
     context = chromium.launch_persistent_context(
-        profile, executable_path=args.chromium, headless=not args.headed, args=flags,
+        profile, record_video_dir=args.output if motion else None,
+        record_video_size={"width": 1024, "height": 844} if motion else None,
+        executable_path=args.chromium, headless=not args.headed, args=flags,
         viewport=dict(zip(("width", "height"), (390, 844) if ordinary else args.viewport)),
         has_touch=True, device_scale_factor=1 if ordinary else args.dpr)
     try:
@@ -118,6 +137,10 @@ def continue_week(page, output, previous):
     wait("d.items['17'].location==='shelf'")
     tap(289, 808, "open")
     wait("d.phase==='open'")
+    # Keep the real-time approach to the till separate from the settlement.
+    for n in range(3):
+        frames(page, 3)
+        page.screenshot(path=output / f"approach-{n}.png")
     wait("d.queue.length && d.customers[d.queue[0]].settled")
     page.screenshot(path=output / "customer.png")
     interact(page, "d.customers['day8-00'].scanned===1")
@@ -153,20 +176,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("web", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--compare", type=Path, help="Check against a complete continuous week.json")
     parser.add_argument("--ordinary", type=Path, help="Continue the paid week in this normal Web export")
     parser.add_argument("--chromium", default="/usr/bin/chromium")
     parser.add_argument("--headed", action="store_true")
+    parser.add_argument("--motion", action="store_true", help="Record ordinary Day 8 with Playwright FFmpeg")
     parser.add_argument("--viewport", nargs=2, type=int, default=[390, 844])
     parser.add_argument("--dpr", type=float, default=1)
     args = parser.parse_args()
     if "window.replayWeekLog" not in (args.web / "index.html").read_text():
         parser.error("Expected the test-only export from export_week.py")
     args.output.mkdir(parents=True)
+    reference = json.loads(args.compare.read_text()) if args.compare else None
+    if reference is not None:
+        require(reference.get("status") == "passed" and reference.get("checkpoints"),
+                "A complete continuous reference is required before replay")
     builds = [args.web] + ([args.ordinary] if args.ordinary else [])
     with serve(*builds) as (origin, prefixes), sync_playwright() as pw, TemporaryDirectory() as temp:
         profile = Path(temp) / "earned"
         with open_build(pw.chromium, args, profile, origin, prefixes[0]) as page:
-            checkpoints = run(page, origin + prefixes[0] + "index.html", args.output)
+            checkpoints = run(page, origin + prefixes[0] + "index.html", args.output, reference)
         if args.ordinary:
             require("8" in checkpoints, "Use --ordinary only with a complete week")
             # First reopen the same profile. Only the independent Day 7 branch

@@ -50,22 +50,34 @@
         }
     }
 
+    // The diagnostic host acknowledges only after a nonempty snapshot is
+    // written. Keep the live game rendering and reject a stale stage.
+    async function capture(stage, label, valid) {
+        await visible();
+        check(valid(read()), 'wrong state before ' + stage);
+        window.replayCaptureDone = null;
+        report(label);
+        await waitFor(d => {
+            check(valid(d), 'state changed during ' + stage);
+            return window.replayCaptureDone === stage;
+        }, stage + ' snapshot');
+        await visible();
+        check(valid(read()), 'wrong state after ' + stage);
+    }
+
     async function cup(height) {
         const opening = read();
         check(opening.day === 66 && opening.phase === 'open' && opening.cash === 8520 &&
               opening.event === 'cup' && opening.booked === 12 && !opening.event_done &&
-              new Set(opening.demo).size === 4, 'expected earned Day 66 pre-cup');
+              opening.demo.join(',') === '104,44,193,195', 'expected earned Day 66 pre-cup');
         await interact();
         await waitFor(d => d.phase === 'closing', 'cup start');
-        await visible();
-        report('CUP running');
-        // This is the functional run. Give simctl time to capture two
-        // different points in the live race before advancing to the report.
-        const start = performance.now();
-        await waitFor(() => performance.now() - start >= 5000, 'first race capture');
-        report('CUP progress');
-        await waitFor(() => performance.now() - start >= 10500, 'second race capture');
-        check(read().cash === 8520 && !read().event_done, 'paid before Finish');
+        const live = d => d.day === 66 && d.phase === 'closing' && d.event === 'cup' &&
+            d.booked === 12 && d.cash === 8520 && !d.event_done;
+        await capture('race', 'CUP running', live);
+        // Wait for progress *after* the first snapshot, even on a slow host.
+        await frames(60);
+        await capture('progress', 'CUP progress', live);
         // The right-hand action is Finish, not the optional lap.
         await tap(305, height - 36);
         await waitFor(d => d.event_done, 'Finish');
@@ -123,10 +135,8 @@
         const unpaid = read();
         check(unpaid.cash === 16920 && !unpaid.receipts.length &&
               unpaid.items['184'].location === 'customer', 'scan moved cash or lost copy');
-        report('CUP Kit unpaid $27, #184');
-        const scannedAt = performance.now();
-        await waitFor(() => performance.now() - scannedAt >= 5000, 'unpaid capture');
-        check(read().cash === 16920 && !read().receipts.length, 'paid during capture');
+        await capture('scanned', 'CUP Kit unpaid $27, #184',
+            d => d.day === 67 && d.cash === 16920 && !d.receipts.length && d.customers[id].scanned === 1);
         await interact();
         await waitFor(d => d.receipts.length === 1, 'charge');
         await visible();

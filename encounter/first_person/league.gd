@@ -24,6 +24,7 @@ var _frame := 0.0
 var _booked := 0
 var _live := false
 var _spectators := Node3D.new()
+var _lighting: BookingLights
 var build_us := {"actors":0, "feeds":0, "other":0}
 
 
@@ -91,12 +92,25 @@ class Broadcast extends "res://first_person/demo.gd":
 
 
 class Fan extends "res://first_person/shopper.gd":
+	# Both drivers already have their hands on the controls at admission.
+	# The controller target is fixed in torso space. Only their wrists move.
+	func drive(dt: float):
+		_time += dt
+		var motion := 0.0 if reduced_motion else 1.0
+		_sway(motion,0.0)
+		_head.rotation.x += .18
+		for i in 2:
+			var upright := (_arms[i].basis*_forearms[i].basis).inverse()
+			_grips[i].basis = _controller_tap(upright,i,motion)
+
 	func watch(dt: float, cheer: float):
-		pose(dt,false,false)
+		_time += dt
+		var breath := _sway(0.0 if reduced_motion else 1.0,0.0)
 		_head.rotation.x -= .24 + .07*cheer
-		# Lift the upper arm and bend the elbow for a short fist pump.
-		_arms[0].rotation.x -= 1.9*cheer
-		_forearms[0].rotation.x -= .86*cheer
+		# Reset to the same relaxed arm angles as pose() before the fist pump.
+		_arms[0].rotation.x = .11 - 1.9*cheer
+		_forearms[0].rotation.x = -.31-.03*breath-.86*cheer
+		_forearms[1].rotation.x = -.31-.03*breath
 
 
 func build(attendance: int, two_booths: bool, final_round: bool):
@@ -106,6 +120,7 @@ func build(attendance: int, two_booths: bool, final_round: bool):
 	var start := Time.get_ticks_usec()
 	var art := Art.new(self)
 	var booths := [Interior.DEMO]
+	var broadcasts: Array[ViewportTexture] = []
 	if two_booths:
 		booths.append(Interior.SECOND_BOOTH)
 	for i in booths.size():
@@ -114,14 +129,14 @@ func build(attendance: int, two_booths: bool, final_round: bool):
 		var texture := _race(i)
 		build_us.feeds += Time.get_ticks_usec() - feed_start
 		_screen(texture, origin + Vector3(-.317,1.42,0), Vector2(.8,.56))
-		if i==0:
-			_marquee(art,texture,two_booths,final_round)
+		broadcasts.append(texture)
 		var light := OmniLight3D.new()
 		light.position = origin + Vector3(-.63,1.64,.24)
 		light.light_color = AQUA if i==0 else CORAL
 		light.light_energy = .52
 		light.omni_range = 1.95
 		_spectators.add_child(light)
+	_marquee(art,broadcasts,final_round)
 	if two_booths:
 		_feeds[0].rival = _feeds[1]
 		_feeds[1].rival = _feeds[0]
@@ -133,6 +148,47 @@ func build(attendance: int, two_booths: bool, final_round: bool):
 	_spectators.add_child(spill)
 	art.finish()
 	build_us.other = Time.get_ticks_usec() - start - build_us.feeds
+
+
+# A race uses the same three opaque surfaces without the shop's shadow
+# pass. Let the Web renderer specialize one at a time during booking. Keep
+# the active camera, overheads, both CRTs and the input path untouched.
+class BookingLights extends SubViewport:
+	var surfaces: Array[Material]
+	var sample := MeshInstance3D.new()
+	var frames := 0
+
+	func _init(polish: ShaderMaterial):
+		size = Vector2i(8,8)
+		own_world_3d = true
+		gui_disable_input = true
+		render_target_update_mode = UPDATE_DISABLED
+		var camera := Camera3D.new()
+		camera.position.z = 2
+		add_child(camera)
+		add_child(DirectionalLight3D.new())
+		var screen := OmniLight3D.new()
+		screen.position.z = 1
+		add_child(screen)
+		sample.mesh = QuadMesh.new()
+		add_child(sample)
+		surfaces = [Art.sheet(null),Fan.surface_material(),polish]
+
+	func _process(_delta):
+		# Keep scheduling local to the booking. A cancelled reservation
+		# must not leave suspended callbacks holding the room materials.
+		if surfaces.is_empty():
+			queue_free()
+			return
+		frames += 1
+		if frames >= 8 and frames % 4 == 0:
+			sample.material_override = surfaces.pop_front()
+			render_target_update_mode = UPDATE_ONCE
+
+
+func prepare_lighting(polish: ShaderMaterial):
+	_lighting = BookingLights.new(polish)
+	add_child(_lighting)
 
 
 # Build one guest per frame while the paid booking is pending. The boards
@@ -149,6 +205,10 @@ func _seat_next():
 
 
 func admit():
+	if is_instance_valid(_lighting):
+		_lighting.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_lighting.set_process(false)
+		_lighting.queue_free()
 	# Cold resumption or closing immediately after booking can bypass prep.
 	while _actors.size() < _booked:
 		_seat_next()
@@ -200,24 +260,34 @@ func _screen(texture: Texture2D, point: Vector3, size: Vector2):
 	add_child(screen)
 
 
-func _marquee(art, feed: Texture2D, two_booths: bool, final_round: bool):
+# The two booth monitors cannot both fit in the portrait opening view.
+# Mirror their existing textures above the crowd, without another render pass.
+func _marquee(art, feeds: Array[ViewportTexture], final_round: bool):
+	var two_booths := feeds.size() == 2
 	var title := "CURB CIRCUIT   /   TIME TRIALS"
 	if two_booths:
 		title = "GX   /   CUP FINAL" if final_round else "GX   /   LEAGUE NIGHT"
 	var accent := Art.YELLOW if final_round else AQUA
 	var center := Vector3(4.36,0,-1.72)
+	var size := Vector2(1.36,.956) if two_booths else Vector2(1.78,1.25)
+	var width := 3.13 if two_booths else 2.07
+	var screen_y := 2.52 if two_booths else 2.064
+	var title_y := screen_y + size.y*.5 + .231
 	art.at(center,-PI/2)
 	for side in [-1,1]:
 		art.box(Vector3(side*.68,3.22,0),Vector3(.036,.48,.036),Art.METAL)
-	art.box(Vector3(0,2.27,0),Vector3(2.07,1.77,.13),Art.INK)
-	art.box(Vector3(0,2.92,.07),Vector3(2.03,.36,.03),accent)
-	art.sign_text(Vector3(0,2.92,.09),title,.109,Art.INK,true)
-	_screen(feed,center+Vector3(-.07,2.064,0),Vector2(1.78,1.25))
+	art.box(Vector3(0,screen_y+.206,0),Vector3(width,size.y+.52,.13),Art.INK)
+	art.box(Vector3(0,title_y,.07),Vector3(width-.04,.36,.03),accent)
+	art.sign_text(Vector3(0,title_y,.09),title,.109,Art.INK,true)
+	for i in feeds.size():
+		var offset := (i-.5)*1.4 if two_booths else 0.0
+		_screen(feeds[i],center+Vector3(-.07,screen_y,offset),size)
+	var pitch := (size.y+.05)/20
 	for side in [-1,1]:
 		for step in 20:
-			art.box(Vector3(side*.955,1.45+.065*step,.071),Vector3(.064,.064,.01),
-					Art.WHITE if step%2 else Art.INK)
-		art.box(Vector3(side*.99,2.065,.071),Vector3(.018,1.29,.01),accent)
+			art.box(Vector3(side*(width*.5-.08),screen_y+pitch*(step-9.5),.071),
+					Vector3(.064,pitch-.001,.01),Art.WHITE if step%2 else Art.INK)
+		art.box(Vector3(side*(width*.5-.045),screen_y,.071),Vector3(.018,size.y+.04,.01),accent)
 
 
 func _process(delta: float):
@@ -247,7 +317,7 @@ func _process(delta: float):
 	for i in _actors.size():
 		_actors[i].reduced_motion = reduced_motion
 		if i < _feeds.size():
-			_actors[i].pose(delta,false,false,false,false,true)
+			_actors[i].drive(delta)
 		else:
 			var wave := maxf(0,sin(_time*2.28-i*.66))
 			_actors[i].watch(delta,0.0 if reduced_motion else wave*wave*wave)

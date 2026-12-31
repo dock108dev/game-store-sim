@@ -14,10 +14,12 @@ on:
       - 'encounter/scripts/export_diagnostic.py'
       - 'encounter/scripts/export_week.py'
       - 'encounter/scripts/week_web.gd'
+      - 'encounter/scripts/week_result.py'
       - 'encounter/scripts/simulate_display.gd'
       - 'encounter/scripts/profile_web.*'
       - 'encounter/scripts/profile_entry.gd'
       - 'encounter/scripts/profile_shop.gd'
+      - 'encounter/scripts/profile_result.py'
       - 'encounter/first_person/**'
       - 'encounter/export_presets.cfg'
       - 'encounter/project.godot'
@@ -32,10 +34,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","gameplay","timing"]' || '["functional","gameplay"]') }}
+        suite: ${{ fromJSON(github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '["timing"]' || contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","gameplay","timing"]' || '["functional","gameplay"]') }}
     # Keep baseline and candidate on one host even when the ARM pool is full.
-    runs-on: ${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'macos-15-intel' || 'macos-26' }}
+    runs-on: ${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'macos-15-intel' || contains(github.event.pull_request.body, '[macos-15]') && 'macos-15' || 'macos-26' }}
     env:
+      REPLAY_BASELINE: ${{ github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '1' || '0' }}
       SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS: ${{ contains(github.event.pull_request.body, '[simulator-uniforms]') && '1' || '0' }}
       SIMCTL_CHILD_REPLAY_STANDARD_DENSITY: ${{ contains(github.event.pull_request.body, '[simulator-1x]') && '1' || '0' }}
     timeout-minutes: 90
@@ -66,7 +69,7 @@ jobs:
           dest="$HOME/Library/Application Support/Godot/export_templates/4.6.2.stable"
           mkdir -p "$dest"
           unzip -j templates.tpz templates/ios.zip templates/version.txt templates/web_nothreads_release.zip -d "$dest"
-      - name: Prepare the shop and build for generic iOS without signing
+      - name: Prepare the shop and Simulator icon assets
         shell: bash
         run: |
           set -euo pipefail
@@ -74,6 +77,13 @@ jobs:
           xcodebuild -version
           python3 encounter/scripts/export_ios.py "$RUNNER_TEMP/shop" \
             --bundle org.example.replayjunction --engine "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
+      # Only the functional suite needs the additional native package.
+      # Every suite independently builds and inspects its Simulator app.
+      - name: Build and verify the unsigned generic iOS package
+        if: matrix.suite == 'functional'
+        shell: bash
+        run: |
+          set -euo pipefail
           cd "$RUNNER_TEMP/shop"
           xcodebuild -list -project ReplayJunction.xcodeproj
           xcrun lipo -archs ReplayJunction.xcframework/ios-arm64/libgodot.a
@@ -93,7 +103,8 @@ jobs:
           echo "Verified arm64 application and matching game data"
       - name: Launch WebKit shop in iOS Simulator
         id: simulator
-        timeout-minutes: 14
+        # Include the hosted boot and its post-boot registry check.
+        timeout-minutes: 18
         run: bash encounter/scripts/simulator_smoke.sh "${{ matrix.suite }}"
       - name: Retain playable Simulator bundle
         if: always() && matrix.suite == 'functional'
@@ -134,12 +145,13 @@ jobs:
           sparse-checkout: encounter
           ref: ${{ github.event.pull_request.base.sha }}
           path: previous
-      - name: Export the previous Web pack
+      - name: Import previous project and prepare any upgrade pack
         if: "!cancelled() && steps.previous.outcome == 'success'"
         run: |
-          mkdir "$RUNNER_TEMP/baseline-web"
           engine="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
           "$engine" --headless --path previous/encounter --editor --import --quit
+          if [[ "${{ matrix.suite }}" == timing ]]; then exit 0; fi
+          mkdir "$RUNNER_TEMP/baseline-web"
           "$engine" --headless --path previous/encounter --export-release "Shop Web" "$RUNNER_TEMP/baseline-web/index.html"
       - name: Exercise the selected WebKit suite
         if: "!cancelled() && steps.simulator.outputs.installed == 'true' && (matrix.suite == 'gameplay' || steps.previous.outcome == 'success')"
