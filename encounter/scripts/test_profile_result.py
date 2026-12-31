@@ -10,10 +10,10 @@ class ProfileResultTests(unittest.TestCase):
         return ['PROFILE SAMPLE {"phase":"store"}', 'PROFILE PAUSE 2000000 us',
                 'PROFILE SAMPLE {"phase":"cup","feed_distances":[1,2]}',
                 'PROFILE SAMPLE {"phase":"cup","feed_distances":[2,4]}',
-                "PROFILE SUMMARY " + json.dumps({"overall": result}), "PROFILE COMPLETE"]
+                "PROFILE DEMO 24 passed 1", "PROFILE SUMMARY " + json.dumps({"overall": result}), "PROFILE COMPLETE"]
 
     def test_missing_workload_or_frozen_feed(self):
-        for i in range(4):
+        for i in range(5):
             lines = self.busy()
             del lines[i]
             with self.assertRaisesRegex(ValueError, "Missing store"):

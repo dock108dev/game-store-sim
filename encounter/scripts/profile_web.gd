@@ -179,6 +179,8 @@ func sustained(seconds: int):
 	if not await wait_for_input():
 		return fail("Could not establish active shop")
 	phase = "store"
+	var demo_start := -1
+	var demo_end := -1
 	var checkout := -1
 	var responses := PackedInt64Array()
 	var times := PackedInt64Array()
@@ -217,7 +219,30 @@ func sustained(seconds: int):
 			interrupted = true
 			continue
 		var action := 0
-		if transition<0 and elapsed>=duration/2:
+		# Drive a real kiosk lap while the three customers hold their
+		# baskets. Keep opening, steering, every demo draw and exit timed.
+		if demo_start < 0 and elapsed >= SECOND:
+			demo_start = times.size()
+			phase = "demo"
+			action = Time.get_ticks_usec()
+			session.dispatch("demo","")
+			if not session.demo or not session.demo.is_visible_in_tree():
+				return fail("Demo unavailable")
+		elif phase == "demo":
+			if not session.demo or elapsed >= duration/4:
+				return fail("Demo did not advance")
+			if session.demo.race == session.Demo.Race.READY:
+				action = Time.get_ticks_usec()
+				press(KEY_LEFT)
+			elif session.demo.score > 0:
+				print("PROFILE DEMO ",session.demo.distance," passed ",session.demo.score)
+				action = Time.get_ticks_usec()
+				press(KEY_ESCAPE)
+				if session.demo or d.queue.size()!=3 or d.items.size()!=40:
+					return fail("Wrong shop after demo")
+				demo_end = times.size()
+				phase = "store"
+		elif transition<0 and elapsed>=duration/2:
 			transition = elapsed
 			phase = "checkout"
 			checkout = times.size()
@@ -267,9 +292,9 @@ func sustained(seconds: int):
 		previous = now
 	if interruption(): return fail(interruption())
 	probe.active = false
-	if checkout<=0 or split<=checkout or split>=times.size() or not session.shop.league.is_processing():
+	if demo_start<0 or demo_end<=demo_start or checkout<=demo_end or split<=checkout or split>=times.size() or not session.shop.league.is_processing():
 		return fail("Insufficient frames.")
-	var summary := {"store":frames(times.slice(0,split)), "cup":frames(times.slice(split)),
+	var summary := {"demo":frames(times.slice(demo_start,demo_end)),"store":frames(times.slice(0,split)), "cup":frames(times.slice(split)),
 		"checkout":frames(times.slice(checkout,split)), "shopping":frames(times.slice(0,checkout)),
 		"action_to_draw":distribution(responses), "draw":distribution(submit_us),
 		"overall":frames(times), "saves":distribution(saves), "hud":distribution(session.hud_us),

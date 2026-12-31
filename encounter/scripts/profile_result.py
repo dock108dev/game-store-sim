@@ -34,10 +34,11 @@ def check(lines, mode, baseline=False):
     points = records("PROFILE SAMPLE ")
     feeds = [p["feed_distances"] for p in points if p["phase"] == "cup"]
     if (not any(p["phase"] == "store" for p in points)
+            or not any(line.startswith("PROFILE DEMO ") for line in lines)
             or not any(line.startswith("PROFILE PAUSE ") for line in lines)
             or not feeds or any(len(pair) != 2 for pair in feeds)
             or any(len(set(values)) < 2 for values in zip(*feeds))):
-        raise ValueError("Missing store, interruption or movement on both race feeds")
+        raise ValueError("Missing store, active demo, interruption or movement on both race feeds")
     if not baseline and percent < 95:
         raise ValueError(f"Only {percent:.3f}% of active frames met 33.3 ms, require 95%")
     print("Comparison only" if baseline else "Frame budget met. Review warm memory separately.")
