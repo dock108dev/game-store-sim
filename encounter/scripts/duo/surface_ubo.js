@@ -13,6 +13,7 @@ function add(stage, code) {
 }
 add(gl.VERTEX_SHADER, `
     ${useBlock ? "layout(std140) uniform Shape { vec4 size; };" : "uniform vec4 size;"}
+    ${window.rebind ? "// ubo:0" : ""}
     void main() {
         vec2 point = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
         gl_Position = vec4(point * size.xy, 0.0, 1.0);
@@ -27,8 +28,13 @@ gl.useProgram(program);
 if (useBlock) {
     const buffer = gl.createBuffer();
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, buffer);
-    gl.bufferData(gl.UNIFORM_BUFFER, new Float32Array([1, 1, 1, 1]), gl.STATIC_DRAW);
     gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, "Shape"), 0);
+    if (window.rebind) {
+        // Reallocate at the same binding. The first draw produces no pixels.
+        gl.bufferData(gl.UNIFORM_BUFFER, new Float32Array(4), gl.STATIC_DRAW);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    gl.bufferData(gl.UNIFORM_BUFFER, new Float32Array([1, 1, 1, 1]), gl.STATIC_DRAW);
 } else {
     gl.uniform4f(gl.getUniformLocation(program, "size"), 1, 1, 1, 1);
 }

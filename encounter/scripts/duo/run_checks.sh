@@ -42,6 +42,15 @@ trial() {
         if grep -q 'RJ ERROR ' "$log"; then break; fi
         if grep -Fq "RJ $expected" "$log"; then
             grep -E 'RJ |Replay Junction|gpuProcessExited' "$log"
+            case "$label" in
+                surface|ordinary|uniform) ;;
+                *)
+                    if [[ ${SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS:-0} == 1 ]] &&
+                        ! grep -q 'RJ ordinary uniform draw verified' "$log"; then
+                        echo "::error::Missing converted draw in $label"
+                        return 1
+                    fi ;;
+            esac
             return 0
         fi
         sleep 1
@@ -52,6 +61,20 @@ trial() {
 }
 
 failed=0
+if [[ ${SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS:-0} == 1 && ${1:-} == functional ]]; then
+    mkdir rebind
+    {
+        echo '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">'
+        echo '<style>body{margin:0}canvas{display:block;width:100vw;height:100vh}</style>'
+        echo '<canvas id="canvas" width="64" height="64"></canvas>'
+        echo '<script>const useBlock = true; window.rebind = true;'
+        cat "$scripts/duo/surface_ubo.js"
+        echo '</script>'
+    } > rebind/index.html
+    build_probe rebind "$out/rebind"
+    trial rebind 'PASS uniform block' 75 --fresh-start || failed=1
+    xcrun simctl terminate "$device" "$bundle" || true
+fi
 # After a failed ordinary launch, isolate WebKit's WebGL 2 and snapshot
 # path from Godot, WebAssembly, storage and audio on the same Simulator.
 if [[ -e "$out/launch-failed" ]]; then

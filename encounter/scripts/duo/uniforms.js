@@ -13,7 +13,17 @@
     function wrap(name, fn) {
         const original = gl[name];
         gl[name] = function (...args) {
-            return fn(this, original, ...args);
+            try {
+                return fn(this, original, ...args);
+            } catch (error) {
+                // An old picture can still be nonuniform after a shader fails.
+                // Cancel input before letting WebKit show the recovery curtain.
+                if (!window.replayDisplayLost) {
+                    window.replayDisplayLost = true;
+                    document.dispatchEvent(new Event("replaydisplaychange"));
+                }
+                throw error;
+            }
         };
     }
 
@@ -84,6 +94,9 @@
         if (!ctx.getProgramParameter(original, ctx.LINK_STATUS) || !ctx.getProgramParameter(program, ctx.LINK_STATUS)) {
             throw Error(ctx.getProgramInfoLog(original) || ctx.getProgramInfoLog(program));
         }
+        if (ctx.getProgramParameter(program, ctx.ACTIVE_UNIFORM_BLOCKS)) {
+            throw Error("Simulator shader still contains a uniform block");
+        }
         const blocks = [], byName = new Map();
         const count = ctx.getProgramParameter(original, ctx.ACTIVE_UNIFORM_BLOCKS);
         for (let i = 0; i < count; ++i) {
@@ -152,8 +165,9 @@
                 if (!block.writers.length) continue;
                 const slot = slots.get(block.binding);
                 const buffer = slot && buffers.get(slot.buffer);
-                if (!buffer || (block.last === slot && block.version === buffer.version)) continue;
+                if (!buffer || (block.last === slot && block.lastBuffer === buffer && block.version === buffer.version)) continue;
                 block.last = slot;
+                block.lastBuffer = buffer;
                 block.version = buffer.version;
                 const src = buffer.data.buffer;
                 const views = {f: new Float32Array(src, slot.offset), u: new Uint32Array(src, slot.offset),
@@ -161,6 +175,10 @@
                 for (const write of block.writers) write(views);
             }
             call.call(ctx, ...args);
+            if (current && !window.replayUniformDraw && current.blocks.some(block => block.writers.length)) {
+                window.replayUniformDraw = true;
+                window.report?.("ordinary uniform draw verified");
+            }
         });
     }
 })();
