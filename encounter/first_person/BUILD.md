@@ -174,3 +174,11 @@ The Shop iOS build selects an installed iPhone Simulator, preferring Duo. Its Re
 Include `[simulator-profile]` in a PR description before pushing to run the separate timing matrix. The base and candidate shop are measured sequentially on one runner. The functional job checks the ordinary bundle before compiling any probes. Only the functional job captures the opening frame.
 
 If hosted Apple silicon capacity is unavailable, include `[simulator-intel]` before pushing to select the standard Intel macOS 26 runner for both jobs. Record the architecture alongside the results. After a cold launch failure the suite also tries a minimal WebGL 2 canvas under the same display watchdog. Its two-tone frame isolates WebKit and the native snapshot path from Godot, WebAssembly, storage and audio. This control cannot turn a failed launch into a pass.
+
+If a high-density Simulator loses its WebGL context, try one drawable pixel per point on the same installed build. Quit the app first. The following command applies only to that launch. Normal launches retain native density. Text and edges can appear coarser. Confirm the actual canvas dimensions before comparing results.
+
+```sh
+SIMCTL_CHILD_REPLAY_STANDARD_DENSITY=1 xcrun simctl launch "$device" org.example.replayjunction.smoke
+```
+
+For a matched CI comparison include `[simulator-1x]` before pushing. Both the baseline and proposed Web packs use the same host and density. This comparison does not establish a native-density pass.

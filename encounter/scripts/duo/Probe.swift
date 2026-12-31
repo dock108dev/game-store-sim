@@ -40,6 +40,21 @@ import WebKit
         window.addEventListener("error", e => reportError(e.message));
         window.addEventListener("unhandledrejection", e => reportError(e.reason));
         document.addEventListener("visibilitychange", () => report("hidden=" + document.hidden));
+        document.addEventListener("DOMContentLoaded", () => {
+            const canvas = document.getElementById("canvas");
+            if (!canvas) return;
+            const size = new MutationObserver(() => {
+                report("first resize " + JSON.stringify({css: [innerWidth, innerHeight],
+                    scale: devicePixelRatio, drawable: [canvas.width, canvas.height]}));
+                size.disconnect();
+            });
+            size.observe(canvas, {attributes: true, attributeFilter: ["width", "height"]});
+        });
+        window.addEventListener("webglcontextlost", e => {
+            report("context lost " + JSON.stringify({ms: performance.now(),
+                drawable: [e.target.width, e.target.height], scale: devicePixelRatio,
+                hidden: document.hidden, message: e.statusMessage}));
+        }, true);
         window.outputs = [];
         if (window.AudioContext) {
             window.AudioContext = class extends AudioContext {

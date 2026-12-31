@@ -24,7 +24,7 @@ permissions:
   contents: read
 concurrency:
   # A platform comparison should finish even when the other pool starts.
-  group: shop-ios-${{ github.event.pull_request.number }}-${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'intel' || 'arm' }}
+  group: shop-ios-${{ github.event.pull_request.number }}-${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'intel' || 'arm' }}-${{ contains(github.event.pull_request.body, '[simulator-1x]') }}
   cancel-in-progress: true
 
 jobs:
@@ -35,6 +35,8 @@ jobs:
         suite: ${{ fromJSON(contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","timing"]' || '["functional"]') }}
     # Keep baseline and candidate on one host even when the ARM pool is full.
     runs-on: ${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'macos-26-intel' || 'macos-26' }}
+    env:
+      SIMCTL_CHILD_REPLAY_STANDARD_DENSITY: ${{ contains(github.event.pull_request.body, '[simulator-1x]') && '1' || '0' }}
     timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

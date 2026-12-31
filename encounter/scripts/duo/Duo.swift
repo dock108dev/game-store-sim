@@ -94,6 +94,13 @@ final class Shop: UIViewController, WKNavigationDelegate {
         config.setURLSchemeHandler(Assets(), forURLScheme: "replay")
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
+        // In a Simulator with constrained graphics, optionally render one
+        // pixel per point. Keep the viewport, touch points and safe area intact.
+        if ProcessInfo.processInfo.environment["REPLAY_STANDARD_DENSITY"] == "1" {
+            config.userContentController.addUserScript(WKUserScript(
+                source: "Object.defineProperty(window, 'devicePixelRatio', {value: 1, configurable: true});",
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         // A diagnostic run can isolate the simulator audio path without touching host audio.
         if silent {
             config.userContentController.addUserScript(WKUserScript(
@@ -286,7 +293,9 @@ final class Shop: UIViewController, WKNavigationDelegate {
         guard webView === web, opening else { return }
         opening = false
         deadline = Date().addingTimeInterval(30)
-        NSLog("Replay Junction document loaded at %@", String(describing: webView.bounds.size))
+        NSLog("Replay Junction document loaded at %@, native scale %@, safe insets %@",
+              String(describing: webView.bounds.size), String(describing: view.traitCollection.displayScale),
+              String(describing: view.safeAreaInsets))
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
