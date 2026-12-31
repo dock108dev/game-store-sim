@@ -12,6 +12,36 @@ if (window.rebind) {
         upload(...args);
     };
 }
+if (window.rebind) {
+    const units = [gl.TEXTURE0, gl.TEXTURE1];
+    const textures = units.map(() => gl.createTexture());
+    const vaos = [gl.createVertexArray(), gl.createVertexArray()];
+    const buffer = gl.createBuffer();
+    for (const [i, value] of [[1, 0], [0, 0], [1, 1], [0, 0]]) {
+        gl.activeTexture(units[i]);
+        gl.bindTexture(gl.TEXTURE_2D, textures[value]);
+        gl.bindVertexArray(vaos[i]);
+        gl.vertexAttribDivisor(1, 2 + value);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        if (gl.getParameter(gl.TEXTURE_BINDING_2D) !== textures[value] ||
+            gl.getParameter(gl.ARRAY_BUFFER_BINDING) !== buffer ||
+            gl.getVertexAttrib(1, gl.VERTEX_ATTRIB_ARRAY_DIVISOR) !== 2 + value)
+            throw Error("WebGL state changed on rebind");
+    }
+    vaos.forEach(vao => gl.deleteVertexArray(vao));
+    gl.deleteTexture(textures[1]);
+    gl.bindTexture(gl.TEXTURE_2D, undefined);
+    if (gl.getParameter(gl.TEXTURE_BINDING_2D)) throw Error("Texture still bound after explicit unbind");
+    gl.deleteTexture(textures[0]);
+    gl.deleteBuffer(buffer);
+    gl.vertexAttribDivisor(1, 2);
+    if (gl.getVertexAttrib(1, gl.VERTEX_ATTRIB_ARRAY_DIVISOR) !== 2)
+        throw Error("Missing default VAO divisor after deletion");
+    gl.vertexAttribDivisor(1, 0);
+    if (gl.getParameter(gl.TEXTURE_BINDING_2D) || gl.getParameter(gl.VERTEX_ARRAY_BINDING) ||
+        gl.getParameter(gl.ARRAY_BUFFER_BINDING) || gl.getVertexAttrib(1, gl.VERTEX_ATTRIB_ARRAY_DIVISOR))
+        throw Error("Stale binding after deletion");
+}
 function add(stage, code) {
     const shader = gl.createShader(stage);
     gl.shaderSource(shader, "#version 300 es\n" + code);

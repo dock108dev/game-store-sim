@@ -2,6 +2,78 @@
 // argument encoding. Only the Godot 4.6.2 Web export runs in this view.
 // Link the original program for std140 offsets, but only draw with an
 // equivalent program using ordinary uniforms. Keep all geometry and lights.
+// A WebKit WebGL call may cross into a separate GPU process. The 4.6.2
+// renderer repeats these settings for each surface and CRT primitive.
+// Only coalesce known identical values on this context. Divisors belong
+// to the VAO, texture bindings to the active unit, ARRAY_BUFFER to neither.
+(() => {
+    const gl = WebGL2RenderingContext.prototype;
+    const contexts = new WeakMap();
+    function state(ctx) {
+        let s = contexts.get(ctx);
+        if (!s) {
+            s = {textures: [], unit: 0, array: null, vao: null, divisors: new WeakMap()};
+            contexts.set(ctx, s);
+            ctx.canvas.addEventListener("webglcontextrestored", () => contexts.delete(ctx), {once: true});
+        }
+        return s;
+    }
+    const active = gl.activeTexture;
+    gl.activeTexture = function (unit) {
+        active.call(this, unit);
+        state(this).unit = unit - this.TEXTURE0;
+    };
+    const texture = gl.bindTexture;
+    gl.bindTexture = function (target, value) {
+        if (target === this.TEXTURE_2D) {
+            // WebIDL converts undefined to null. Reserve an empty slot for unknown state.
+            value = value ?? null;
+            const s = state(this);
+            if (s.textures[s.unit] === value) return;
+            s.textures[s.unit] = value;
+        }
+        texture.call(this, target, value);
+    };
+    const vertex = gl.bindVertexArray;
+    gl.bindVertexArray = function (vao) {
+        vertex.call(this, vao);
+        state(this).vao = vao;
+    };
+    const divisor = gl.vertexAttribDivisor;
+    gl.vertexAttribDivisor = function (index, step) {
+        const s = state(this);
+        const vao = s.vao || this;
+        let values = s.divisors.get(vao);
+        if (!values) {
+            values = [];
+            s.divisors.set(vao, values);
+        }
+        if (values[index] === step) return;
+        divisor.call(this, index, step);
+        values[index] = step;
+    };
+    const buffer = gl.bindBuffer;
+    gl.bindBuffer = function (target, value) {
+        if (target === this.ARRAY_BUFFER) {
+            const s = state(this);
+            if (s.array === value) return;
+            s.array = value;
+        }
+        buffer.call(this, target, value);
+    };
+    // Deleting an active object changes the binding without another bind.
+    for (const name of ["deleteTexture", "deleteVertexArray", "deleteBuffer"]) {
+        const remove = gl[name];
+        gl[name] = function (value) {
+            remove.call(this, value);
+            const s = state(this);
+            if (name === "deleteTexture") s.textures.length = 0;
+            if (name === "deleteBuffer" && s.array === value) s.array = null;
+            if (name === "deleteVertexArray" && s.vao === value) s.vao = null;
+        };
+    }
+})();
+
 (() => {
     const gl = WebGL2RenderingContext.prototype;
     const programs = new WeakMap();

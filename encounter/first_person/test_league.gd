@@ -229,6 +229,15 @@ func check_admission():
 	for letter in "Race a lap Finish +$84":
 		check(server.font_get_glyph_index(atlas,size.x,letter.unicode_at(0),0) in glyphs,
 			"Race control glyph prepared before closing: "+letter)
+	# Simulate Close arriving with a lighting draw queued. The stage
+	# belongs only to this reservation and must not replace the shop view.
+	var booking = scene.shop._reserved
+	booking.prepare_lighting(scene.shop._vinyl)
+	var lights = booking._lighting
+	for i in 8: lights._process(0.016)
+	check(lights.gui_disable_input and lights.own_world_3d and lights.surfaces.size()==2
+		and lights.render_target_update_mode==SubViewport.UPDATE_ONCE
+		and root.get_camera_3d()==scene.shop.camera,"Isolated lighting preparation")
 	scene.pending = ["visit","register"]
 	scene.looking[3] = Vector2.ONE
 	scene.hud_builds = 0
@@ -238,6 +247,9 @@ func check_admission():
 		"Cup cancels travel and held input")
 	check(scene.hud_builds == 1 and scene.hud.primary and scene.hud.primary.text == "Race a lap"
 		and not scene.hud.primary.disabled, "Build the usable race controls once")
+	check(lights.is_queued_for_deletion() and not lights.is_processing()
+		and lights.render_target_update_mode==SubViewport.UPDATE_DISABLED,
+		"Immediate admission cancels pending lighting preparation")
 	check_broadcast(scene)
 	check_spectator()
 	scene.free()

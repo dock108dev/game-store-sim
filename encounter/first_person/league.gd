@@ -24,6 +24,7 @@ var _frame := 0.0
 var _booked := 0
 var _live := false
 var _spectators := Node3D.new()
+var _lighting: BookingLights
 var build_us := {"actors":0, "feeds":0, "other":0}
 
 
@@ -149,6 +150,47 @@ func build(attendance: int, two_booths: bool, final_round: bool):
 	build_us.other = Time.get_ticks_usec() - start - build_us.feeds
 
 
+# A race uses the same three opaque surfaces without the shop's shadow
+# pass. Let the Web renderer specialize one at a time during booking. Keep
+# the active camera, overheads, both CRTs and the input path untouched.
+class BookingLights extends SubViewport:
+	var surfaces: Array[Material]
+	var sample := MeshInstance3D.new()
+	var frames := 0
+
+	func _init(polish: ShaderMaterial):
+		size = Vector2i(8,8)
+		own_world_3d = true
+		gui_disable_input = true
+		render_target_update_mode = UPDATE_DISABLED
+		var camera := Camera3D.new()
+		camera.position.z = 2
+		add_child(camera)
+		add_child(DirectionalLight3D.new())
+		var screen := OmniLight3D.new()
+		screen.position.z = 1
+		add_child(screen)
+		sample.mesh = QuadMesh.new()
+		add_child(sample)
+		surfaces = [Art.sheet(null),Fan.surface_material(),polish]
+
+	func _process(_delta):
+		# Keep scheduling local to the booking. A cancelled reservation
+		# must not leave suspended callbacks holding the room materials.
+		if surfaces.is_empty():
+			queue_free()
+			return
+		frames += 1
+		if frames >= 8 and frames % 4 == 0:
+			sample.material_override = surfaces.pop_front()
+			render_target_update_mode = UPDATE_ONCE
+
+
+func prepare_lighting(polish: ShaderMaterial):
+	_lighting = BookingLights.new(polish)
+	add_child(_lighting)
+
+
 # Build one guest per frame while the paid booking is pending. The boards
 # show the starting grid, but visitors and their lights stay off the floor.
 func _seat_next():
@@ -163,6 +205,10 @@ func _seat_next():
 
 
 func admit():
+	if is_instance_valid(_lighting):
+		_lighting.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_lighting.set_process(false)
+		_lighting.queue_free()
 	# Cold resumption or closing immediately after booking can bypass prep.
 	while _actors.size() < _booked:
 		_seat_next()

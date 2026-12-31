@@ -15,6 +15,7 @@ const SECOND_BOOTH = Vector3(4.04,0,-3.45)
 static var flecks: ImageTexture
 static var stipple: ImageTexture
 var diffusers: SurfaceTool
+var polish: ShaderMaterial
 var posters: bool
 var signs: bool
 var remodeled: bool
@@ -112,7 +113,7 @@ func batch(material: Material) -> SurfaceTool:
 func shell(back: float):
 	at()
 	box(Vector3(0,-.06,0),Vector3(16,.1,24),TRIM)
-	var polish := ShaderMaterial.new()
+	polish = ShaderMaterial.new()
 	polish.shader = preload("res://first_person/vinyl.gdshader")
 	polish.set_shader_parameter("tiles", SURFACES)
 	polish.set_shader_parameter("glare", not OS.has_feature("mobile"))

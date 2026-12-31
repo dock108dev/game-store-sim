@@ -40,6 +40,7 @@ var league: Node3D
 var _reserved: Node3D
 var _booking := []
 var overheads: Array[Light3D] = []
+var _vinyl: ShaderMaterial
 
 
 # A software WebGL renderer can spend much of a frame resolving 3D MSAA.
@@ -165,6 +166,7 @@ func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false):
 	add_child(room)
 	var interior = Interior.new(room)
 	interior.build(upgrades,plan,wood,plaque)
+	_vinyl = interior.polish
 	var props = preload("res://first_person/props.gd").new()
 	room.add_child(props)
 	props.build(upgrades)
@@ -281,6 +283,8 @@ func show_league(attendance: int, two_booths: bool, cup: bool, booked := 0):
 			add_child(_reserved)
 			_reserved.reduced_motion = reduced_motion
 			_reserved.build(details[0],two_booths,cup)
+			if OS.has_feature("web") and not attendance and _vinyl:
+				_reserved.prepare_lighting(_vinyl)
 	if _reserved: _reserved.reduced_motion = reduced_motion
 	if (attendance and league == _reserved) or (not attendance and not was_live):
 		return

@@ -95,6 +95,15 @@ var _grips: Array[Node3D] = []
 static var _surface_material: StandardMaterial3D
 
 
+static func surface_material() -> StandardMaterial3D:
+	if not _surface_material:
+		_surface_material = StandardMaterial3D.new()
+		_surface_material.vertex_color_use_as_albedo = true
+		_surface_material.vertex_color_is_srgb = true
+		_surface_material.roughness = .79
+	return _surface_material
+
+
 func _init(appearance: int, customer := "", guest_meshes = null):
 	var outfit: Array = WARDROBE.get(customer, [])
 	if outfit:
@@ -114,12 +123,7 @@ func _init(appearance: int, customer := "", guest_meshes = null):
 	var top := Color(outfit[1] if outfit else palette[2])
 	var trim := Color(outfit[2] if outfit else palette[3])
 	var denim := Color(palette[4])
-	if not _surface_material:
-		_surface_material = StandardMaterial3D.new()
-		_surface_material.vertex_color_use_as_albedo = true
-		_surface_material.vertex_color_is_srgb = true
-		_surface_material.roughness = .79
-	var mat := _surface_material
+	var mat := surface_material()
 	_time = appearance*.731
 	_phase = appearance*1.87
 	_height = outfit[3] if outfit.size()>3 else [1.0, 1.025, .975, 1.04, .99, .986, 1.018][appearance]
