@@ -85,6 +85,18 @@ HTML
     build_probe surface "$out/surface"
     trial surface 'PASS surface' 75 --fresh-start || failed=1
     xcrun simctl terminate "$device" "$bundle" || true
+    if [[ ${1:-} == functional ]]; then
+        mkdir uniform
+        {
+            sed '/^<script>/,$d' surface/index.html
+            echo '<script>'
+            cat "$scripts/duo/surface_ubo.js"
+            echo '</script>'
+        } > uniform/index.html
+        build_probe uniform "$out/uniform"
+        trial uniform 'PASS uniform block' 75 --fresh-start || failed=1
+        xcrun simctl terminate "$device" "$bundle" || true
+    fi
 fi
 
 if [[ ${1:-} == timing ]]; then

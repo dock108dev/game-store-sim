@@ -46,6 +46,16 @@ shasum -a 256 "$app/Duo" "$app"/web/index.{html,js,pck,wasm}
 ditto -c -k --keepParent "$app" "$out/ReplayJunction-simulator.zip"
 xcrun lipo -archs "$app/Duo"
 echo "Booting selected Simulator"
+xcrun simctl help boot 2>&1 | tee "$out/boot-help"
+# Hosted virtual Macs may not expose host graphics acceleration. Some
+# runtimes offer a guest renderer that avoids forwarding Metal to the host.
+if grep -q -- '--gpu' "$out/boot-help" && grep -qi guest "$out/boot-help"; then
+    if xcrun simctl boot "$device" --gpu=guest; then
+        echo "Requested guest rendering"
+    else
+        echo "Guest boot unavailable, checking ordinary boot"
+    fi
+fi
 python3 - "$device" <<'PYBOOT'
 import subprocess, sys
 subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=360, check=True)

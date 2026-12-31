@@ -8,9 +8,11 @@ out="$RUNNER_TEMP/Simulator"
 device=$(cat "$out/device")
 bundle=org.example.replayjunction.nativecontrol
 cd "$RUNNER_TEMP/shop"
+# The exported scheme lists only generic destinations until its ARM
+# device architecture defaults have been replaced at build time.
 xcodebuild -quiet -project ReplayJunction.xcodeproj -scheme ReplayJunction \
-    -configuration Debug -sdk iphonesimulator -destination "platform=iOS Simulator,id=$device" \
-    -derivedDataPath "$out/native" ARCHS=x86_64 VALID_ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES \
+    -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath "$out/native" ARCHS=x86_64 VALID_ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO \
     CODE_SIGN_IDENTITY=- PRODUCT_BUNDLE_IDENTIFIER="$bundle" build
 app="$out/native/Build/Products/Debug-iphonesimulator/ReplayJunction.app"
 xcrun lipo "$app/ReplayJunction" -verify_arch x86_64
