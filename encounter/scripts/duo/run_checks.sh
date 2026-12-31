@@ -16,6 +16,10 @@ mv web playable
 mkdir frames
 
 build_probe() {
+    # The display host and diagnostic driver stay fixed. The WebGL adapter
+    # ships with the game, so measure the actual version in each app.
+    local adapter=${4:-"$scripts/duo/uniforms.js"}
+    cp "$adapter" Sources/SimulatorUniforms.txt
     bundle="org.example.replayjunction.$1"
     if [[ -d web ]]; then mv web "$(mktemp -d "$out/prior.XXXXXX")/web"; fi
     cp -R "$2" web
@@ -26,6 +30,8 @@ build_probe() {
         SWIFT_ACTIVE_COMPILATION_CONDITIONS=REPLAY_CHECKS DUO_BUNDLE_ID="$bundle" build
     app="$out/DD-$1/Build/Products/Release-iphonesimulator/Duo.app"
     diff -qr web "$app/web"
+    cmp "$adapter" "$app/SimulatorUniforms.txt"
+    shasum -a 256 "$app/SimulatorUniforms.txt"
     simctl install "$device" "$app"
 }
 
@@ -199,7 +205,7 @@ if [[ ${1:-} == timing ]]; then
         for mode in earned busy; do
             name="$version-$mode"
             python3 "$directory/profile_web.py" "$fixture" "$out/$name" --godot "$godot" --mode "$mode"
-            build_probe "$name" "$out/$name"
+            build_probe "$name" "$out/$name" "" "$directory/duo/uniforms.js"
             if trial "$name" 'PROFILE COMPLETE' 900 --fresh-start; then
                 python3 "$scripts/profile_result.py" "$name.log" "$mode" "$version" || failed=1
             else

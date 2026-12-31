@@ -37,7 +37,8 @@ PY
 }
 
 python3 "$scripts/simulator_upgrade.py" "$out/upgrade.js" --godot "$godot"
-build_probe upgrade "$RUNNER_TEMP/baseline-web" "$out/upgrade.js"
+build_probe upgrade "$RUNNER_TEMP/baseline-web" "$out/upgrade.js" \
+    "$GITHUB_WORKSPACE/previous/encounter/scripts/duo/uniforms.js"
 # The candidate build reuses the Xcode product path. Keep the exact old
 # binary and probe with the closed-device snapshot for a complete restore.
 ditto "$app" "$out/Prior.app"
