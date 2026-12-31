@@ -27,6 +27,7 @@ mkdir -p "$out/Simulator/Sources" "$out/Simulator/web"
 cd "$out/Simulator"
 for file in index.html index.js index.wasm index.pck; do test -s "web/$file"; done
 cp "$scripts/duo/Duo.swift" Sources/
+cp "$scripts/duo/uniforms.js" Sources/SimulatorUniforms.txt
 cp -R ../ReplayJunction/Images.xcassets Sources/
 cp "$scripts/duo/project.yml" .
 xcodegen generate
@@ -36,4 +37,5 @@ xcodebuild -project Duo.xcodeproj -scheme Duo -configuration Release \
 app="$PWD/DD/Build/Products/Release-iphonesimulator/Duo.app"
 xcrun vtool -show-build "$app/Duo" | grep 'platform IOSSIMULATOR'
 python3 "$scripts/check_simulator_package.py" "$app" "$PWD/web" "$3"
+cmp Sources/SimulatorUniforms.txt "$app/SimulatorUniforms.txt"
 echo "Built $app"

@@ -23,6 +23,7 @@ xcrun simctl list devices available | grep -F "$device"
 mkdir -p "$out/Sources" "$out/web"
 echo "$device" > "$out/device"
 cp encounter/scripts/duo/Duo.swift "$out/Sources/"
+cp encounter/scripts/duo/uniforms.js "$out/Sources/SimulatorUniforms.txt"
 cp encounter/scripts/duo/project.yml "$out"
 cp -R "$RUNNER_TEMP/shop/ReplayJunction/Images.xcassets" "$out/Sources/"
 "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" --headless --path encounter \
@@ -42,20 +43,11 @@ xcodebuild -quiet -project Duo.xcodeproj -scheme Duo -configuration Release \
     DUO_BUNDLE_ID="$bundle" build
 app="$out/DD/Build/Products/Release-iphonesimulator/Duo.app"
 python3 "$GITHUB_WORKSPACE/encounter/scripts/check_simulator_package.py" "$app" web "$bundle"
-shasum -a 256 "$app/Duo" "$app"/web/index.{html,js,pck,wasm}
+cmp Sources/SimulatorUniforms.txt "$app/SimulatorUniforms.txt"
+shasum -a 256 "$app/Duo" "$app/SimulatorUniforms.txt" "$app"/web/index.{html,js,pck,wasm}
 ditto -c -k --keepParent "$app" "$out/ReplayJunction-simulator.zip"
 xcrun lipo -archs "$app/Duo"
 echo "Booting selected Simulator"
-xcrun simctl help boot 2>&1 | tee "$out/boot-help"
-# Hosted virtual Macs may not expose host graphics acceleration. Some
-# runtimes offer a guest renderer that avoids forwarding Metal to the host.
-if grep -q -- '--gpu' "$out/boot-help" && grep -qi guest "$out/boot-help"; then
-    if xcrun simctl boot "$device" --gpu=guest; then
-        echo "Requested guest rendering"
-    else
-        echo "Guest boot unavailable, checking ordinary boot"
-    fi
-fi
 python3 - "$device" <<'PYBOOT'
 import subprocess, sys
 subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=360, check=True)
@@ -68,7 +60,7 @@ observe() {
     local log=$1
     shift
     xcrun simctl launch --terminate-running-process --stderr="$out/$log" "$device" "$bundle" "$@" || return 1
-    for ((i=0; i<75; ++i)); do
+    for ((i=0; i<135; ++i)); do
         if grep -q 'Replay Junction display ready' "$log"; then
             sleep 8
             grep 'Replay Junction' "$log"

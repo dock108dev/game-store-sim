@@ -184,3 +184,15 @@ SIMCTL_CHILD_REPLAY_STANDARD_DENSITY=1 xcrun simctl launch "$device" org.example
 ```
 
 For a matched CI comparison include `[simulator-1x]` before pushing. Both the baseline and proposed Web packs use the same host and density. This comparison does not establish a native-density pass.
+
+### Hosted Simulator graphics comparison
+
+Some virtual Macs lose the WebKit GPU process in the Metal argument encoder during the first shop draw. Try the same Simulator build with ordinary uniforms only when diagnosing that failure. Run this command after installation, using the same Simulator ID and isolated bundle as above.
+
+```sh
+SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS=1 xcrun simctl launch "$device" "$bundle"
+```
+
+The host logs “Replay Junction using ordinary uniforms”. This mode reflects the original Godot 4.6.2 shader layouts and uploads the shop's values as ordinary WebGL uniforms. It can take extra time and memory. The initial covered wait after navigation is 90 seconds in this mode. The eight-second watchdog after opening and immediate input hold are unchanged. Relaunch without this environment variable for the standard path. In CI use `[simulator-uniforms]` for both versions in the same comparison. Keep its measurements separate from the standard path. Check the two-tone controls with ordinary uniforms and with a uniform block if startup fails.
+
+This opt-in path is specific to the bundled single-context Web export, its uniform types and the shop's light counts. Recheck the mappings and rendered frames when changing Godot versions, shaders or lighting. The browser build does not include this adapter.

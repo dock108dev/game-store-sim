@@ -8,6 +8,7 @@ on:
       - 'encounter/scripts/test_ios_preflight.py'
       - 'encounter/scripts/duo/**'
       - 'encounter/scripts/simulator_smoke.sh'
+      - 'encounter/scripts/build_ios_simulator.sh'
       - 'encounter/scripts/check_simulator_package.py'
       - 'encounter/scripts/simulator_upgrade.py'
       - 'encounter/scripts/export_diagnostic.py'
@@ -24,7 +25,7 @@ permissions:
   contents: read
 concurrency:
   # A platform comparison should finish even when the other pool starts.
-  group: shop-ios-${{ github.event.pull_request.number }}-${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'intel' || 'arm' }}-${{ contains(github.event.pull_request.body, '[simulator-1x]') }}
+  group: shop-ios-${{ contains(github.event.pull_request.body, '[simulator-uniforms]') }}-${{ github.event.pull_request.number }}-${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'intel' || 'arm' }}-${{ contains(github.event.pull_request.body, '[simulator-1x]') }}
   cancel-in-progress: true
 
 jobs:
@@ -36,8 +37,9 @@ jobs:
     # Keep baseline and candidate on one host even when the ARM pool is full.
     runs-on: ${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'macos-15-intel' || 'macos-26' }}
     env:
+      SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS: ${{ contains(github.event.pull_request.body, '[simulator-uniforms]') && '1' || '0' }}
       SIMCTL_CHILD_REPLAY_STANDARD_DENSITY: ${{ contains(github.event.pull_request.body, '[simulator-1x]') && '1' || '0' }}
-    timeout-minutes: 65
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

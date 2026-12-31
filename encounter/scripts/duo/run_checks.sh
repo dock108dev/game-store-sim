@@ -31,6 +31,9 @@ trial() {
     local label=$1 expected=$2 seconds=$3
     shift 3
     local log="$out/$label.log"
+    if [[ ${SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS:-0} == 1 ]]; then
+        seconds=$((seconds + 60))
+    fi
     echo "Running $label"
     xcrun simctl launch --terminate-running-process --stderr="$log" "$device" "$bundle" "$@" || return 1
     for ((i=0; i<seconds; ++i)); do
@@ -86,16 +89,25 @@ HTML
     trial surface 'PASS surface' 75 --fresh-start || failed=1
     xcrun simctl terminate "$device" "$bundle" || true
     if [[ ${1:-} == functional ]]; then
-        mkdir uniform
-        {
-            sed '/^<script>/,$d' surface/index.html
-            echo '<script>'
-            cat "$scripts/duo/surface_ubo.js"
-            echo '</script>'
-        } > uniform/index.html
-        build_probe uniform "$out/uniform"
-        trial uniform 'PASS uniform block' 75 --fresh-start || failed=1
-        xcrun simctl terminate "$device" "$bundle" || true
+        for test in ordinary uniform; do
+            mkdir "$test"
+            if [[ $test == uniform ]]; then
+                declare_block=true
+                expected="uniform block"
+            else
+                declare_block=false
+                expected="ordinary uniform"
+            fi
+            {
+                sed '/^<script>/,$d' surface/index.html
+                echo "<script>const useBlock = $declare_block;"
+                cat "$scripts/duo/surface_ubo.js"
+                echo '</script>'
+            } > "$test/index.html"
+            build_probe "$test" "$out/$test"
+            trial "$test" "PASS $expected" 75 --fresh-start || failed=1
+            xcrun simctl terminate "$device" "$bundle" || true
+        done
     fi
 fi
 

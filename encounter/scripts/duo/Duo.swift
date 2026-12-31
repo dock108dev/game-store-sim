@@ -32,6 +32,7 @@ final class App: UIResponder, UIApplicationDelegate {
 final class Shop: UIViewController, WKNavigationDelegate {
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
+    private let useUniforms = ProcessInfo.processInfo.environment["REPLAY_INLINE_UNIFORMS"] == "1"
     private var web: WKWebView?
     private let curtain = UIButton(type: .system)
     private let quiet = UIButton(type: .system)
@@ -100,6 +101,16 @@ final class Shop: UIViewController, WKNavigationDelegate {
             config.userContentController.addUserScript(WKUserScript(
                 source: "Object.defineProperty(window, 'devicePixelRatio', {value: 1, configurable: true});",
                 injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        if useUniforms {
+            guard let file = Bundle.main.url(forResource: "SimulatorUniforms", withExtension: "txt"),
+                  let script = try? String(contentsOf: file, encoding: .utf8) else {
+                curtain.setTitle("Simulator graphics support is missing.", for: .normal)
+                return
+            }
+            NSLog("Replay Junction using ordinary uniforms")
+            config.userContentController.addUserScript(WKUserScript(
+                source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         // A diagnostic run can isolate the simulator audio path without touching host audio.
         if silent {
@@ -293,7 +304,9 @@ final class Shop: UIViewController, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === web, opening else { return }
         opening = false
-        deadline = Date().addingTimeInterval(30)
+        // The opt-in renderer links twice to reflect the original uniform
+        // layout. Only allow extra time while the initial curtain is up.
+        deadline = Date().addingTimeInterval(useUniforms ? 90 : 30)
         NSLog("Replay Junction document loaded at %@, native scale %@, safe insets %@",
               String(describing: webView.bounds.size), String(describing: view.traitCollection.displayScale),
               String(describing: view.safeAreaInsets))
