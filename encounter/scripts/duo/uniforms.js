@@ -1,6 +1,6 @@
 // Opt-in workaround for hosted Simulator Metal failures during ANGLE's
 // argument encoding. Only the Godot 4.6.2 Web export runs in this view.
-// Link the original program for std140 offsets, but only draw with an
+// Link an original program per std140 interface, but only draw with an
 // equivalent program using ordinary uniforms. Keep all geometry and lights.
 // A WebKit WebGL call may cross into a separate GPU process. The 4.6.2
 // renderer repeats these settings for each surface and CRT primitive.
@@ -79,7 +79,6 @@
     const programs = new WeakMap();
     const buffers = new WeakMap();
     const slots = new Map();
-    const layouts = new Map();
     let current, target;
 
     function wrap(name, fn) {
@@ -139,9 +138,7 @@
                 });
     }
 
-    function reflect(ctx, program, index, name) {
-        // Only material fields vary between these Godot shader variants.
-        if (layouts.has(name)) return layouts.get(name);
+    function reflect(ctx, program, index) {
         const indices = ctx.getActiveUniformBlockParameter(program, index, ctx.UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES);
         const offsets = ctx.getActiveUniforms(program, indices, ctx.UNIFORM_OFFSET);
         const fields = [];
@@ -150,7 +147,6 @@
             if (/\[(?:[89]|\d{2,})\]/.test(field)) continue;
             fields.push({field, type, size, offset: offsets[i] / 4});
         }
-        if (name !== "MaterialUniforms") layouts.set(name, fields);
         return fields;
     }
 
@@ -186,6 +182,37 @@
         };
     }
 
+    // Godot varies lighting and instancing across shaders sharing the same
+    // std140 layout. Match the block and struct declarations from both stages
+    // and the uniforms actually linked after conversion. Only reuse offsets.
+    // Locations, bindings and last uploaded values remain program-local.
+    const interfaces = new Map();
+    function interfaceFor(ctx, link, original, program, sources) {
+        const declarations = sources.map(s => s.match(
+            /layout\s*\(std140\)\s*uniform\s+\w+\s*\{[^}]+\}\s*\w*\s*;|struct\s+\w+\s*\{[^}]+\}\s*;|#define MAX_\w+\s+\d+/g));
+        const active = [];
+        const count = ctx.getProgramParameter(program, ctx.ACTIVE_UNIFORMS);
+        for (let i = 0; i < count; ++i) {
+            const {name, type, size} = ctx.getActiveUniform(program, i);
+            active.push([name, type, size]);
+        }
+        // A preprocessor branch inside a declaration could change padding
+        // without changing any of the final active names.
+        const conditional = declarations.some(stage => stage?.some(s => /\{[^}]*#/.test(s)));
+        const key = conditional ? null : JSON.stringify([declarations, active]);
+        if (interfaces.has(key)) return interfaces.get(key);
+        link.call(ctx, original);
+        if (!ctx.getProgramParameter(original, ctx.LINK_STATUS)) throw Error(ctx.getProgramInfoLog(original));
+        const blocks = [];
+        const n = ctx.getProgramParameter(original, ctx.ACTIVE_UNIFORM_BLOCKS);
+        for (let i = 0; i < n; ++i) {
+            const name = ctx.getActiveUniformBlockName(original, i);
+            blocks.push([name, reflect(ctx, original, i)]);
+        }
+        if (key) interfaces.set(key, blocks);
+        return blocks;
+    }
+
     wrap("linkProgram", (ctx, link, program) => {
         const stages = ctx.getAttachedShaders(program);
         const sources = stages.map(shader => ctx.getShaderSource(shader));
@@ -194,7 +221,6 @@
         const original = ctx.createProgram();
         const instances = new Map();
         for (const stage of stages) ctx.attachShader(original, stage);
-        link.call(ctx, original);
         stages.forEach((stage, i) => {
             const replacement = ctx.createShader(ctx.getShaderParameter(stage, ctx.SHADER_TYPE));
             ctx.shaderSource(replacement, convert(sources[i], instances));
@@ -204,19 +230,15 @@
             ctx.deleteShader(replacement);
         });
         link.call(ctx, program);
-        if (!ctx.getProgramParameter(original, ctx.LINK_STATUS) || !ctx.getProgramParameter(program, ctx.LINK_STATUS)) {
-            throw Error(ctx.getProgramInfoLog(original) || ctx.getProgramInfoLog(program));
-        }
+        if (!ctx.getProgramParameter(program, ctx.LINK_STATUS)) throw Error(ctx.getProgramInfoLog(program));
         if (ctx.getProgramParameter(program, ctx.ACTIVE_UNIFORM_BLOCKS)) {
             throw Error("Simulator shader still contains a uniform block");
         }
         const blocks = [], byName = new Map();
-        const count = ctx.getProgramParameter(original, ctx.ACTIVE_UNIFORM_BLOCKS);
-        for (let i = 0; i < count; ++i) {
-            const name = ctx.getActiveUniformBlockName(original, i);
-            byName.set(name, i);
+        for (const [name, fields] of interfaceFor(ctx, link, original, program, sources)) {
+            byName.set(name, blocks.length);
             const writers = [];
-            for (const entry of reflect(ctx, original, i, name)) {
+            for (const entry of fields) {
                 const field = instances.has(name) ? entry.field.replace(name + ".", instances.get(name) + ".") : entry.field;
                 const location = ctx.getUniformLocation(program, field);
                 if (location) writers.push(writer(ctx, location, entry));

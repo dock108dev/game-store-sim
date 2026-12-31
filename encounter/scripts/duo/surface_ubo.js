@@ -3,7 +3,6 @@
 const mode = useBlock ? "uniform block" : "ordinary uniform";
 const canvas = document.getElementById("canvas");
 const gl = canvas.getContext("webgl2");
-const program = gl.createProgram();
 let uploads = 0;
 if (window.rebind) {
     const upload = gl.uniform4fv.bind(gl);
@@ -42,26 +41,31 @@ if (window.rebind) {
         gl.getParameter(gl.ARRAY_BUFFER_BINDING) || gl.getVertexAttrib(1, gl.VERTEX_ATTRIB_ARRAY_DIVISOR))
         throw Error("Stale binding after deletion");
 }
-function add(stage, code) {
+function add(program, stage, code) {
     const shader = gl.createShader(stage);
     gl.shaderSource(shader, "#version 300 es\n" + code);
     gl.compileShader(shader);
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
     gl.attachShader(program, shader);
 }
-add(gl.VERTEX_SHADER, `
-    ${useBlock ? "layout(std140) uniform Shape { vec4 size; vec4 shift; };" : "uniform vec4 size, shift;"}
-    ${window.rebind ? "// ubo:0" : ""}
-    void main() {
-        vec2 point = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
-        gl_Position = vec4(point * size.xy + shift.xy, 0.0, 1.0);
-    }`);
-add(gl.FRAGMENT_SHADER, `
-    precision highp float;
-    out vec4 pixel;
-    void main() { pixel = vec4(vec3(step(32.0, gl_FragCoord.x)), 1.0); }`);
-gl.linkProgram(program);
-if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+function linkShape(padding = "") {
+    const program = gl.createProgram();
+    add(program, gl.VERTEX_SHADER, `
+        ${useBlock ? `layout(std140) uniform Shape { ${padding}vec4 size; vec4 shift; };` : "uniform vec4 size, shift;"}
+        ${window.rebind ? "// ubo:0" : ""}
+        void main() {
+            vec2 point = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+            gl_Position = vec4(point * size.xy + shift.xy, 0.0, 1.0);
+        }`);
+    add(program, gl.FRAGMENT_SHADER, `
+        precision highp float;
+        out vec4 pixel;
+        void main() { pixel = vec4(vec3(step(32.0, gl_FragCoord.x)), 1.0); }`);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    return program;
+}
+const program = linkShape();
 gl.useProgram(program);
 if (useBlock) {
     const buffer = gl.createBuffer();
@@ -101,6 +105,26 @@ function draw() {
             if (gl.getError() !== gl.NO_ERROR || rgba[3] !== 255 ||
                 !rgba.slice(0, 3).every(channel => channel === shade))
                 return report("FAIL " + mode + " pixels " + rgba);
+        }
+        if (window.rebind) {
+            // Two fresh programs, one sharing the layout and one with
+            // identical active uniforms at different byte offsets.
+            for (const padding of ["", "vec4 unused; "]) {
+                const other = linkShape(padding);
+                gl.useProgram(other);
+                gl.uniformBlockBinding(other, gl.getUniformBlockIndex(other, "Shape"), 1);
+                gl.bindBufferBase(gl.UNIFORM_BUFFER, 1, gl.createBuffer());
+                const data = new Float32Array(padding ? 12 : 8);
+                data.set([1, 1, 1, 1, 0, 0, 0, 0], data.length - 8);
+                gl.bufferData(gl.UNIFORM_BUFFER, data, gl.STATIC_DRAW);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                gl.drawArrays(gl.TRIANGLES, 0, 3);
+                gl.readPixels(48, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+                if (gl.getError() !== gl.NO_ERROR || !rgba.every(channel => channel === 255))
+                    return report("FAIL uniform layout " + padding);
+                gl.deleteProgram(other);
+            }
+            gl.useProgram(program);
         }
         verified = true;
         report(mode + " pixels verified");
