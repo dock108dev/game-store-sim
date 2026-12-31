@@ -32,10 +32,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","gameplay","timing"]' || '["functional","gameplay"]') }}
+        suite: ${{ fromJSON(contains(github.event.pull_request.body, '[simulator-baseline]') && '["timing"]' || contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","gameplay","timing"]' || '["functional","gameplay"]') }}
     # Keep baseline and candidate on one host even when the ARM pool is full.
     runs-on: ${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'macos-15-intel' || 'macos-26' }}
     env:
+      REPLAY_BASELINE: ${{ contains(github.event.pull_request.body, '[simulator-baseline]') && '1' || '0' }}
       SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS: ${{ contains(github.event.pull_request.body, '[simulator-uniforms]') && '1' || '0' }}
       SIMCTL_CHILD_REPLAY_STANDARD_DENSITY: ${{ contains(github.event.pull_request.body, '[simulator-1x]') && '1' || '0' }}
     timeout-minutes: 90
@@ -134,12 +135,13 @@ jobs:
           sparse-checkout: encounter
           ref: ${{ github.event.pull_request.base.sha }}
           path: previous
-      - name: Export the previous Web pack
+      - name: Import previous project and prepare any upgrade pack
         if: "!cancelled() && steps.previous.outcome == 'success'"
         run: |
-          mkdir "$RUNNER_TEMP/baseline-web"
           engine="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
           "$engine" --headless --path previous/encounter --editor --import --quit
+          if [[ "${{ matrix.suite }}" == timing ]]; then exit 0; fi
+          mkdir "$RUNNER_TEMP/baseline-web"
           "$engine" --headless --path previous/encounter --export-release "Shop Web" "$RUNNER_TEMP/baseline-web/index.html"
       - name: Exercise the selected WebKit suite
         if: "!cancelled() && steps.simulator.outputs.installed == 'true' && (matrix.suite == 'gameplay' || steps.previous.outcome == 'success')"

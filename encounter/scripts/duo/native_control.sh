@@ -5,6 +5,7 @@ set -euo pipefail
 : "${RUNNER_TEMP:?Requires a disposable CI runner}"
 [[ $(uname -m) == x86_64 ]]
 out="$RUNNER_TEMP/Simulator"
+simctl() { python3 "$GITHUB_WORKSPACE/encounter/scripts/duo/simctl.py" "$@"; }
 device=$(cat "$out/device")
 bundle=org.example.replayjunction.nativecontrol
 cd "$RUNNER_TEMP/shop"
@@ -23,17 +24,17 @@ import sys
 from export_ios import check_built_app
 check_built_app(Path(sys.argv[1]), sys.argv[2])
 PY
-xcrun simctl install "$device" "$app"
-xcrun simctl launch --stdout="$out/native.log" --stderr="$out/native.err" "$device" "$bundle"
+simctl install "$device" "$app"
+simctl launch --stdout="$out/native.log" --stderr="$out/native.err" "$device" "$bundle"
 # Require the actual shop to have initialized its own six-copy business.
-data=$(xcrun simctl get_app_container "$device" "$bundle" data)
+data=$(simctl get_app_container "$device" "$bundle" data)
 for ((n=0;n<60;n++)); do
     save="$(find "$data" -name shop-floor.json -print -quit)"
     if [[ -n "$save" ]]; then break; fi
     sleep 1
 done
 sleep 4
-xcrun simctl io "$device" screenshot "$out/native.png"
+simctl io "$device" screenshot "$out/native.png"
 grep -E 'Godot Engine|OpenGL|Rendering|Vulkan|ERROR' "$out"/native.{log,err} | head -40 || true
 python3 - "$save" <<'PY'
 from pathlib import Path
@@ -43,5 +44,5 @@ assert data["day"] == 1 and data["cash"] == 7500 and len(data["items"]) == 6
 assert all(item["location"] == "box" for item in data["items"].values())
 print("Native Simulator wrote the sealed delivery")
 PY
-xcrun simctl terminate "$device" "$bundle"
+simctl terminate "$device" "$bundle"
 ditto -c -k --keepParent "$app" "$out/ReplayJunction-native-Intel.zip"
