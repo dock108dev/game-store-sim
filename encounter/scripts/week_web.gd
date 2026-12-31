@@ -32,6 +32,8 @@ const RECEIPTS = [
 var receipts := []
 var sparse := false
 var reload_scene := false
+var original_reload := false
+var blank_with_shop := 0
 var probe_count := 0
 var blank := 0
 
@@ -61,7 +63,8 @@ func run():
 		return
 	var args = OS.get_cmdline_user_args()
 	sparse = "--skip-idle-draws" in args
-	reload_scene = "--reload" in args
+	original_reload = "--original-reload" in args
+	reload_scene = original_reload or "--reload" in args
 	out = "user://"
 	print("RUN ", Engine.get_version_info().string, " ", root.size, " audio ", AudioServer.get_driver_name(), " ", args)
 	if "--singles" in args or "--tray" in args:
@@ -79,7 +82,8 @@ func run():
 	await need([book.opening,book.closing,book.served,book.missed,book.promises,
 		book.sales,book.cost,book.rent]==[7500,18500,15,19,3,41600,20600,15000],"weekly books")
 	await need(receipts==RECEIPTS,"15 exact receipts")
-	await need(probe_count>1 and (blank>0 if reload_scene else blank==0),"expected display during advance")
+	await need(probe_count>1 and blank_with_shop==0,"flat frame with active shop")
+	await need(blank>0 if original_reload else blank==0,"expected display during advance")
 	print("PASS Day 8 $185, receipts ",receipts.size()," blank ",blank,"/",probe_count," checks ",checks)
 
 
@@ -89,9 +93,11 @@ func present():
 	RenderingServer.render_loop_enabled = true
 	await RenderingServer.frame_post_draw
 	await process_frame
-	if sparse: RenderingServer.render_loop_enabled = false
-	while JavaScriptBridge.eval("window.replayHoldInput && !window.replayDisplayLost"):
+	# A held native probe needs a new draw. Keep rendering until both
+	# the initial snapshot and any later hold have cleared.
+	while JavaScriptBridge.eval("window.replaySimulator && (!window.replayWeekReady || window.replayHoldInput) && !window.replayDisplayLost"):
 		await process_frame
+	if sparse: RenderingServer.render_loop_enabled = false
 	await need(JavaScriptBridge.eval("!window.replayDisplayLost && !document.hidden") and not s.paused,"display available")
 
 
@@ -182,8 +188,19 @@ func trade():
 
 
 func verify_save():
-	if reload_scene:
+	if original_reload:
 		await restart()
+	elif reload_scene:
+		# The Web profile lock is already held. Detach the previous
+		# listeners, camera and mixer and attach their replacements
+		# synchronously, with no process or draw between the shops.
+		var path = s.save_path
+		s.free()
+		s = Shop.instantiate()
+		s.save_path = path
+		root.add_child(s)
+		await frames(5)
+	if reload_scene:
 		await present()
 	var d = s.store.data
 	# Compare the exact full-precision bytes used by Store._commit before
@@ -199,8 +216,7 @@ func verify_save():
 		await need(copy.load_from(s.save_path) and copy.data==expected,"saved business "+str(d.day))
 	for key in d:
 		if d[key]==expected[key]: continue
-		print("REHYDRATE ",key," ",type_string(typeof(d[key]))," ",JSON.stringify(d[key],"",true,true),
-			" -> ",type_string(typeof(expected[key]))," ",JSON.stringify(expected[key],"",true,true))
+		print("REHYDRATE ",key," ",type_string(typeof(d[key]))," -> ",type_string(typeof(expected[key])))
 		await need(key=="clock" and d[key] is float and expected[key] is float
 			and absf(d[key]-expected[key])<1e-12,"restored "+key)
 	print("CHECKPOINT ",d.day," ",d.phase," ",d.cash," rent ",d.rent)
@@ -220,9 +236,12 @@ func probe():
 			low = mini(low,light)
 			high = maxi(high,light)
 	probe_count += 1
-	if high-low<=12: blank += 1
 	var active = is_instance_valid(s)
+	if high-low<=12:
+		blank += 1
+		if active: blank_with_shop += 1
 	print("PROBE ",Engine.get_process_frames()," ",Time.get_ticks_msec()," range ",high-low,
+		" wall_ms ",JavaScriptBridge.eval("Date.now()"),
 		" shop ",active," paused ",s.paused if active else null,
 		" pending ",s.pending if active else null," input ",JavaScriptBridge.eval(
 		"!document.hidden && !window.replayDisplayLost && !window.replayHoldInput"))
@@ -323,7 +342,7 @@ func controls(tray: bool):
 	d.opening_cash = d.cash
 	for setting in ["left","large","contrast","slow"]:
 		d.settings[setting] = tray
-	await need(st.receive() and st.order("gx",1) and st.open() and st.close()
+	await need(st.receive() and st.order("gx",1) and st.order("pad",1) and st.open() and st.close()
 		and st.finalize() and st.advance(),"synthetic hardware delivery")
 	root.add_child(s)
 	await frames(12)
@@ -345,6 +364,18 @@ func controls(tray: bool):
 	await need(d.carried=="7" and not st.fits(7,2),"GX cannot cross row")
 	await tap("stock_")
 	await need(st.capacity()==8 and st.occupied_spaces()==8 and d.items["7"].slot==6,"all eight spaces")
+	# Fetch the spare paid pad via Stock after the last two spaces fill.
+	await tap("page_Stock")
+	await tap("pick_8")
+	var full = button(s.hud,"stock_")
+	await need(d.carried=="8" and full and full.disabled and full.text=="Racks full","full rack action")
+	var before = d.items.duplicate(true)
+	var center = full.get_global_transform_with_canvas()*(full.size/2)
+	finger(2,center,true)
+	finger(2,center,false)
+	await frames()
+	await need(d.carried=="8" and d.items==before and not s.pending,"full rack keeps pad in hand")
+	await tap("put_")
 	await tap("page_Desk")
 	await tap("page_Supplier")
 	await tap("filter_Gear")
@@ -355,7 +386,7 @@ func controls(tray: bool):
 	while Time.get_ticks_msec()<=s.hud.repeat_until:
 		await process_frame
 	await tap("order_pad")
-	await need(d.items["8"].product=="pad" and d.items["9"].product=="pad"
+	await need(d.items["9"].product=="pad" and d.items["10"].product=="pad"
 		and d.cash==cash-1600,"intentional repeat")
 	await leave()
 	var stock = d.items.duplicate(true)

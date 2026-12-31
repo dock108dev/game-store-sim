@@ -41,6 +41,7 @@
     }
 
     async function press() {
+        await waitUntil(() => !window.replayHoldInput && !document.hidden);
         const canvas = document.getElementById('canvas');
         const gl = canvas.getContext('webgl2');
         check(gl && !gl.isContextLost() && !document.hidden && !window.replayDisplayLost, 'Display lost');

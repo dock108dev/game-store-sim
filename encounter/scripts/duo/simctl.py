@@ -2,7 +2,6 @@
 import json
 import subprocess
 import sys
-import time
 
 
 def run(*args, timeout=45, capture=False):

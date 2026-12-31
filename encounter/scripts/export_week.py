@@ -3,17 +3,33 @@
 import argparse
 import json
 from pathlib import Path
+import shutil
 
 from export_diagnostic import export_diagnostic
 
 
 def export(args):
+    # Matrix variants differ only in the diagnostic HTML command line.
+    # Use one fresh PCK and keep every runtime profile independent.
+    target = args.output
+    if args.matrix:
+        if args.skip_idle_draws:
+            raise ValueError("The Simulator matrix must render every frame")
+        target.mkdir(parents=True, exist_ok=False)
+        target = target / "week"
     index = export_diagnostic(
-        Path(__file__).resolve().parent.parent, args.output, args.godot,
+        Path(__file__).resolve().parent.parent, target, args.godot,
         ("week_web.gd", "simulate_display.gd"), "ReplayWeekWeb",
         ("test_week_input.gd", "test_tray.gd", "test_adaptive.gd", "test_shop.gd"),
     )
     options = ["--fixed-fps", "30", "--"]
+    if args.matrix:
+        for variant in ("original-reload", "reload", "refusal", "singles", "tray"):
+            copy = args.output / variant
+            shutil.copytree(target, copy)
+            configure(copy / index.name, options + ["--" + variant])
+    if args.original_reload:
+        options.append("--original-reload")
     if args.reload:
         options.append("--reload")
     if args.refusal:
@@ -22,6 +38,10 @@ def export(args):
         options.append("--" + args.controls)
     if args.skip_idle_draws:
         options.append("--skip-idle-draws")
+    configure(index, options)
+
+
+def configure(index, options):
     html = index.read_text()
     marker = "const engine = new Engine(GODOT_CONFIG);"
     if html.count(marker) != 1:
@@ -62,7 +82,9 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--godot", default="godot")
     scenario = parser.add_mutually_exclusive_group()
-    scenario.add_argument("--reload", action="store_true", help="Reproduce the old scene replacements")
+    scenario.add_argument("--matrix", action="store_true", help="Export all six fully rendered variants")
+    scenario.add_argument("--original-reload", action="store_true", help="Reproduce the old scene gap")
+    scenario.add_argument("--reload", action="store_true", help="Replace the scene within one frame")
     scenario.add_argument("--refusal", action="store_true", help="Separate $25 Alex trial")
     scenario.add_argument("--controls", choices=("singles", "tray"),
                           help="Synthetic delivery, stocking, ordering and remodel")

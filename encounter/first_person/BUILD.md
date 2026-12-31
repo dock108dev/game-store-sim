@@ -163,11 +163,19 @@ For Chromium, install Python Playwright and Pillow and pass the path to Chromium
 ```sh
 python3 encounter/scripts/check_web_startup.py "$out/web" --headed
 python3 encounter/scripts/check_web_recovery.py "$out/web" "$out/recovery" --headed
-python3 encounter/scripts/export_week.py "$out/week" --skip-idle-draws
-python3 encounter/scripts/check_week_web.py "$out/week" "$out/week-check" --headed --ordinary "$out/web"
+python3 encounter/scripts/export_week.py "$out/variants" --matrix
+python3 encounter/scripts/check_week_web.py "$out/variants/week" "$out/week-check" --headed --ordinary "$out/web"
+for variant in original-reload reload; do
+    python3 encounter/scripts/check_week_web.py "$out/variants/$variant" "$out/$variant-check" --headed --compare "$out/week-check/week.json" || exit 1
+done
+for variant in refusal singles tray; do
+    python3 encounter/scripts/check_week_web.py "$out/variants/$variant" "$out/$variant-check" --headed || exit 1
+done
 ```
 
-Repeat the diagnostic export in separate directories with `--reload`, `--refusal`, `--controls singles` or `--controls tray`. Use `--ordinary` only for full weeks. The sparse option skips idle draws during waits. It still renders the actions and the Day 7 transition. Never use the fixed-speed week driver to measure rendering performance.
+The six variants share one diagnostic pack. Each opens a fresh profile. Compare continuous advancement with the historical gap (`--original-reload`) and same-frame replacement (`--reload`). The historical control requires the flat samples to fall inside the interval with no shop. Only the continuous and repaired routes must have zero flat samples. The ordinary continuation reopens the earned morning and separately advances the paid report. Keep profiles and week.json private. They contain synthetic checkpoints.
+
+For an individual check, export a new directory with the matching argument, `--refusal`, `--controls singles` or `--controls tray`. Use `--skip-idle-draws` only for targeted diagnostic work. It still draws actions and the Day 7 transition. Never use the fixed-speed week driver for timing. The optional PR marker `[browser-profile]` runs Chromium on a separate Mac with its default graphics backend. Inspect the logged renderer before classifying the run.
 
 The Shop iOS build selects an installed iPhone Simulator, preferring Duo. Its ReplayJunction-simulator artifact contains the playable Duo.app archive. Extract both archives before installation. On a fresh Simulator, use `xcrun simctl install "$device" Duo.app` and `xcrun simctl launch "$device" org.example.replayjunction.smoke`. This identity is shared by subsequent smoke builds. Preserve a used Simulator before upgrading. The automation bundles have separate identities and use synthetic shops.
 

@@ -11,8 +11,47 @@ import WebKit
                 NSLog("RJ orientation error %@", error.localizedDescription)
             }
         }
+        if let shop = message.webView {
+            switch line {
+            case "RJ CUP running": capture(shop, "race")
+            case "RJ CUP progress": capture(shop, "progress")
+            case "RJ CUP Kit unpaid $27, #184": capture(shop, "scanned")
+            case "RJ Ellis walking": capture(shop, "walking")
+            case "RJ Ellis waiting": capture(shop, "waiting")
+            case "RJ Ellis unpaid": capture(shop, "unpaid")
+            default: break
+            }
+        }
         // Do not forward page logs from arbitrary assets or write save contents.
         if line.hasPrefix("RJ ") { FileHandle.standardError.write(Data((line + "\n").utf8)) }
+    }
+
+    // The test driver waits for each non-flat image to reach disk before
+    // progressing the race or checkout. No driver or files in the playable app.
+    private func capture(_ shop: WKWebView, _ stage: String) {
+        shop.takeSnapshot(with: nil) { image, _ in
+            guard let surface = image?.cgImage, Shop.visible(surface), let data = image?.pngData() else {
+                NSLog("RJ FAIL missing or flat capture %@", stage)
+                return
+            }
+            do {
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent(stage + ".png")
+                try data.write(to: url, options: .atomic)
+                NSLog("RJ captured %@ bytes=%ld", stage, data.count)
+                shop.evaluateJavaScript("window.replayCaptureDone = '\(stage)'")
+            } catch {
+                NSLog("RJ FAIL capture write %@", stage)
+            }
+        }
+    }
+
+    private static let trace = ProcessInfo.processInfo.arguments.contains("--display-trace")
+
+    static func event(_ result: String, _ activation: Int) {
+        if trace {
+            NSLog("RJ snapshot %@ wall_ms %.0f activation %ld", result,
+                  Date().timeIntervalSince1970 * 1000, activation)
+        }
     }
 
     private static let ephemeral = WKWebsiteDataStore.nonPersistent()
@@ -27,8 +66,21 @@ import WebKit
         let deny = !silent && ProcessInfo.processInfo.arguments.contains("--deny-audio")
         let bridge = """
         window.report = text => webkit.messageHandlers.results.postMessage("RJ " + text);
+        // Keep the failure signal even if the engine later prints COMPLETE.
+        // Do not forward arbitrary stderr or serialized application state.
+        const engineError = line => {
+            if (!window.profileConfig || !/^(SCRIPT ERROR:|ERROR:)/.test(line)) return false;
+            report("ERROR engine " + (line.startsWith("SCRIPT") ? "script" : "runtime"));
+            return true;
+        };
+        const originalError = console.error.bind(console);
+        console.error = (...args) => {
+            engineError(args.join(" "));
+            originalError(...args);
+        };
         console.log = (...args) => {
             const line = args.join(" ");
+            if (engineError(line)) return;
             if (line.startsWith("RJ ")) report(line.slice(3));
             else if (/^(REHYDRATE|BOUNDS|STOCK|CAPACITY|RECEIPT|READ |TAP |FRAME |WEEK |PROFILE|ROUTE|PROBE|REPORT|AUDIO|RUN |READY|CHECKPOINT|PASS |STOP )/.test(line))
                 report(line);
@@ -75,6 +127,17 @@ import WebKit
             }
         }
         window.outputs = [];
+        if (\(trace)) {
+            const event = e => report("lifecycle " + JSON.stringify({
+                wall_ms: Date.now(), event: e.type, hidden: document.hidden, focus: document.hasFocus(),
+                held: !!window.replayHoldInput, lost: !!window.replayDisplayLost,
+                audio: outputs.map(c => [c.state, c.currentTime])
+            }));
+            for (const name of ["visibilitychange", "replaydisplaychange"])
+                document.addEventListener(name, event);
+            for (const name of ["focus", "blur", "pagehide", "pageshow"])
+                window.addEventListener(name, event);
+        }
         if (window.AudioContext) {
             window.AudioContext = class extends AudioContext {
                 constructor(...args) {

@@ -19,10 +19,13 @@
                               scale:devicePixelRatio, hidden:document.hidden, cash:d.cash}));
     };
     const fail = error => report('FAIL ' + error.message);
-    async function rotate() {
+    function interact() {
         canvas.focus();
         for (const type of ['keydown','keyup'])
             canvas.dispatchEvent(new KeyboardEvent(type, {key:'e',code:'KeyE',bubbles:true}));
+    }
+    async function rotate() {
+        interact();
         await waitFor(() => read().customers['day1-00'].scanned === 1);
         unpaid();
         for (const target of ['landscape','portrait']) {
@@ -48,10 +51,17 @@
                 hidden = false;
                 const before = mixer.currentTime;
                 waitFor(() => !window.replayHoldInput && mixer.state === 'running' && mixer.currentTime > before)
-                    .then(() => {
+                    .then(async () => {
                         unpaid();
                         if (outputs.length !== 1 || outputs[0] !== mixer) throw new Error('mixer replaced');
                         report('PASS resume unpaid, audio ' + before + ' -> ' + mixer.currentTime);
+                        interact();
+                        await waitFor(() => read().sold === 1);
+                        const paid = read();
+                        if (paid.cash !== 9500 || paid.receipts.length !== 1 ||
+                            paid.receipts[0].lines[0].id !== '1' || paid.items['1'])
+                            throw new Error('wrong charge after foreground');
+                        report('PASS resumed charge $95, one receipt');
                     }).catch(fail);
             }
         });

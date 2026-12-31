@@ -72,6 +72,18 @@ final class Shop: UIViewController, WKNavigationDelegate {
         }
     }
 
+    #if REPLAY_CHECKS
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let shop = web {
+            NSLog("RJ layout wall_ms %.0f bounds %@ web frame %@ native scale %.1f safe insets %@",
+                  Date().timeIntervalSince1970 * 1000, String(describing: view.bounds),
+                  String(describing: shop.frame), Double(view.traitCollection.displayScale),
+                  String(describing: view.safeAreaInsets))
+        }
+    }
+    #endif
+
     private func fit(_ child: UIView) {
         child.translatesAutoresizingMaskIntoConstraints = false
         let safe = view.safeAreaLayoutGuide
@@ -180,6 +192,9 @@ final class Shop: UIViewController, WKNavigationDelegate {
         shop.isUserInteractionEnabled = false
         guard !waitingForFrame, curtain.isHidden else { return }
         waitingForFrame = true
+        #if REPLAY_CHECKS
+        Probe.event("hold", activation)
+        #endif
         curtain.setTitle("Checking the shop display…", for: .normal)
         curtain.isHidden = false
         shop.evaluateJavaScript("""
@@ -192,11 +207,17 @@ final class Shop: UIViewController, WKNavigationDelegate {
     // new taps using a snapshot requested before the interruption.
     func suspendDisplay() {
         activation += 1
+        #if REPLAY_CHECKS
+        Probe.event("inactive", activation)
+        #endif
         checking = false
         if let shop = web { holdInput(shop) }
     }
 
     func resumeDisplay() {
+        #if REPLAY_CHECKS
+        Probe.event("active", activation)
+        #endif
         guard web != nil else { return }
         deadline = Date().addingTimeInterval(30)
         inspect()
@@ -240,14 +261,25 @@ final class Shop: UIViewController, WKNavigationDelegate {
             let settings = WKSnapshotConfiguration()
             settings.snapshotWidth = 48
             settings.afterScreenUpdates = false
+            #if REPLAY_CHECKS
+            Probe.event("request", requestedDuring)
+            #endif
             shop.takeSnapshot(with: settings) { [weak self] image, _ in
                 guard let self, shop === self.web, self.activation == requestedDuring else { return }
                 self.checking = false
                 // A pre-hold snapshot can finish late. Only a fresh probe
                 // can restore input, and stale results never extend timeout.
-                guard !self.missedProbe, Date() <= self.deadline else { return }
+                guard !self.missedProbe, Date() <= self.deadline else {
+                    #if REPLAY_CHECKS
+                    Probe.event("late", requestedDuring)
+                    #endif
+                    return
+                }
                 guard self.view.window?.windowScene?.activationState == .foregroundActive else { return }
-                guard let surface = image?.cgImage, self.visible(surface) else {
+                guard let surface = image?.cgImage, Self.visible(surface) else {
+                    #if REPLAY_CHECKS
+                    Probe.event(image == nil ? "missing" : "flat", requestedDuring)
+                    #endif
                     if self.curtain.isHidden {
                         NSLog("Replay Junction display probe: %@", image == nil ? "missing" : "flat")
                     }
@@ -270,13 +302,14 @@ final class Shop: UIViewController, WKNavigationDelegate {
                 shop.isUserInteractionEnabled = true
                 self.curtain.isHidden = true
                 #if REPLAY_CHECKS
+                Probe.event("visible", requestedDuring)
                 Probe.visible(shop)
                 #endif
             }
         }
     }
 
-    private func visible(_ frame: CGImage) -> Bool {
+    static func visible(_ frame: CGImage) -> Bool {
         var gray = [UInt8](repeating: 0, count: 16 * 16)
         return gray.withUnsafeMutableBytes { pixels in
             guard let context = CGContext(data: pixels.baseAddress, width: 16, height: 16,
@@ -365,6 +398,11 @@ final class Assets: NSObject, WKURLSchemeHandler {
         ])!)
         task.didReceive(data)
         task.didFinish()
+        #if REPLAY_CHECKS
+        if ["index.html", "index.pck"].contains(url.lastPathComponent) {
+            NSLog("RJ asset %@ bytes=%ld", url.lastPathComponent, data.count)
+        }
+        #endif
     }
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
