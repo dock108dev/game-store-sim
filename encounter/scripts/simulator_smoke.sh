@@ -44,6 +44,13 @@ xcodebuild -quiet -project Duo.xcodeproj -scheme Duo -configuration Release \
     DUO_BUNDLE_ID="$bundle" build
 app="$out/DD/Build/Products/Release-iphonesimulator/Duo.app"
 python3 "$GITHUB_WORKSPACE/encounter/scripts/check_simulator_package.py" "$app" web "$bundle"
+if [[ ${1:-functional} == functional ]]; then
+    mkdir pack-check
+    "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" --headless --main-pack "$app/web/index.pck" \
+        --script "$GITHUB_WORKSPACE/encounter/scripts/check_ios_pack.gd" -- "$out/pack-check" --web 2>&1 | tee pack.log
+    grep -q 'Verified Web shop manifest' pack.log
+    if grep -q 'ERROR:' pack.log; then exit 1; fi
+fi
 cmp Sources/SimulatorUniforms.txt "$app/SimulatorUniforms.txt"
 shasum -a 256 "$app/Duo" "$app/SimulatorUniforms.txt" "$app"/web/index.{html,js,pck,wasm}
 ditto -c -k --keepParent "$app" "$out/ReplayJunction-simulator.zip"

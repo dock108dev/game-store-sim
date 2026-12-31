@@ -26,11 +26,13 @@ window.checkout = (() => {
 
     async function arrive() {
         // A recovered shop walks to the register. A watchdog hold can cancel
-        // a sale in transit. Let the walk finish before requesting payment.
+        // a sale in transit. Allow two seconds for that walk, counting at
+        // most 125 ms per rendered frame (below Godot's 8/60 s delta cap).
+        // Arrival is only a precondition. Every action still needs a write.
         let visible = 0, last = performance.now();
         await until(() => {
             const now = performance.now();
-            if (!window.replayHoldInput && !document.hidden) visible += Math.min(now - last, 50);
+            if (!window.replayHoldInput && !document.hidden) visible += Math.min(now - last, 125);
             last = now;
             return visible >= 2000;
         }, 'interrupted walk to register');

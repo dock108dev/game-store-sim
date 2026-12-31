@@ -7,7 +7,21 @@ from profile_result import check
 class ProfileResultTests(unittest.TestCase):
     def busy(self, percent=95, seconds=600):
         result = {"seconds": seconds, "percent_within_33_3_ms": percent}
-        return ["PROFILE SUMMARY " + json.dumps({"overall": result}), "PROFILE COMPLETE"]
+        return ['PROFILE SAMPLE {"phase":"store"}', 'PROFILE PAUSE 2000000 us',
+                'PROFILE SAMPLE {"phase":"cup","feed_distances":[1,2]}',
+                'PROFILE SAMPLE {"phase":"cup","feed_distances":[2,4]}',
+                "PROFILE SUMMARY " + json.dumps({"overall": result}), "PROFILE COMPLETE"]
+
+    def test_missing_workload_or_frozen_feed(self):
+        for i in range(4):
+            lines = self.busy()
+            del lines[i]
+            with self.assertRaisesRegex(ValueError, "Missing store"):
+                check(lines, "busy")
+        lines = self.busy()
+        lines[3] = lines[3].replace("[2,4]", "[2,2]")
+        with self.assertRaisesRegex(ValueError, "movement"):
+            check(lines, "busy")
 
     def test_only_baseline_can_miss_budget(self):
         check(self.busy(), "busy")
