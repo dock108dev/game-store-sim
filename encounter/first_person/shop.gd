@@ -220,7 +220,8 @@ func refresh():
 	var d = store.data
 	var active := store.event_active()
 	if active and not shop.league:
-		cancel_walk()
+		# Rebuild once below, after both the camera and the actions change.
+		_clear_walk()
 		cancel_drag()
 	shop.show_league(d.booked if active else 0,d.demo.size()==4,d.event=="cup",0 if d.event_done else d.booked)
 	# Baskets leave the display on reservation. Paying for one changes
@@ -335,9 +336,13 @@ func _process(delta):
 			refresh()
 
 
-func cancel_walk():
+func _clear_walk():
 	shop.path.clear()
 	pending.clear()
+
+
+func cancel_walk():
+	_clear_walk()
 	refresh_hud()
 
 

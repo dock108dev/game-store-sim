@@ -1,5 +1,5 @@
 extends Node3D
-## Static details batched into a single vertex-coloured mesh.
+## Separate the two corners from the till for camera frustum culling.
 const Art = preload("res://first_person/fixtures.gd")
 const Interior = preload("res://first_person/interior.gd")
 var art: RefCounted
@@ -13,6 +13,8 @@ func build(upgrades: Array):
 	if "plants" in upgrades:
 		for side in [-1, 1]:
 			_plant(Vector3(3.84 * side, 0, rear + .66), side)
+			art.finish()
+			mesh = art.surface(null)
 	_desk()
 	art.finish()
 	art = null

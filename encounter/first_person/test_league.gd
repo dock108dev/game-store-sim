@@ -144,7 +144,35 @@ func host(id: String, rep: int, fee: int, attendance: int, payout: int) -> void:
 	check(shop.assign_demo(), "Returned gear is available again")
 
 
+class CupShop extends "res://first_person/shop.gd":
+	var hud_builds := 0
+
+	func refresh_hud():
+		hud_builds += 1
+		super.refresh_hud()
+
+
 func _initialize():
+	call_deferred("check_admission")
+
+
+func check_admission():
+	prepare(85, 2)
+	check(shop.assign_demo() and shop.schedule_event("cup") and shop.open() and shop.save_to(path),
+		"Open a booked cup")
+	var scene := CupShop.new()
+	scene.save_path = path
+	root.add_child(scene)
+	scene.pending = ["visit","register"]
+	scene.looking[3] = Vector2.ONE
+	scene.hud_builds = 0
+	check(scene.store.close() and scene.store.event_active(), "Last customer has left")
+	scene.refresh()
+	check(scene.pending.is_empty() and scene.shop.path.is_empty() and scene.looking.is_empty(),
+		"Cup cancels travel and held input")
+	check(scene.hud_builds == 1 and scene.hud.primary and scene.hud.primary.text == "Race a lap"
+		and not scene.hud.primary.disabled, "Build the usable race controls once")
+	scene.free()
 	prerequisites()
 	host("qualifier", 16, 1000, 4, 1600)
 	host("league", 52, 2500, 8, 4000)

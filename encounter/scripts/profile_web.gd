@@ -5,6 +5,7 @@ extends "res://scripts/profile_entry.gd"
 class TimedShop extends "res://first_person/shop.gd":
 	var close_save_us := 0
 	var close_refresh_us := 0
+	var close_hud_builds := 0
 	var hud_us := PackedInt64Array()
 	var previous_draw := 0
 	var switch_us := -1
@@ -30,10 +31,12 @@ class TimedShop extends "res://first_person/shop.gd":
 
 	func refresh():
 		var closing: bool = store.event_active() and not shop.league
+		var count := hud_us.size()
 		var begin := Time.get_ticks_usec()
 		super.refresh()
 		if closing:
 			close_refresh_us = Time.get_ticks_usec() - begin
+			close_hud_builds = hud_us.size() - count
 
 	func refresh_hud():
 		var begin := Time.get_ticks_usec()
@@ -67,7 +70,8 @@ func run():
 			return fail("Expected a following sale.")
 		print("PROFILE OUTCOME ",JSON.stringify({"trial":n,"day":shop.day,
 			"receipts":shop.receipts.size(),"close_save_us":session.close_save_us,
-			"close_refresh_us":session.close_refresh_us,"switch_us":session.switch_us,
+			"close_refresh_us":session.close_refresh_us,"close_hud_builds":session.close_hud_builds,
+			"switch_us":session.switch_us,
 			"hud":distribution(session.hud_us)}))
 		# Keep a visible intermission for WebKit's display watchdog.
 		var loading := ColorRect.new()

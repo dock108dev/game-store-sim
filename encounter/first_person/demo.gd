@@ -279,6 +279,42 @@ func _city():
 						draw_rect(Rect2(x+width*.25, roof+row*8+3, width*.5, 2), GOLD if n%3 else Color("ed6498"))
 
 
+# All traffic and both broadcasts use the same lights in car coordinates.
+# Keep the 64-sided discs and their blend order in one reusable canvas mesh.
+static var _rear_lights: ArrayMesh
+
+
+static func _build_rear_lights() -> ArrayMesh:
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var disc := func(center: Vector2, radius: float, color: Color):
+		var first := points.size()
+		for i in 64:
+			points.append(center + Vector2.from_angle(i*TAU/64)*radius)
+			colors.append(color)
+			if i>=2:
+				indices.append(first)
+				indices.append(first+i-1)
+				indices.append(first+i)
+	for side in [-1,1]:
+		for j in [29, 44]:
+			var lamp := Vector2(j*side,-30)
+			disc.call(lamp, 10, Color("ff216c41"))
+			disc.call(lamp, 6, Color("fd3156"))
+			disc.call(lamp, 3, Color("ffce88"))
+		disc.call(Vector2(side*38,-10), 5, Color("c3d4e2"))
+		disc.call(Vector2(side*38,-10), 3, INK)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
 func _car(point: Vector2, p: float, paint: Color, player: bool):
 	var s := lane_width*.006*p
 	var tilt := (lane-target)*.052 if player else 0.0
@@ -294,22 +330,17 @@ func _car(point: Vector2, p: float, paint: Color, player: bool):
 	draw_rect(Rect2(-54,-17,108,8), paint.darkened(.35))
 	draw_rect(Rect2(-15,-30,30,13), WHITE)
 	draw_rect(Rect2(-11,-27,22,6), INK)
-	for side in [-1,1]:
-		for j in [29, 44]:
-			var lamp := Vector2(j*side,-30)
-			draw_circle(lamp, 10, Color("ff216c41"))
-			draw_circle(lamp, 6, Color("fd3156"))
-			draw_circle(lamp, 3, Color("ffce88"))
-		draw_circle(Vector2(side*38,-10), 5, Color("c3d4e2"))
-		draw_circle(Vector2(side*38,-10), 3, INK)
-		if player:
+	if not _rear_lights:
+		_rear_lights = _build_rear_lights()
+	draw_mesh(_rear_lights,null)
+	if player:
+		for side in [-1,1]:
 			if race == Race.RUNNING and boost_left > 0:
 				var jet := Vector2(side*38,-8)
 				draw_line(jet, jet + Vector2.DOWN*(30 + 6*sin(elapsed*40)), Color("50cfff"), 9)
 				draw_line(jet, jet + Vector2.DOWN*22, WHITE, 4)
 			draw_rect(Rect2(side*43-3,-48,6,10), INK)
 			draw_line(Vector2(11*side,-15), Vector2(35*side,-15), Color("529fff"), 2)
-	if player:
 		draw_rect(Rect2(-62,-52,124,6), INK)
 		draw_rect(Rect2(-62,-53,124,2), Color("61baff"))
 	draw_set_transform(Vector2.ZERO)
