@@ -38,6 +38,9 @@ PY
 
 python3 "$scripts/simulator_upgrade.py" "$out/upgrade.js" --godot "$godot"
 build_probe upgrade "$RUNNER_TEMP/baseline-web" "$out/upgrade.js"
+# The candidate build reuses the Xcode product path. Keep the exact old
+# binary and probe with the closed-device snapshot for a complete restore.
+ditto "$app" "$out/Prior.app"
 if trial prior 'PASS 1' 80; then
     check_upgrade_assets prior "$RUNNER_TEMP/baseline-web" || failed=1
     if ! rollback=$(clone_prior); then
@@ -54,8 +57,15 @@ if trial prior 'PASS 1' 80; then
         # The original device retains all forward progress. The clone must
         # reopen its original unpaid scan and charge once on the old build.
         original_device=$device
+        # A booted clone can still deny the first launch in SBMainWorkspace.
+        # Avoid two active devices and register the archived app on the clone
+        # without uninstalling or replacing its WebKit data. The stage marker
+        # below must come from the original unpaid shop, never a new seed.
+        simctl shutdown "$original_device" || failed=1
         device=$rollback
-        if trial rollback 'PASS 2 cash=7500 sold=0' 120 &&
+        if simctl install "$device" "$out/Prior.app" &&
+           simctl get_app_container "$device" "$bundle" data &&
+           trial rollback 'PASS 2 cash=7500 sold=0' 120 &&
            check_upgrade_assets rollback "$RUNNER_TEMP/baseline-web" &&
            trial rollback-sale 'PASS 3 cash=9500 sold=1' 120; then
             echo "Rollback reopened the original unpaid basket and completed one sale"
@@ -64,6 +74,7 @@ if trial prior 'PASS 1' 80; then
         fi
         simctl shutdown "$device" || failed=1
         device=$original_device
+        simctl ready "$device" || failed=1
     fi
 else
     failed=1
