@@ -29,6 +29,9 @@ const RECEIPTS = [
 	["day6-01","Jules",["15","rally","new",2400,1000]],
 	["day7-01","Jules",["16","street","new",3200,1800]]
 ]
+# Acquisition day by physical copy ID (1–16), independent of the day sold.
+# Sam's used Curb is the only trade purchase in this reference week.
+const ACQUIRED = [1,1,1,1,1,1,1,2,2,2,3,4,4,4,6,7]
 var receipts := []
 var sparse := false
 var reload_scene := false
@@ -141,16 +144,25 @@ func shot(label: String):
 	if label!="report": return
 	await need([d.day,d.sold,d.missed,d.revenue,d.margin,d.cash,d.rep,d.rent,d.kept]==REPORTS[d.day-1],
 		"report day "+str(d.day))
+	var revenue := 0
+	var gross := 0
 	for r in d.receipts:
 		var row = [r.id,r.name]
 		var price := 0
 		var cost := 0
 		for item in r.lines:
+			var copy := int(item.id)
+			await need(copy>=1 and copy<=ACQUIRED.size() and item.acquired==ACQUIRED[copy-1]
+				and item.seller==("Sam" if copy==7 else ""),"acquisition history "+item.id)
 			row.append([item.id,item.product,item.condition,item.price,item.cost])
 			price += item.price
 			cost += item.cost
 		await need(price==r.total and cost==r.cost,"line totals "+r.id)
+		revenue += price
+		gross += price-cost
 		receipts.append(row)
+	await need(revenue==d.revenue and gross==d.margin and d.receipts.size()==d.sold,
+		"daily receipt reconciliation "+str(d.day))
 	if d.day==2:
 		await tap("page_Shift details")
 		await tap("page_Receipt math")
