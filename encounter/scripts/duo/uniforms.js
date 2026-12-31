@@ -27,6 +27,31 @@
         };
     }
 
+    // The hosted Metal renderer returned black for the three RGB8 sheets.
+    // Give each texel an explicit opaque channel, preserving every original
+    // color and mip level. Godot uploads these sheets with unpack alignment 1.
+    const sheets = new WeakSet();
+    wrap("texImage2D", (ctx, upload, ...args) => {
+        const [target, level, internal, width, height, border, format, type, data, offset = 0] = args;
+        if (target !== ctx.TEXTURE_2D || internal !== ctx.RGB8 || format !== ctx.RGB ||
+            type !== ctx.UNSIGNED_BYTE || !(data instanceof Uint8Array) ||
+            width !== height || width !== (1254 >> level)) {
+            return upload.call(ctx, ...args);
+        }
+        const texture = ctx.getParameter(ctx.TEXTURE_BINDING_2D);
+        if (level === 0) sheets.add(texture);
+        if (!sheets.has(texture)) return upload.call(ctx, ...args);
+        const pixels = new Uint8Array(width * height * 4);
+        if (offset + width * height * 3 > data.length) throw Error("Incomplete RGB sheet");
+        for (let i = offset, j = 0; j < pixels.length; j += 4) {
+            pixels[j] = data[i++];
+            pixels[j + 1] = data[i++];
+            pixels[j + 2] = data[i++];
+            pixels[j + 3] = 255;
+        }
+        upload.call(ctx, target, level, ctx.RGBA8, width, height, border, ctx.RGBA, type, pixels);
+    });
+
     // The shop has at most four fill lights, one spot and two directional
     // lights. The racing booths have three fills. Fit the active arrays in
     // regular uniform limits, with room for eight lights of each type.

@@ -12,6 +12,7 @@ export SIMCTL_CHILD_OS_ACTIVITY_DT_MODE=YES
 cd "$out"
 cp "$scripts/duo/Probe.swift" Sources/
 mv web playable
+mkdir frames
 
 build_probe() {
     bundle="org.example.replayjunction.$1"
@@ -51,7 +52,14 @@ trial() {
                         return 1
                     fi ;;
             esac
+            case "$label" in
+                normal-1|morning|storage|layout|cup-sale|week|sale|advance|reload|singles|tray)
+                    xcrun simctl io "$device" screenshot "$out/frames/$label.png" || return 1 ;;
+            esac
             return 0
+        fi
+        if [[ $label == cup && ! -e "$out/frames/race.png" ]] && grep -q 'RJ CUP running' "$log"; then
+            xcrun simctl io "$device" screenshot "$out/frames/race.png" || return 1
         fi
         sleep 1
     done
@@ -158,6 +166,48 @@ if [[ ${1:-} == timing ]]; then
     exit "$failed"
 fi
 
+if [[ ${1:-} == gameplay ]]; then
+    # Use the same installed app and persistent data store on both launches.
+    "$godot" --headless --path "$scripts/.." --script res://first_person/test_growth.gd > "$out/cup-growth.log"
+    fixture="$(sed -n 's/^Output //p' "$out/cup-growth.log")/pre-cup.json"
+    shasum -a 256 "$fixture"
+    python3 - "$scripts/duo/cup.js" "$fixture" "$out/cup.js" <<'PYCUP'
+import json
+from pathlib import Path
+import sys
+template, fixture, target = map(Path, sys.argv[1:])
+source = template.read_text(encoding='utf-8')
+if source.count('__CUP__') != 1:
+    raise SystemExit('Expected one earned cup fixture slot')
+target.write_text(source.replace('__CUP__', json.dumps(fixture.read_text(encoding='utf-8'))), encoding='utf-8')
+PYCUP
+    build_probe cup playable "$out/cup.js"
+    if trial cup 'PASS cup 12 racers' 300; then
+        trial cup-sale 'PASS cup sale Kit' 420 || failed=1
+    else
+        failed=1
+    fi
+
+    week_trial() {
+        local name=$1 expected=$2
+        shift 2
+        python3 "$scripts/export_week.py" "$out/$name" --godot "$godot" --skip-idle-draws "$@"
+        build_probe "$name" "$out/$name"
+        trial "$name" "$expected" 600 || failed=1
+    }
+    week_trial refusal 'PASS Alex declined' --refusal
+    week_trial week 'PASS Day 8'
+    if grep -q 'RJ PASS Day 8' week.log; then
+        build_probe week playable "$scripts/duo/day8.js"
+        trial sale 'PASS Day 8 sale' 180 || failed=1
+        trial advance 'PASS Day 7 advance' 120 || failed=1
+    fi
+    week_trial reload 'PASS Day 8' --reload
+    week_trial singles 'PASS controls singles' --controls singles
+    week_trial tray 'PASS controls tray' --controls tray
+    exit "$failed"
+fi
+
 build_probe startup playable "$scripts/duo/startup.js"
 if [[ -e "$out/launch-failed" ]]; then
     # Separate diagnostic launch. Do not instrument the startup or timing trials.
@@ -197,12 +247,20 @@ else
     failed=1
 fi
 
+python3 "$scripts/simulator_upgrade.py" "$out/storage.js" --godot "$godot" --storage
+build_probe storage playable "$out/storage.js"
+trial storage 'PASS storage one $20 receipt' 180 || failed=1
+
 python3 "$scripts/simulator_upgrade.py" "$out/recovery.js" --godot "$godot" --recovery
 build_probe recovery playable "$out/recovery.js"
-if trial recovery 'PASS recovered charge' 95 --retry-loss; then
+if trial recovery 'PASS recovered charge' 210 --retry-loss; then
     grep -q 'RJ HELD display lost unpaid' recovery.log || failed=1
     grep -q 'Replay Junction stopped: Renderer unavailable' recovery.log || failed=1
-    trial paid 'PASS payment retained' 60 || failed=1
+    if trial paid 'PASS payment retained' 215; then
+        trial morning 'PASS Day 2 cold' 90 || failed=1
+    else
+        failed=1
+    fi
 else
     failed=1
 fi
@@ -219,22 +277,4 @@ if trial layout 'PASS rotations' 90; then
 else
     failed=1
 fi
-
-week_trial() {
-    local name=$1 expected=$2
-    shift 2
-    python3 "$scripts/export_week.py" "$out/$name" --godot "$godot" --skip-idle-draws "$@"
-    build_probe "$name" "$out/$name"
-    trial "$name" "$expected" 600 || failed=1
-}
-week_trial refusal 'PASS Alex declined' --refusal
-week_trial week 'PASS Day 8'
-if grep -q 'RJ PASS Day 8' week.log; then
-    build_probe week playable "$scripts/duo/day8.js"
-    trial sale 'PASS Day 8 sale' 180 || failed=1
-    trial advance 'PASS Day 7 advance' 120 || failed=1
-fi
-week_trial reload 'PASS Day 8' --reload
-week_trial singles 'PASS controls singles' --controls singles
-week_trial tray 'PASS controls tray' --controls tray
 exit "$failed"

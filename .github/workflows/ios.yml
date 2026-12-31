@@ -23,17 +23,16 @@ on:
       - 'encounter/project.godot'
 permissions:
   contents: read
-concurrency:
-  # A platform comparison should finish even when the other pool starts.
-  group: shop-ios-${{ contains(github.event.pull_request.body, '[simulator-uniforms]') }}-${{ github.event.pull_request.number }}-${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'intel' || 'arm' }}-${{ contains(github.event.pull_request.body, '[simulator-1x]') }}
-  cancel-in-progress: true
-
 jobs:
   unsigned:
+    concurrency:
+      # Recheck each suite independently. Don't cancel an architecture comparison.
+      group: shop-ios-${{ contains(github.event.pull_request.body, '[simulator-uniforms]') }}-${{ github.event.pull_request.number }}-${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'intel' || 'arm' }}-${{ contains(github.event.pull_request.body, '[simulator-1x]') }}-${{ matrix.suite }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","timing"]' || '["functional"]') }}
+        suite: ${{ fromJSON(contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","gameplay","timing"]' || '["functional","gameplay"]') }}
     # Keep baseline and candidate on one host even when the ARM pool is full.
     runs-on: ${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'macos-15-intel' || 'macos-26' }}
     env:
@@ -128,18 +127,29 @@ jobs:
           retention-days: 7
       - name: Prepare the previous Web pack for an isolated upgrade
         id: previous
-        if: "!cancelled() && steps.simulator.outputs.installed == 'true'"
+        if: "!cancelled() && matrix.suite != 'gameplay' && steps.simulator.outputs.installed == 'true'"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: encounter
           ref: ${{ github.event.pull_request.base.sha }}
           path: previous
-      - name: Exercise the selected WebKit suite
+      - name: Export the previous Web pack
         if: "!cancelled() && steps.previous.outcome == 'success'"
         run: |
           mkdir "$RUNNER_TEMP/baseline-web"
           engine="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
           "$engine" --headless --path previous/encounter --editor --import --quit
           "$engine" --headless --path previous/encounter --export-release "Shop Web" "$RUNNER_TEMP/baseline-web/index.html"
-          bash encounter/scripts/duo/run_checks.sh "${{ matrix.suite }}"
+      - name: Exercise the selected WebKit suite
+        if: "!cancelled() && steps.simulator.outputs.installed == 'true' && (matrix.suite == 'gameplay' || steps.previous.outcome == 'success')"
+        run: bash encounter/scripts/duo/run_checks.sh "${{ matrix.suite }}"
+
+      - name: Retain synthetic Simulator checkpoints
+        if: always() && matrix.suite != 'timing'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-${{ matrix.suite }}-frames
+          path: ${{ runner.temp }}/Simulator/frames/*.png
+          if-no-files-found: warn
+          retention-days: 7
