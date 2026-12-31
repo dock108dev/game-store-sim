@@ -156,6 +156,32 @@ func _initialize():
 	call_deferred("check_admission")
 
 
+func check_broadcast(scene):
+	var league = scene.shop.league
+	var before = scene.store.data.duplicate(true)
+	check(league._actors.size() == 12 and league.positions.size() == 12,
+		"Both drivers and ten spectators admitted")
+	if league._feeds.size() != 2:
+		check(false, "Two feeds required")
+		return
+	var a = league._feeds[0]
+	var b = league._feeds[1]
+	check(a.get_viewport() != b.get_viewport(), "Each driver has a separate screen")
+	for heat in 2:
+		for i in 20: league._process(.1)
+		# The driver who brakes early trails at the start and wins at the line.
+		var winner = a if heat == 0 else b
+		var runner_up = b if heat == 0 else a
+		check(winner.distance > 0 and runner_up.distance > winner.distance,
+			"Independent live driver positions in heat " + str(heat))
+		for i in 140: league._process(.1)
+		check(a.race == a.Race.WIN and b.race == b.Race.WIN and a.score == 12 and b.score == 12,
+			"Both drivers finish all twelve passes")
+		check(winner.elapsed < runner_up.elapsed, "Late charge wins heat " + str(heat))
+		for i in 12: league._process(.1)
+	check(scene.store.data == before, "Finishing heats cannot collect admission or move gear")
+
+
 func check_admission():
 	prepare(85, 2)
 	check(shop.assign_demo() and shop.schedule_event("cup") and shop.open() and shop.save_to(path),
@@ -172,6 +198,7 @@ func check_admission():
 		"Cup cancels travel and held input")
 	check(scene.hud_builds == 1 and scene.hud.primary and scene.hud.primary.text == "Race a lap"
 		and not scene.hud.primary.disabled, "Build the usable race controls once")
+	check_broadcast(scene)
 	scene.free()
 	prerequisites()
 	host("qualifier", 16, 1000, 4, 1600)
