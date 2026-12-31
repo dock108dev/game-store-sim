@@ -18,6 +18,7 @@ var research_id := ""
 var supplier_filter := "All"
 var cash_note := 0
 var fold_gap := 14.0
+var pixels_per_point := 1.0
 const DOCK_WIDTH = 534
 const DOCK_MARGIN = 16
 var store
@@ -174,7 +175,7 @@ func activate(b: Button, cmd: String, arg: String):
 
 func target_size() -> float:
 	# Narrow viewports can shrink one canvas unit below one logical pixel.
-	return maxf(44,ceilf(44/get_global_transform_with_canvas().get_scale().x))
+	return maxf(44,ceilf(44*pixels_per_point/get_global_transform_with_canvas().get_scale().x))
 
 
 func button(node: Node, value: String, cmd: String, arg := "", highlight := false) -> Button:

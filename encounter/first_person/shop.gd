@@ -59,17 +59,22 @@ func _ready():
 		var document = JavaScriptBridge.get_interface("document")
 		page_listener = JavaScriptBridge.create_callback(page_visibility_changed)
 		document.addEventListener("visibilitychange",page_listener)
+		document.addEventListener("replaydisplaychange",page_listener)
+		if AudioServer.get_driver_name()=="Dummy":
+			hud.toast("Playing without sound this session.")
 		page_visibility_changed([])
 
 
 func _exit_tree():
 	if page_listener != null:
-		JavaScriptBridge.get_interface("document").removeEventListener("visibilitychange",page_listener)
+		var document = JavaScriptBridge.get_interface("document")
+		document.removeEventListener("visibilitychange",page_listener)
+		document.removeEventListener("replaydisplaychange",page_listener)
 
 
 # WKWebView can continue drawing without sending Godot an app focus event.
 func page_visibility_changed(_args):
-	set_page_hidden(JavaScriptBridge.get_interface("document").hidden)
+	set_page_hidden(JavaScriptBridge.eval("document.hidden || !!window.replayDisplayLost || !!window.replayHoldInput"))
 
 
 func set_page_hidden(hidden: bool):
@@ -183,9 +188,13 @@ func resize():
 	elif minf(area.size.x,area.size.y)>850 or OS.has_feature("mobile"):
 		scale_factor = minf(area.size.x/860.0,area.size.y/720.0) if ratio < 1.6 else area.size.y/(412.0 if OS.has_feature("mobile") else 720.0)
 	scale_factor = minf(scale_factor,minf(area.size.x/370,area.size.y/350))
-	# Keep touch targets large in web builds using CSS pixel dimensions.
-	if OS.has_feature("web") and touch and ratio>=.8:
-		scale_factor = minf(area.size.x/720,area.size.y/420)
+	if OS.has_feature("web") and touch:
+		# Godot sizes the canvas backing store in drawable pixels. Tap
+		# targets are measured in CSS pixels, including on Retina displays.
+		var css_width = JavaScriptBridge.eval("document.getElementById('canvas').clientWidth")
+		if css_width: hud.pixels_per_point = get_viewport().get_visible_rect().size.x / css_width
+		if ratio>=.8:
+			scale_factor = minf(area.size.x/720,area.size.y/420)
 	shop.camera.fov = clampf(76-ratio*6,64,80) if ratio>=.8 else 86
 	shop.frame_hand()
 	preview.resize(self)
@@ -262,6 +271,10 @@ func _notification(what):
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT:
 			paused = true
+			# Walking to the register can outlive the press that requested
+			# payment. Require fresh intent once the shop is visible again.
+			if pending and pending[0]=="sale":
+				cancel_walk()
 			sounds.update(true,true,false,0.0)
 			if preview.id:
 				preview.cancel(self)
