@@ -12,7 +12,7 @@ concurrency:
 jobs:
   chromium:
     if: contains(github.event.pull_request.body, '[browser-profile]')
-    runs-on: macos-26
+    runs-on: ${{ contains(github.event.pull_request.body, '[macos-15]') && 'macos-15' || 'macos-26' }}
     env:
       REPLAY_BASELINE: ${{ github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '1' || '0' }}
     timeout-minutes: 60

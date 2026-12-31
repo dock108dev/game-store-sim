@@ -36,7 +36,7 @@ jobs:
       matrix:
         suite: ${{ fromJSON(github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '["timing"]' || contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","gameplay","timing"]' || '["functional","gameplay"]') }}
     # Keep baseline and candidate on one host even when the ARM pool is full.
-    runs-on: ${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'macos-15-intel' || 'macos-26' }}
+    runs-on: ${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'macos-15-intel' || contains(github.event.pull_request.body, '[macos-15]') && 'macos-15' || 'macos-26' }}
     env:
       REPLAY_BASELINE: ${{ github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '1' || '0' }}
       SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS: ${{ contains(github.event.pull_request.body, '[simulator-uniforms]') && '1' || '0' }}
