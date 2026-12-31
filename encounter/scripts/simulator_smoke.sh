@@ -20,7 +20,13 @@ cp -R "$RUNNER_TEMP/shop/ReplayJunction/Images.xcassets" "$out/Sources/"
 "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" --headless --path encounter \
     --export-release "Shop Web" "$out/web/index.html"
 cd "$out"
-if ! command -v xcodegen >/dev/null; then HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen; fi
+# Use the universal binary. Homebrew may compile from source on hosted Macs.
+curl -fsSL --retry 2 --retry-all-errors --max-time 90 -o xcodegen.zip \
+    https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
+ditto -x -k xcodegen.zip "$RUNNER_TEMP"
+export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+xcodegen --version
 xcodegen generate
 bundle=org.example.replayjunction.smoke
 xcodebuild -quiet -project Duo.xcodeproj -scheme Duo -configuration Release \
@@ -34,21 +40,34 @@ xcrun lipo -archs "$app/Duo"
 echo "Booting selected Simulator"
 python3 - "$device" <<'PYBOOT'
 import subprocess, sys
-subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=180, check=True)
+subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=360, check=True)
 PYBOOT
 export SIMCTL_CHILD_OS_ACTIVITY_DT_MODE=YES
 xcrun simctl install "$device" "$app"
-xcrun simctl launch --stderr="$out/launch.log" "$device" "$bundle"
-for ((i=0; i<60; ++i)); do
-    if grep -q 'Replay Junction display ready' launch.log; then
-        sleep 8
-        grep 'Replay Junction' launch.log
-        if grep -q 'Replay Junction stopped' launch.log; then exit 1; fi
-        if [[ ${1:-} != timing ]]; then xcrun simctl io "$device" screenshot "$out/opening.png"; fi
-        exit 0
-    fi
-    if grep -q 'Replay Junction stopped' launch.log; then break; fi
-    sleep 1
-done
-tail -40 launch.log
-exit 1
+echo "installed=true" >> "$GITHUB_OUTPUT"
+suite=${1:-functional}
+observe() {
+    local log=$1
+    shift
+    xcrun simctl launch --terminate-running-process --stderr="$out/$log" "$device" "$bundle" "$@" || return 1
+    for ((i=0; i<75; ++i)); do
+        if grep -q 'Replay Junction display ready' "$log"; then
+            sleep 8
+            grep 'Replay Junction' "$log"
+            if grep -q 'Replay Junction stopped' "$log"; then return 1; fi
+            if [[ $suite != timing ]]; then xcrun simctl io "$device" screenshot "$out/opening.png" || return 1; fi
+            return 0
+        fi
+        if grep -q 'Replay Junction stopped' "$log"; then break; fi
+        sleep 1
+    done
+    grep -E 'Replay Junction|gpuProcessExited|WebContent process|GPU process' "$log" || tail -12 "$log"
+    return 1
+}
+if ! observe launch.log; then
+    # Preserve the first failure and distinguish a cold host or audio fault
+    # from a persistent graphics problem. Never count the retry as a pass.
+    echo "::error::Cold Simulator launch failed. Rechecking the same app."
+    observe retry.log || observe quiet.log --silent-diagnostic || true
+    exit 1
+fi

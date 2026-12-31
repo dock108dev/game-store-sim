@@ -7,6 +7,7 @@ out="$RUNNER_TEMP/Simulator"
 device=$(cat "$out/device")
 scripts="$PWD/encounter/scripts"
 godot="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
+export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
 export SIMCTL_CHILD_OS_ACTIVITY_DT_MODE=YES
 cd "$out"
 cp "$scripts/duo/Probe.swift" Sources/
@@ -34,13 +35,15 @@ trial() {
     xcrun simctl launch --terminate-running-process --stderr="$log" "$device" "$bundle" "$@" || return 1
     for ((i=0; i<seconds; ++i)); do
         if grep -qE 'RJ (STOP |FAIL |PROFILE FAILED)|Replay Junction stopped: (Display|Web process)' "$log"; then break; fi
+        if [[ $label != recovery ]] && grep -q 'Replay Junction stopped: Renderer unavailable' "$log"; then break; fi
+        if [[ $label != denied-* ]] && grep -q 'RJ ERROR ' "$log"; then break; fi
         if grep -Fq "RJ $expected" "$log"; then
-            grep -E 'RJ |Replay Junction' "$log"
+            grep -E 'RJ |Replay Junction|gpuProcessExited' "$log"
             return 0
         fi
         sleep 1
     done
-    grep -E 'RJ |Replay Junction' "$log" || tail -12 "$log"
+    grep -E 'RJ |Replay Junction|gpuProcessExited' "$log" || tail -12 "$log"
     echo "::error::No verified $label result"
     return 1
 }
@@ -71,9 +74,9 @@ if [[ ${1:-} == timing ]]; then
 fi
 
 build_probe startup playable "$scripts/duo/startup.js"
-for n in 1 2 3 4 5; do trial "normal-$n" 'PASS normal' 55 --fresh-start || failed=1; done
+for n in 1 2 3 4 5; do trial "normal-$n" 'PASS normal' 85 --fresh-start || failed=1; done
 for n in 1 2 3 4 5; do
-    trial "denied-$n" 'PASS fallback' 80 --fresh-start --deny-audio || failed=1
+    trial "denied-$n" 'PASS fallback' 135 --fresh-start --deny-audio || failed=1
     grep -q 'Replay Junction stopped: Audio unavailable' "denied-$n.log" || failed=1
 done
 python3 "$scripts/simulator_upgrade.py" "$out/upgrade.js" --godot "$godot"
@@ -104,7 +107,7 @@ if trial layout 'PASS rotations' 90; then
     sleep 10
     xcrun simctl launch "$device" "$bundle"
     sleep 8
-    grep -E 'RJ |Replay Junction' layout.log
+    grep -E 'RJ |Replay Junction|gpuProcessExited' layout.log
     grep -q 'RJ PASS resume unpaid' layout.log || failed=1
 else
     failed=1

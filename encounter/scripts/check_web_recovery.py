@@ -1,14 +1,55 @@
 #!/usr/bin/env python3
 """Exercise a held, unpaid charge across viewport, focus and WebGL loss."""
 import argparse
+from contextlib import contextmanager
 from pathlib import Path
+import subprocess
 import time
 
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
-from check_web_upgrade import KEY, frames, interact, launch, saved, serve
+from check_web_startup import KEY, READY, launch_flags
+from check_web_upgrade import frames, interact, saved, serve
 from simulator_upgrade import make_fixture
+
+
+@contextmanager
+def visible_context(chromium, executable, profile, headed):
+    # Playwright normally forces focus on every tab. Connect to our own
+    # fresh profile with no overrides so Chromium emits real visibility events.
+    command = [executable, f"--user-data-dir={profile.resolve()}", "--remote-debugging-port=0",
+               "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+               *launch_flags(headed)]
+    if not headed:
+        command.append("--headless")
+    active = profile / "DevToolsActivePort"
+    prior = active.read_text() if active.exists() else ""
+    with subprocess.Popen(command + ["about:blank"], stderr=subprocess.DEVNULL) as process:
+        try:
+            deadline = time.monotonic() + 35
+            while process.poll() is None and time.monotonic() < deadline:
+                contents = active.read_text() if active.exists() else ""
+                if contents != prior and len(contents.splitlines()) == 2:
+                    port, endpoint = contents.splitlines()
+                    break
+                time.sleep(.1)
+            else:
+                raise RuntimeError("Chromium did not publish a fresh debugging endpoint")
+            browser = chromium.connect_over_cdp(f"ws://127.0.0.1:{int(port)}{endpoint}", no_defaults=True)
+            context = browser.contexts[0]
+            page = context.pages[0]
+            page.set_viewport_size({"width": 720, "height": 420})
+            yield context
+            # Some Chromium policies restore the last active tab. Release
+            # this synthetic business before the next process opens it.
+            page.goto("about:blank")
+            browser.new_browser_cdp_session().send("Browser.close")
+        finally:
+            try:
+                process.wait(timeout=6)
+            except subprocess.TimeoutExpired:
+                process.terminate()
 
 
 def capture(page, directory, state):
@@ -22,7 +63,7 @@ def capture(page, directory, state):
         # charge coordinate if the rendered screen is missing.
         pixels = image.convert("RGB")
         for y in range(image.height - 8, 40, -3):
-            row = [x for x in range(image.width) if pixels.getpixel((x, y)) == (255, 209, 73)]
+            row = [x for x in range(image.width) if pixels.getpixel((x, y)) in ((255, 209, 73), (255, 214, 91))]
             if len(row) > 60:
                 return (row[0] + row[-1]) // 2, y - 15
     raise AssertionError("No highlighted action on " + state)
@@ -39,17 +80,21 @@ def verify(args, chromium, origin, prefix):
     profile = args.output / "profile"
     fixture = make_fixture(args.godot, closing=True)
 
-    def seed(page):
+    with visible_context(chromium, args.chromium, profile, args.headed) as context:
+        page = context.pages[0]
+        page.set_default_timeout(90000)
+        page.bring_to_front()
+        page.goto(origin + "/seed")
         page.evaluate("([k,v]) => localStorage.setItem(k,v)", [KEY, fixture])
-
-    def open_game(label, setup=None):
-        return launch(chromium, args, profile, origin, prefix, label, setup)
-
-    with open_game("opening", seed) as page:
+        page.goto(origin + prefix + "index.html")
+        page.wait_for_function(READY, arg=KEY)
+        frames(page, 4)
+        page.locator("canvas").focus()
         interact(page, 'd.customers["day1-00"].scanned === 1')
         for width, height in [(390, 844), (1024, 700), (390, 844), (844, 390)]:
             frames(page, 4)
-            point = capture(page, args.output, f"before-{width}-{height}")
+            previous = page.viewport_size
+            point = capture(page, args.output, f"from-{previous['width']}-to-{width}")
             page.mouse.move(*point)
             page.mouse.down()
             page.set_viewport_size({"width": width, "height": height})
@@ -61,12 +106,15 @@ def verify(args, chromium, origin, prefix):
         point = capture(page, args.output, "before-background")
         page.mouse.move(*point)
         page.mouse.down()
-        other = page.context.new_page()
+        with page.expect_popup() as opened:
+            page.evaluate("void window.open('about:blank', '_blank')")
+        other = opened.value
         other.bring_to_front()
         page.wait_for_function("document.hidden", polling=100)
         clock = saved(page)["clock"]
         time.sleep(9)
         assert saved(page)["clock"] == clock
+        print("Hidden 9s, saved clock unchanged", clock)
         page.bring_to_front()
         page.wait_for_function("!document.hidden")
         page.mouse.up()
@@ -107,7 +155,12 @@ def verify(args, chromium, origin, prefix):
         frames(page, 4)
         interact(page, "d.carried === '2'")
 
-    with open_game("continuation") as page:
+    with visible_context(chromium, args.chromium, profile, args.headed) as context:
+        page = context.pages[0]
+        page.bring_to_front()
+        page.goto(origin + prefix + "index.html")
+        page.wait_for_function(READY, arg=KEY, timeout=90000)
+        frames(page, 5)
         d = saved(page)
         assert d["day"] == 2 and d["cash"] == 9500 and d["carried"] == "2"
         assert len(d["items"]) == 5 and "1" not in d["items"]

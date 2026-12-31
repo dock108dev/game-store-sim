@@ -35,6 +35,7 @@ final class Shop: UIViewController, WKNavigationDelegate {
     private var web: WKWebView?
     private let curtain = UIButton(type: .system)
     private let quiet = UIButton(type: .system)
+    private var opening = false
     private var checking = false
     private var waitingForFrame = false
     private var missedProbe = false
@@ -128,6 +129,7 @@ final class Shop: UIViewController, WKNavigationDelegate {
         view.insertSubview(shop, belowSubview: curtain)
         fit(shop)
         web = shop
+        opening = true
         waitingForFrame = false
         checking = false
         deadline = Date().addingTimeInterval(30)
@@ -175,7 +177,9 @@ final class Shop: UIViewController, WKNavigationDelegate {
         // A GPU crash can leave a snapshot pending for several seconds.
         // Stop accepting taps on the first missed probe, before the retry timeout.
         guard !checking, !shop.isLoading else {
-            missedProbe = checking
+            // Invalidate any request that predates an input hold. While
+            // already covered, the first fresh read may itself take >1s.
+            if checking && curtain.isHidden { missedProbe = true }
             holdInput(shop)
             return
         }
@@ -203,7 +207,7 @@ final class Shop: UIViewController, WKNavigationDelegate {
                 self.checking = false
                 // A pre-hold snapshot can finish late. Only a fresh probe
                 // can restore input, and stale results never extend timeout.
-                guard !self.missedProbe else { return }
+                guard !self.missedProbe, Date() <= self.deadline else { return }
                 guard self.view.window?.windowScene?.activationState == .foregroundActive else { return }
                 guard let surface = image?.cgImage, self.visible(surface) else {
                     if self.curtain.isHidden {
@@ -212,6 +216,7 @@ final class Shop: UIViewController, WKNavigationDelegate {
                     self.holdInput(shop)
                     return
                 }
+                self.opening = false
                 if !self.curtain.isHidden { NSLog("Replay Junction display ready") }
                 if self.waitingForFrame {
                     self.waitingForFrame = false
@@ -272,6 +277,16 @@ final class Shop: UIViewController, WKNavigationDelegate {
             }
         }
         #endif
+    }
+
+    // Cold WebKit process launch and the subsequent WebAssembly boot
+    // are separate waits. Grant one more bounded interval only after the
+    // bundled document arrives, with input still covered.
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === web, opening else { return }
+        opening = false
+        deadline = Date().addingTimeInterval(30)
+        NSLog("Replay Junction document loaded at %@", NSStringFromCGSize(webView.bounds.size))
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

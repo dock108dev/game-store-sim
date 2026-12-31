@@ -30,7 +30,7 @@ import WebKit
         console.log = (...args) => {
             const line = args.join(" ");
             if (line.startsWith("RJ ")) report(line.slice(3));
-            else if (/^(BOUNDS|STOCK|CAPACITY|RECEIPT|READ |TAP |FRAME |WEEK |PROFILE|ROUTE|PROBE|REPORT|AUDIO|RUN |READY|CHECKPOINT|PASS |STOP )/.test(line))
+            else if (/^(REHYDRATE|BOUNDS|STOCK|CAPACITY|RECEIPT|READ |TAP |FRAME |WEEK |PROFILE|ROUTE|PROBE|REPORT|AUDIO|RUN |READY|CHECKPOINT|PASS |STOP )/.test(line))
                 report(line);
         };
         window.addEventListener("error", e => report("ERROR " + e.message));

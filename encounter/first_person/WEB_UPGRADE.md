@@ -11,11 +11,12 @@ python3 encounter/scripts/check_web_upgrade.py "$base_web" "$candidate_web" "$ne
   --engine "$godot" --chromium "$chromium" --capture
 ```
 
-The [check](../scripts/check_web_upgrade.py) probes the proposed PCK, then serves both exports on one temporary loopback origin with caching enabled. It keys the new directory by all nine file digests. It logs the manifests and the browser's transferred and decoded pack sizes. It checks the loaded resource paths, page errors, WebSockets and unexpected page requests. Browser-level background traffic is outside that observation.
+The [check](../scripts/check_web_upgrade.py) probes the proposed PCK, then serves both exports on one temporary loopback origin with caching enabled. It keys the new directory by all nine file digests. It logs the manifests and the browser's transferred and decoded pack sizes. It checks the loaded resource paths, page errors, WebSockets and unexpected page requests. Chromium may refresh the previous favicon on restart. The check allows that local GET only when the icons match byte for byte. Browser-level background traffic is outside that observation.
 
 1. Open the earlier writer’s synthetic queue on the baseline, scan Alex’s $20 Curb and keep the original v1 bytes. Expect $75 and six copies.
 2. Close Chromium and copy the entire profile to `before-upgrade`. Launch the candidate on the original test profile. Pay once, restart twice and compare inventory, service rights and receipts. Scan and charge the next $26 copy. Expect $121 and four copies.
 3. Restore a second copy of the prior profile to `rollback`. Verify the complete original local storage group before opening the baseline. Complete Alex’s charge there. The upgraded shop remains separate under `profile`. Keep the test profiles private.
+4. In a separate `storage` profile, start with a truncated primary and the unpaid scan as backup. Inject a read denial, restore access and confirm recovery. Check that the damaged bytes survive. Fill the real local storage quota and charge Alex. The saved shop should still show $75 until space is freed and **Retry save** records exactly one $20 receipt.
 
 For the six earlier save conversions, interrupted writes and old-reader rollback, run `python3 encounter/scripts/check_migration.py --engine "$godot"`. Keep the output of these model checks distinct from browser and Simulator results.
 

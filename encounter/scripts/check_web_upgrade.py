@@ -59,6 +59,8 @@ def serve(*builds):
             self.send_header("Cache-Control", "max-age=86400, immutable")
             self.end_headers()
             self.wfile.write(body)
+            if self.path == "/index.icon.png":
+                print("GET", self.path, 200, expected)
 
         def log_message(self, *args):
             pass
@@ -116,7 +118,7 @@ def interact(page, condition):
 
 
 @contextmanager
-def launch(chromium, args, profile, origin, prefix, label, setup=None):
+def launch(chromium, args, profile, origin, prefix, label, setup=None, *, same_icon=False):
     context = chromium.launch_persistent_context(
         profile, executable_path=args.chromium, viewport={"width": 720, "height": 420},
         headless=not args.headed, args=launch_flags(args.headed))
@@ -124,6 +126,10 @@ def launch(chromium, args, profile, origin, prefix, label, setup=None):
     page.set_default_timeout(90000)
     unexpected = []
     allowed = {origin + prefix + name for name in WEB_FILES} | {origin + "/seed"}
+    # Chromium may refresh the previous page's favicon on a profile restart.
+    # Only permit that same-origin GET when the two export icons match.
+    if same_icon:
+        allowed.add(origin + "/index.icon.png")
 
     def inspect(request):
         # Godot sets the window icon from a PNG blob owned by this document.
@@ -158,8 +164,88 @@ def launch(chromium, args, profile, origin, prefix, label, setup=None):
         context.close()
 
 
+def storage_failures(args, chromium, origin, prefix, unpaid):
+    """Refuse reads, recover a damaged primary and retry after quota exhaustion."""
+    broken = '{"truncated":'
+
+    def seed(page):
+        page.evaluate("""([key, broken, unpaid]) => {
+            localStorage.setItem(key, broken);
+            localStorage.setItem(key + '.bak', unpaid);
+        }""", [KEY, broken, unpaid])
+        # Only deny this origin's shop reads. Leave writes intact to catch a
+        # fallback starter shop overwriting the damaged save or its backup.
+        page.add_init_script("""{
+            const read = Storage.prototype.getItem;
+            window.denied = 0;
+            window.restoreReads = () => { Storage.prototype.getItem = read; };
+            Storage.prototype.getItem = function(key) {
+                if (key.startsWith(%s)) {
+                    window.denied++;
+                    throw new DOMException('Blocked', 'SecurityError');
+                }
+                return read.call(this, key);
+            };
+        }""" % json.dumps(KEY))
+
+    profile = args.output / "storage"
+    with launch(chromium, args, profile, origin, prefix, "retry", seed) as page:
+        def keys(*sequence):
+            for key in sequence:
+                page.keyboard.press(key)
+            frames(page, 3)
+
+        def capture(label):
+            if args.capture:
+                page.screenshot(path=args.output / (label + ".png"))
+
+        require(page.evaluate("window.denied > 0"), "Did not encounter blocked reads")
+        keys("e")
+        capture("denied")
+        page.evaluate("window.restoreReads()")
+        require(page.evaluate("() => ({...localStorage})") == {KEY: broken, KEY + ".bak": unpaid},
+                "Changed the shop while reads were unavailable")
+        keys("Tab", "Enter")  # Try again
+        capture("corrupt")
+        keys("Tab", "Tab", "Enter")  # Offer recovery
+        require(page.evaluate("k => localStorage.getItem(k)", KEY) == broken, "Recovered without consent")
+        keys("Tab", "Tab", "Enter")  # Confirm
+        require(page.evaluate("k => localStorage.getItem(k+'.damaged')", KEY) == broken,
+                "Lost damaged original")
+        require(ledger(page, 0)["customers"]["day1-00"]["scanned"] == 1, "Lost unpaid scan")
+
+        # Fill this disposable origin's real quota. Observe errors from the
+        # browser's own setItem without changing whether writes succeed.
+        page.evaluate("""key => {
+            let fill = '';
+            for (let n = 1 << 22; n; n >>= 1) {
+                const next = fill + 'x'.repeat(n);
+                try { localStorage.setItem('pressure', next); fill = next; }
+                catch (e) { if (e.name !== 'QuotaExceededError') throw e; }
+            }
+            const write = Storage.prototype.setItem;
+            Storage.prototype.setItem = function(k, v) {
+                try { return write.call(this, k, v); }
+                catch (e) {
+                    if (k === key && e.name === 'QuotaExceededError') window.rejected = JSON.parse(v);
+                    throw e;
+                }
+            };
+        }""", KEY)
+        keys("e")
+        page.wait_for_function("window.rejected?.cash === 9500")
+        ledger(page, 0)
+        keys("Escape")
+        capture("full")
+        page.evaluate("localStorage.removeItem('pressure')")
+        keys("Tab", "Tab", "Enter")  # Retry save without repeating payment
+        ledger(page, 1)
+        print("PASS denied reads, corrupt primary, real quota exhaustion and retry")
+
+
 def exercise(args, chromium, origin, prefixes, original):
     base, candidate = prefixes
+    same_icon = (args.base / "index.icon.png").read_bytes() == (args.candidate / "index.icon.png").read_bytes()
     profile = args.output / "profile"
     backup = args.output / "before-upgrade"
 
@@ -180,13 +266,13 @@ def exercise(args, chromium, origin, prefixes, original):
         pending.update(page.evaluate("() => ({...localStorage})"))
         require(pending.get(KEY + ".v1") == original, "Lost v1 backup on exit")
 
-    with launch(chromium, args, profile, origin, candidate, "upgrade", after_exit) as page:
+    with launch(chromium, args, profile, origin, candidate, "upgrade", after_exit, same_icon=same_icon) as page:
         require(ledger(page, 0)["items"] == unpaid["items"], "Stock changed on upgrade")
         require(saved(page)["customers"]["day1-00"]["scanned"] == 1, "Lost unpaid scan")
         interact(page, "d.sold === 1")
         paid = ledger(page, 1)
     for trial in (1, 2):
-        with launch(chromium, args, profile, origin, candidate, f"paid-{trial}") as page:
+        with launch(chromium, args, profile, origin, candidate, f"paid-{trial}", same_icon=same_icon) as page:
             current = ledger(page, 1)
             for field in ("items", "receipts", "service", "upgrades", "hold"):
                 require(paid[field] == current[field], f"Changed {field} on paid reopen")
@@ -207,6 +293,7 @@ def exercise(args, chromium, origin, prefixes, original):
         ledger(page, 0)
         interact(page, "d.sold === 1")
         ledger(page, 1)
+    storage_failures(args, chromium, origin, candidate, pending[KEY])
 
 
 def main():

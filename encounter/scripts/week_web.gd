@@ -185,9 +185,23 @@ func verify_save():
 		await restart()
 		await present()
 	var d = s.store.data
+	# Compare the exact full-precision bytes used by Store._commit before
+	# comparing both decoded copies. The live simulation clock has not
+	# passed through the JSON reader and can differ by a floating-point ULP.
+	var encoded = s.store._read(s.save_path)
+	if not reload_scene:
+		await need(encoded==JSON.stringify(d,"",false,true),"primary bytes "+str(d.day))
+	var expected = s.store._parse(encoded)
+	await need(expected and expected.cash==18500 and expected.day==d.day,"valid earned shop")
 	for i in 2:
 		var copy = Store.new()
-		await need(copy.load_from(s.save_path) and copy.data==d,"saved business "+str(d.day))
+		await need(copy.load_from(s.save_path) and copy.data==expected,"saved business "+str(d.day))
+	for key in d:
+		if d[key]==expected[key]: continue
+		print("REHYDRATE ",key," ",type_string(typeof(d[key]))," ",JSON.stringify(d[key],"",true,true),
+			" -> ",type_string(typeof(expected[key]))," ",JSON.stringify(expected[key],"",true,true))
+		await need(key=="clock" and d[key] is float and expected[key] is float
+			and absf(d[key]-expected[key])<1e-12,"restored "+key)
 	print("CHECKPOINT ",d.day," ",d.phase," ",d.cash," rent ",d.rent)
 	await frames(3)
 

@@ -25,6 +25,7 @@ def run(page, url, output):
             status: window.replayWeek,
             entries: window.replayWeekLog,
             checkpoints: window.replayWeekCheckpoints,
+            storage: {...localStorage},
             audio: observedAudio.map(c => [c.state, c.currentTime])
         })""")
         (output / "week.json").write_text(json.dumps(data, indent=2))

@@ -85,7 +85,7 @@ The simulator target packages the Shop Web export inside a local WKWebView. It l
 
 ### Recover a stalled simulator
 
-Keep the app installed. The simulator withholds taps until the Web export has started, WebGL has a context and the view shows a nonuniform frame. A startup timeout (30 seconds), later display stall, context loss or WebKit process failure opens the native retry screen. Tap the main message to reopen the same local save. If audio startup repeatedly times out, **Reopen without sound** bypasses Web Audio for this session only. The next ordinary launch tries sound again. Recovery depends on the last successful save. A timeout alone cannot identify an audio fault.
+Keep the app installed. The simulator withholds taps until the Web export has started, WebGL has a context and the view shows a nonuniform frame. A startup timeout (30 seconds for the document and a further 30 seconds for WebAssembly and the first visible frame), later display stall, context loss or WebKit process failure opens the native retry screen. Tap the main message to reopen the same local save. If audio startup repeatedly times out, **Reopen without sound** bypasses Web Audio for this session only. The next ordinary launch tries sound again. Recovery depends on the last successful save. A timeout alone cannot identify an audio fault.
 
 For [#57](https://github.com/dock108dev/game-store-sim/issues/57) use the same simulator binary on a conventional iPhone and Duo. On each, compare known healthy and unavailable host audio. Keep silent diagnostics separate. Use dedicated simulator businesses and preserve each installation.
 
