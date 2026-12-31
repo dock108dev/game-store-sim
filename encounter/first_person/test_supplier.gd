@@ -19,6 +19,11 @@ func run():
 	await click("page_Desk")
 	await click("page_Supplier")
 	var hud = s.hud
+	for command in ["visit","order","preview","upgrade","book","pick"]:
+		s.act(command,"unknown")
+		check(d == original and not s.pending and hud.page == "Supplier" and not s.preview.id,
+			"Reject stale " + command + " while keeping the current page")
+	await frames()
 	await view("supplier-all")
 	for group in ["GX","Arc","Gear","Zip"]:
 		var tab = button(hud,"filter_"+group)

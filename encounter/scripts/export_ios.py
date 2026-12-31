@@ -72,7 +72,7 @@ def check_manifest(path):
     reasons = {item['NSPrivacyAccessedAPIType']: set(item['NSPrivacyAccessedAPITypeReasons'])
                for item in manifest.get('NSPrivacyAccessedAPITypes', [])}
     if reasons != {
-            'NSPrivacyAccessedAPICategoryFileTimestamp': {'DDA9.1', 'C617.1'},
+            'NSPrivacyAccessedAPICategoryFileTimestamp': {'C617.1'},
             'NSPrivacyAccessedAPICategorySystemBootTime': {'35F9.1'},
             'NSPrivacyAccessedAPICategoryDiskSpace': {'E174.1', '85F4.1'}}:
         raise ValueError('Review changes to Godot required-reason declarations')

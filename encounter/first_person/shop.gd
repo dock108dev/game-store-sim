@@ -668,6 +668,7 @@ func act(cmd: String, arg: String):
 			if arg=="":
 				hud.show_page("Stock")
 				return
+			if not d.items.has(arg): return
 			var i = d.items[arg]
 			destination = "rack"+str(i.slot/8) if i.location=="shelf" else "box"
 		"to_bay":
@@ -696,6 +697,8 @@ func act(cmd: String, arg: String):
 			if arg!="empty" and not hud.count_at("shelf"):
 				hud.show_page("Open")
 				return
+	# A delayed tap can outlive its fixture. Keep the current page intact.
+	if destination and not shop.targets.has(destination): return
 	if destination and cmd != "visit" and shop.camera.position.distance_to(shop.targets[destination][0]) < .38:
 		destination = ""
 	if destination:
@@ -897,10 +900,11 @@ func dispatch(cmd: String, arg: String):
 				msg = "Order confirmed · "+HUD.money(d.cash)+" left"
 		"order":
 			ok = store.order(arg,1)
-			if ok and hud.page=="Review delivery": hud.show_page("Calendar")
 			keep = true
-			var arrival = "At receiving" if store.catalog[arg].release == d.day else "Arrives tomorrow"
-			msg = arrival+"  ·  "+HUD.money(d.cash)+" left"
+			if ok:
+				if hud.page=="Review delivery": hud.show_page("Calendar")
+				var arrival = "At receiving" if store.catalog[arg].release == d.day else "Arrives tomorrow"
+				msg = arrival+"  ·  "+HUD.money(d.cash)+" left"
 		"arrange":
 			ok = hud.page=="Floor plan" and store.arrange(hud.arrangement)
 			if ok:
@@ -990,13 +994,13 @@ func start_finch():
 
 
 func finch_result(score: int, source: Control):
-	if source != demo or store.needs_load(save_path): return
+	if not demo or source != demo or store.needs_load(save_path): return
 	if not store.record_finch(score): return
 	save_progress()
 
 
 func leave_finch(source: Control):
-	if source != demo: return
+	if not demo or source != demo: return
 	demo.queue_free()
 	demo = null
 	refresh()

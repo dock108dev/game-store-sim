@@ -44,7 +44,7 @@ class IOSPreflightTests(unittest.TestCase):
         manifest = self.output / 'PrivacyInfo.xcprivacy'
         api = [{'NSPrivacyAccessedAPIType': 'NSPrivacyAccessedAPICategory' + category,
                 'NSPrivacyAccessedAPITypeReasons': reasons} for category, reasons in [
-                    ('FileTimestamp', ['C617.1', 'DDA9.1']),
+                    ('FileTimestamp', ['C617.1']),
                     ('SystemBootTime', ['35F9.1']), ('DiskSpace', ['E174.1', '85F4.1'])]]
         baseline = {'NSPrivacyTracking': False, 'NSPrivacyAccessedAPITypes': api}
         project = 'PrivacyInfo.xcprivacy in Resources\n' * 2
