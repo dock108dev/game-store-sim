@@ -156,6 +156,32 @@ func _initialize():
 	call_deferred("check_admission")
 
 
+func check_spectator():
+	const League = preload("res://first_person/league.gd")
+	var shared := []
+	var fan := League.Fan.new(2,"",shared)
+	var reference := League.Fan.new(2,"",shared)
+	var legs := fan._hips.get_node_or_null("Surface") as MeshInstance3D
+	check(legs and legs.mesh in shared, "A stationary guest shares its planted stance")
+	for reduced in [false,true,false]:
+		fan.reduced_motion = reduced
+		reference.reduced_motion = reduced
+		for wave in [0.0,.34,1.0,.52,0.0]:
+			var cheer: float = 0.0 if reduced else wave
+			fan.watch(.075,cheer)
+			reference.pose(.075,false,false)
+			reference._head.rotation.x -= .24+.07*cheer
+			reference._arms[0].rotation.x -= 1.9*cheer
+			reference._forearms[0].rotation.x -= .86*cheer
+			var before := [reference._body,reference._head,reference._eyes]+reference._arms+reference._forearms
+			var after := [fan._body,fan._head,fan._eyes]+fan._arms+fan._forearms
+			for j in before.size():
+				check(before[j].transform.is_equal_approx(after[j].transform),
+					"Spectators keep their gaze, breathing, blinking and cheer")
+	fan.free()
+	reference.free()
+
+
 func check_broadcast(scene):
 	var league = scene.shop.league
 	var before = scene.store.data.duplicate(true)
@@ -167,6 +193,12 @@ func check_broadcast(scene):
 	var a = league._feeds[0]
 	var b = league._feeds[1]
 	check(a.get_viewport() != b.get_viewport(), "Each driver has a separate screen")
+	var overhead := []
+	for node in league.get_children():
+		if node is MeshInstance3D and node.mesh is QuadMesh and node.position.y > 2:
+			overhead.append(node.mesh.material.albedo_texture)
+	check(overhead.size() == 2 and a.get_viewport().get_texture() in overhead
+		and b.get_viewport().get_texture() in overhead, "Both live feeds above the crowd")
 	for heat in 2:
 		for i in 20: league._process(.1)
 		# The driver who brakes early trails at the start and wins at the line.
@@ -199,6 +231,7 @@ func check_admission():
 	check(scene.hud_builds == 1 and scene.hud.primary and scene.hud.primary.text == "Race a lap"
 		and not scene.hud.primary.disabled, "Build the usable race controls once")
 	check_broadcast(scene)
+	check_spectator()
 	scene.free()
 	prerequisites()
 	host("qualifier", 16, 1000, 4, 1600)

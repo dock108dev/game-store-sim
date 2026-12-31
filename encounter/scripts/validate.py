@@ -130,7 +130,7 @@ def main():
     if args.ci:
         for name in ['service', 'lap', 'intent', 'tray', 'operations', 'products', 'shop_audio', 'aftercare', 'month', 'floor_plan', 'allocation',
                      'handheld', 'turbo_finch', 'supplier', 'market', 'appraisal', 'appraisal_input',
-                     'provenance', 'collection', 'finance', 'market_replay', 'copy_marks', 'seller_memory', 'wrap_input']:
+                     'provenance', 'collection', 'finance', 'market_replay', 'copy_marks', 'seller_memory', 'wrap_input', 'referral']:
             run_check(work, output, 'first-person-' + name,
                       ['--headless', '--fixed-fps', '30', '--script', 'res://first_person/test_' + name + '.gd'])
         print(output)

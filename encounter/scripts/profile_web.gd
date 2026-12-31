@@ -9,6 +9,7 @@ class TimedShop extends "res://first_person/shop.gd":
 	var hud_us := PackedInt64Array()
 	var previous_draw := 0
 	var switch_us := -1
+	var initial_msaa := -1
 
 	func _enter_tree():
 		RenderingServer.frame_post_draw.connect(_watch_sampling)
@@ -21,6 +22,8 @@ class TimedShop extends "res://first_person/shop.gd":
 			RenderingServer.frame_post_draw.disconnect(_watch_sampling)
 			print("PROFILE FAILED missing shop lighting")
 			return
+		if initial_msaa < 0:
+			initial_msaa = get_viewport().msaa_3d
 		if get_viewport().msaa_3d == Viewport.MSAA_DISABLED:
 			if previous_draw: switch_us = now - previous_draw
 			RenderingServer.frame_post_draw.disconnect(_watch_sampling)
@@ -134,7 +137,7 @@ func run():
 		print("PROFILE OUTCOME ",JSON.stringify({"trial":n,"day":shop.day,
 			"receipts":shop.receipts.size(),"close_save_us":session.close_save_us,
 			"close_refresh_us":session.close_refresh_us,"close_hud_builds":session.close_hud_builds,
-			"switch_us":session.switch_us,
+			"switch_us":session.switch_us,"initial_msaa":session.initial_msaa,"final_msaa":root.msaa_3d,
 			"draw":distribution(submit_us),"hud":distribution(session.hud_us)}))
 		# Keep a visible intermission for WebKit's display watchdog.
 		var loading := ColorRect.new()
@@ -270,6 +273,6 @@ func sustained(seconds: int):
 		"checkout":frames(times.slice(checkout,split)), "shopping":frames(times.slice(0,checkout)),
 		"action_to_draw":distribution(responses), "draw":distribution(submit_us),
 		"overall":frames(times), "saves":distribution(saves), "hud":distribution(session.hud_us),
-		"switch_us":session.switch_us}
+		"switch_us":session.switch_us,"initial_msaa":session.initial_msaa,"final_msaa":root.msaa_3d}
 	print("PROFILE SUMMARY ",JSON.stringify(summary))
 	print("PROFILE COMPLETE")

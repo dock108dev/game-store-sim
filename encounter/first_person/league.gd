@@ -92,11 +92,13 @@ class Broadcast extends "res://first_person/demo.gd":
 
 class Fan extends "res://first_person/shopper.gd":
 	func watch(dt: float, cheer: float):
-		pose(dt,false,false)
+		_time += dt
+		var breath := _sway(0.0 if reduced_motion else 1.0,0.0)
 		_head.rotation.x -= .24 + .07*cheer
-		# Lift the upper arm and bend the elbow for a short fist pump.
-		_arms[0].rotation.x -= 1.9*cheer
-		_forearms[0].rotation.x -= .86*cheer
+		# Reset to the same relaxed arm angles as pose() before the fist pump.
+		_arms[0].rotation.x = .11 - 1.9*cheer
+		_forearms[0].rotation.x = -.31-.03*breath-.86*cheer
+		_forearms[1].rotation.x = -.31-.03*breath
 
 
 func build(attendance: int, two_booths: bool, final_round: bool):
@@ -106,6 +108,7 @@ func build(attendance: int, two_booths: bool, final_round: bool):
 	var start := Time.get_ticks_usec()
 	var art := Art.new(self)
 	var booths := [Interior.DEMO]
+	var broadcasts: Array[ViewportTexture] = []
 	if two_booths:
 		booths.append(Interior.SECOND_BOOTH)
 	for i in booths.size():
@@ -114,14 +117,14 @@ func build(attendance: int, two_booths: bool, final_round: bool):
 		var texture := _race(i)
 		build_us.feeds += Time.get_ticks_usec() - feed_start
 		_screen(texture, origin + Vector3(-.317,1.42,0), Vector2(.8,.56))
-		if i==0:
-			_marquee(art,texture,two_booths,final_round)
+		broadcasts.append(texture)
 		var light := OmniLight3D.new()
 		light.position = origin + Vector3(-.63,1.64,.24)
 		light.light_color = AQUA if i==0 else CORAL
 		light.light_energy = .52
 		light.omni_range = 1.95
 		_spectators.add_child(light)
+	_marquee(art,broadcasts,final_round)
 	if two_booths:
 		_feeds[0].rival = _feeds[1]
 		_feeds[1].rival = _feeds[0]
@@ -200,24 +203,34 @@ func _screen(texture: Texture2D, point: Vector3, size: Vector2):
 	add_child(screen)
 
 
-func _marquee(art, feed: Texture2D, two_booths: bool, final_round: bool):
+# The two booth monitors cannot both fit in the portrait opening view.
+# Mirror their existing textures above the crowd, without another render pass.
+func _marquee(art, feeds: Array[ViewportTexture], final_round: bool):
+	var two_booths := feeds.size() == 2
 	var title := "CURB CIRCUIT   /   TIME TRIALS"
 	if two_booths:
 		title = "GX   /   CUP FINAL" if final_round else "GX   /   LEAGUE NIGHT"
 	var accent := Art.YELLOW if final_round else AQUA
 	var center := Vector3(4.36,0,-1.72)
+	var size := Vector2(1.36,.956) if two_booths else Vector2(1.78,1.25)
+	var width := 3.13 if two_booths else 2.07
+	var screen_y := 2.52 if two_booths else 2.064
+	var title_y := screen_y + size.y*.5 + .231
 	art.at(center,-PI/2)
 	for side in [-1,1]:
 		art.box(Vector3(side*.68,3.22,0),Vector3(.036,.48,.036),Art.METAL)
-	art.box(Vector3(0,2.27,0),Vector3(2.07,1.77,.13),Art.INK)
-	art.box(Vector3(0,2.92,.07),Vector3(2.03,.36,.03),accent)
-	art.sign_text(Vector3(0,2.92,.09),title,.109,Art.INK,true)
-	_screen(feed,center+Vector3(-.07,2.064,0),Vector2(1.78,1.25))
+	art.box(Vector3(0,screen_y+.206,0),Vector3(width,size.y+.52,.13),Art.INK)
+	art.box(Vector3(0,title_y,.07),Vector3(width-.04,.36,.03),accent)
+	art.sign_text(Vector3(0,title_y,.09),title,.109,Art.INK,true)
+	for i in feeds.size():
+		var offset := (i-.5)*1.4 if two_booths else 0.0
+		_screen(feeds[i],center+Vector3(-.07,screen_y,offset),size)
+	var pitch := (size.y+.05)/20
 	for side in [-1,1]:
 		for step in 20:
-			art.box(Vector3(side*.955,1.45+.065*step,.071),Vector3(.064,.064,.01),
-					Art.WHITE if step%2 else Art.INK)
-		art.box(Vector3(side*.99,2.065,.071),Vector3(.018,1.29,.01),accent)
+			art.box(Vector3(side*(width*.5-.08),screen_y+pitch*(step-9.5),.071),
+					Vector3(.064,pitch-.001,.01),Art.WHITE if step%2 else Art.INK)
+		art.box(Vector3(side*(width*.5-.045),screen_y,.071),Vector3(.018,size.y+.04,.01),accent)
 
 
 func _process(delta: float):

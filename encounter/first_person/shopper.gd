@@ -146,7 +146,7 @@ func _init(appearance: int, customer := "", guest_meshes = null):
 		var thigh := _joint(_hips,_thighs,Vector3(.093*side,0,0))
 		var shin := _joint(thigh,_shins,Vector3(0,-LEG,0))
 		_joint(shin,_feet,Vector3(0,-LEG,0))
-	var joints := [_head,_eyes,_body]+_arms+_forearms+_grips+_thighs+_shins+_feet
+	var joints := [_head,_eyes,_body]+_arms+_forearms+_grips+[_hips]
 	if guest_meshes:
 		for i in joints.size():
 			var visual := MeshInstance3D.new()
@@ -160,13 +160,19 @@ func _init(appearance: int, customer := "", guest_meshes = null):
 		_shirt(appearance,skin,top,trim,denim,mat,width)
 		for i in 2:
 			_limbs(i,appearance,skin,top,trim,denim,mat)
-		if guest_meshes!=null:
-			for joint in joints:
-				guest_meshes.append(joint.get_node("Surface").mesh)
 	_grips[1].add_child(hand)
 	hand.position = Vector3(-.083, .048, .022)
 	hand.scale = Vector3.ONE/_height
 	pose(0, false, false)
+	if _guest and not guest_meshes:
+		# Drivers and spectators keep their feet planted all night. Batch
+		# the six stationary pieces per look after solving the resting pose.
+		var legs := Part.new(true)
+		for i in 2:
+			_event_jeans(i,denim,top,legs)
+		legs.mount(_hips,mat)
+		for joint in joints:
+			guest_meshes.append(joint.get_node("Surface").mesh)
 
 
 # Keep the skull, hair and ears static. Blinks and expression keys each
@@ -662,28 +668,29 @@ func _limbs(index: int, look: int, skin: Color, top: Color, trim: Color, denim: 
 	fingers.line(skin,Vector3(-side*.015,.016,-.009),Vector3(-side*.033,.042,-.004),.02,.013)
 	fingers.bead(skin,Vector3(-side*.033,.045,-.003),Vector3(.013,.016,.013))
 	fingers.mount(grip, mat)
-	if _guest:
-		_event_jeans(index,denim,top,mat)
-	else:
+	if not _guest:
 		_skate_jeans(index,denim,top,mat)
 
 
 # Racing guests stand in one spot. Use fewer rings for the pant cuffs
 # and keep the same colour blocking and tread height as the daily cast.
-func _event_jeans(index: int, denim: Color, top: Color, mat: Material):
+func _event_jeans(index: int, denim: Color, top: Color, legs: Part):
+	var joint := _thighs[index].transform
 	var jeans := Part.new(_guest)
 	jeans.shape(denim, [
 		[-.446, 0, 0], [-.429, .064, .068], [-.374, .084, .096], [-.24, .085, .093], [-.086, .094, .101],
 		[.017, .088, .084], [.04, 0, 0]
 	])
-	jeans.mount(_thighs[index],mat)
+	_merge_leg(legs,jeans,joint)
+	joint *= _shins[index].transform
 	var pants := Part.new(_guest)
 	pants.shape(denim, [
 		[-.397, 0, 0], [-.379, .089, .09], [-.333, .096, .094], [-.317, .085, .091],
 		[-.21, .079, .089], [-.04, .075, .084], [.013, .075, .085], [.044, 0, 0]
 	])
 	pants.shape(denim.lightened(.11), [[-.37, .093, .094], [-.338, .097, .096]])
-	pants.mount(_shins[index],mat)
+	_merge_leg(legs,pants,joint)
+	joint *= _feet[index].transform
 	var shoe := Part.new(_guest)
 	shoe.shape(INK, [[-.093, .074, .143, .05], [-.056, .079, .148, .05], [.014, .073, .084], [.031, 0, 0]], Vector3.ZERO, 12)
 	shoe.shape(top.darkened(.26),[[-.088,.08,.147,.05],[-.082,.081,.15,.05]],Vector3.ZERO,12)
@@ -692,7 +699,16 @@ func _event_jeans(index: int, denim: Color, top: Color, mat: Material):
 		shoe.line(CREAM, Vector3(-.032, -.01-(z-.077)*.6, z), Vector3(.032, -.01-(z-.077)*.6, z), .006)
 	for s in [-1, 1]:
 		shoe.line(top, Vector3(.077*s, -.052, .067), Vector3(.072*s, .003, .004), .011)
-	shoe.mount(_feet[index],mat)
+	_merge_leg(legs,shoe,joint)
+
+
+func _merge_leg(legs: Part, piece: Part, joint: Transform3D):
+	var first := legs.vertices.size()
+	legs.vertices.append_array(joint*piece.vertices)
+	legs.normals.append_array(Transform3D(joint.basis,Vector3.ZERO)*piece.normals)
+	legs.colors.append_array(piece.colors)
+	for index in piece.indices:
+		legs.indices.append(first+index)
 
 
 # Solve the upper arm and forearm in the vertical plane from shoulder to grip.
@@ -726,6 +742,18 @@ func _offset(wide: bool, depth: float, side: int) -> Vector3:
 	return Vector3(-grip if side else grip,.032,.031-depth/_height)
 
 
+# Stationary spectators keep their planted feet and empty hands.
+# Their breathing, gaze and blinking follow the same clock as shoppers.
+func _sway(motion: float, swing: float) -> float:
+	var breath := sin(_time*1.85)*motion
+	var idle := (1.0-_stride)*(1.0-_playing)
+	_body.rotation = Vector3(.045*_stride+.011*breath, swing*.106 + idle*.095*motion,
+		-.033*sin(_phase)*_stride*motion+.013*breath*idle)
+	_head.rotation = Vector3(.012*breath,.072*sin(_time*1.2)*motion-_body.rotation.y,0)
+	_eyes.scale.y = clampf(absf(fmod(_time, 3.87)-2.1)*15, .09, 1)
+	return breath
+
+
 func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact := false,
 		playing := false, restored := false, distance := 0.0, departure := 0.0):
 	react_to_price(maxf(0,departure)*.82,maxf(0,-departure))
@@ -756,13 +784,8 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 	var grip_x := absf(hand.position.x)
 	# Lift the hips over a planted foot, lower them as the other heel lands.
 	var swing := -cos(_phase)*_stride
-	var breath := sin(_time*1.85)*motion
-	var idle := (1.0-_stride)*(1.0-_playing)
 	_hips.position.y = _height*(HIP_HEIGHT-.044*_stride*pow(cos(_phase),2))
-	_body.rotation.y = swing*.106 + idle*.095*motion
-	_body.rotation.z = -.033*sin(_phase)*_stride*motion+.013*breath*idle
-	_body.rotation.x = .045*_stride+.011*breath
-	_head.rotation = Vector3(.012*breath,.072*sin(_time*1.2)*motion-_body.rotation.y,0)
+	var breath := _sway(motion,swing)
 	_head.rotation.x += (.41+.075*sin(_time*3.5)*motion)*_browse
 	_head.rotation.y += .29*cos(_time*2.8)*_browse*motion
 	_head.rotation.x += .18*_playing
@@ -780,7 +803,6 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 	# A nod as a paid copy changes hands, a glance away when leaving empty.
 	_head.rotation.x += .18*maxf(0,departure)*motion
 	_head.rotation.y += .3*minf(0,departure)*motion
-	_eyes.scale.y = clampf(absf(fmod(_time, 3.87)-2.1)*15, .09, 1)
 	for i in 2:
 		var sign_x := -1.0 if i == 0 else 1.0
 		var engaged := i==_support or two_hands or pad!=null

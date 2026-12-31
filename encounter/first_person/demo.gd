@@ -193,7 +193,6 @@ func _road(x: float, scale_at_z: float) -> Vector2:
 
 
 # Four-point canvas primitives let the renderer batch the road and rails.
-# The car body below still needs polygon triangulation.
 func _strip(x: float, width: float, near_z: float, far_z: float, color: Color):
 	draw_primitive([_road(x, near_z), _road(x+width, near_z), _road(x+width, far_z), _road(x, far_z)], [color], [])
 
@@ -279,15 +278,38 @@ func _city():
 						draw_rect(Rect2(x+width*.25, roof+row*8+3, width*.5, 2), GOLD if n%3 else Color("ed6498"))
 
 
-# All traffic and both broadcasts use the same lights in car coordinates.
-# Keep the 64-sided discs and their blend order in one reusable canvas mesh.
-static var _rear_lights: ArrayMesh
+# Both broadcasts and the playable kiosk share the six paint schemes.
+# Build each silhouette, trim and 64-sided light stack in original blend order
+# once. Steering, scale, player spoiler and boost remain live.
+static var _cars := {}
 
 
-static func _build_rear_lights() -> ArrayMesh:
+static func _build_car(paint: Color) -> ArrayMesh:
 	var points := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
+	var fill := func(polygon: PackedVector2Array, color: Color):
+		var first := points.size()
+		points.append_array(polygon)
+		for i in polygon.size():
+			colors.append(color)
+		for index in Geometry2D.triangulate_polygon(polygon):
+			indices.append(first+index)
+	var box := func(x: float, y: float, width: float, height: float, color: Color):
+		fill.call(PackedVector2Array([Vector2(x,y),Vector2(x+width,y),
+			Vector2(x+width,y+height),Vector2(x,y+height)]), color)
+	box.call(-61,-9,122,10,Color("101121ba"))
+	for side in [-1,1]:
+		box.call(47*side-10,-29,20,29,INK)
+	fill.call(PackedVector2Array([Vector2(-57,-12), Vector2(-58,-39), Vector2(-41,-43),
+		Vector2(-30,-62), Vector2(30,-62), Vector2(41,-43), Vector2(58,-39), Vector2(57,-12)]), paint)
+	fill.call(PackedVector2Array([Vector2(-37,-43), Vector2(-28,-59),
+		Vector2(28,-59), Vector2(37,-43)]), Color("212448"))
+	box.call(-26,-58.5,52,3,Color("c080ae"))
+	box.call(-56,-38,112,18,INK)
+	box.call(-54,-17,108,8,paint.darkened(.35))
+	box.call(-15,-30,30,13,WHITE)
+	box.call(-11,-27,22,6,INK)
 	var disc := func(center: Vector2, radius: float, color: Color):
 		var first := points.size()
 		for i in 64:
@@ -319,20 +341,9 @@ func _car(point: Vector2, p: float, paint: Color, player: bool):
 	var s := lane_width*.006*p
 	var tilt := (lane-target)*.052 if player else 0.0
 	draw_set_transform(point, tilt, Vector2.ONE*s)
-	draw_rect(Rect2(-61, -9, 122, 10), Color("101121ba"))
-	for side in [-1,1]:
-		draw_rect(Rect2(47*side-10, -29, 20, 29), INK)
-	draw_colored_polygon([Vector2(-57,-12), Vector2(-58,-39), Vector2(-41,-43),
-		Vector2(-30,-62), Vector2(30,-62), Vector2(41,-43), Vector2(58,-39), Vector2(57,-12)], paint)
-	draw_colored_polygon([Vector2(-37,-43), Vector2(-28,-59), Vector2(28,-59), Vector2(37,-43)], Color("212448"))
-	draw_line(Vector2(-26,-57), Vector2(26,-57), Color("c080ae"), 3)
-	draw_rect(Rect2(-56,-38,112,18), INK)
-	draw_rect(Rect2(-54,-17,108,8), paint.darkened(.35))
-	draw_rect(Rect2(-15,-30,30,13), WHITE)
-	draw_rect(Rect2(-11,-27,22,6), INK)
-	if not _rear_lights:
-		_rear_lights = _build_rear_lights()
-	draw_mesh(_rear_lights,null)
+	if not _cars.has(paint):
+		_cars[paint] = _build_car(paint)
+	draw_mesh(_cars[paint], null)
 	if player:
 		for side in [-1,1]:
 			if race == Race.RUNNING and boost_left > 0:

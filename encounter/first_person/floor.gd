@@ -45,12 +45,25 @@ var overheads: Array[Light3D] = []
 # A software WebGL renderer can spend much of a frame resolving 3D MSAA.
 # Check consecutive active draws only, ignoring startup and interruptions.
 class WebFrameBudget:
+	const REDUCED_MSAA := &"_replay_reduced_msaa"
+
 	var previous_draw := -1
 	var previous_us := 0
 	var warmup := 5
 	var samples := 0
 	var late := 0
 	var reduced := false
+
+	# Scene replacement keeps the viewport. Re-enabling MSAA there
+	# needlessly rebuilds a framebuffer already known to miss budget.
+	static func start_sampling(target: Viewport, simulator: bool) -> bool:
+		var sample := not simulator and not target.has_meta(REDUCED_MSAA)
+		target.msaa_3d = Viewport.MSAA_2X if sample else Viewport.MSAA_DISABLED
+		return sample
+
+	static func reduce_sampling(target: Viewport):
+		target.set_meta(REDUCED_MSAA,true)
+		target.msaa_3d = Viewport.MSAA_DISABLED
 
 	func observe(active: bool, frame: int, now_us: int) -> bool:
 		if reduced:
@@ -86,7 +99,7 @@ func _web_draw():
 	if _web_budget.observe(active,Engine.get_process_frames(),Time.get_ticks_usec()):
 		# Leave the HUD, render resolution and both live screens unchanged.
 		RenderingServer.frame_post_draw.disconnect(_web_draw)
-		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+		WebFrameBudget.reduce_sampling(get_viewport())
 
 
 func _ready():
@@ -101,8 +114,8 @@ func _ready():
 	# adaptive sampler has any evidence. Avoid its multisample allocation.
 	# The Web bridge returns integer 0 or 1 for a JS Boolean.
 	var simulator := OS.has_feature("web") and bool(JavaScriptBridge.eval("window.replaySimulator === true"))
-	get_viewport().msaa_3d = Viewport.MSAA_DISABLED if simulator else Viewport.MSAA_2X
-	if OS.has_feature("web") and not simulator:
+	var sample := WebFrameBudget.start_sampling(get_viewport(),simulator)
+	if OS.has_feature("web") and sample:
 		_web_budget = WebFrameBudget.new()
 		RenderingServer.frame_post_draw.connect(_web_draw)
 	var env = Environment.new()
