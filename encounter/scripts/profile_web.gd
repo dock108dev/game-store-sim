@@ -48,11 +48,66 @@ class TimedShop extends "res://first_person/shop.gd":
 		hud_us.append(Time.get_ticks_usec() - begin)
 
 
+var probe
+var phase := "startup"
+var pre_draw := 0
+var submit_us := PackedInt64Array()
+
+
+func before_draw():
+	pre_draw = Time.get_ticks_usec()
+
+
+func after_draw():
+	if probe.active:
+		submit_us.append(Time.get_ticks_usec() - pre_draw)
+
+
+func before_entry():
+	print("PROFILE PRE-ENTRY ",probe.snapshot())
+
+
+func after_entry(result: Dictionary, start: int):
+	result.until_pre_draw_us = pre_draw - start
+	result.draw_us = start + result.entry_us - pre_draw
+	print("PROFILE ENTRY ",probe.snapshot())
+
+
+func interruption() -> String:
+	if session.failed_save:
+		return "persistence failure"
+	if probe.fault:
+		return "unexpected lifecycle transition: " + str(probe.fault)
+	if session.page_hidden:
+		return "rendering unavailable or interrupted"
+	if session.paused:
+		return "simulation paused"
+	if not root.has_focus():
+		return "lost focus"
+	return ""
+
+
+func await_input() -> bool:
+	# The native snapshot can arrive later than the first Godot draw.
+	# Never resume a paused game here. Wait for the host to restore it.
+	var deadline := Time.get_ticks_usec() + 30 * SECOND
+	while not probe.ready() or interruption():
+		if session.failed_save or Time.get_ticks_usec() >= deadline:
+			return false
+		await RenderingServer.frame_post_draw
+	print("PROFILE READY ",Time.get_ticks_usec()," us ",probe.snapshot())
+	probe.active = true
+	return true
+
+
 # Test export only. Never overwrite a business on the wrong origin.
 func run():
 	var storage := Store.new()
 	if not await storage.acquire_web() or JavaScriptBridge.eval("localStorage.length") != 0:
 		return fail("Use a fresh isolated browser profile or simulator identity.")
+	probe = JavaScriptBridge.get_interface("window").profileProbe
+	RenderingServer.frame_pre_draw.connect(before_draw)
+	RenderingServer.frame_post_draw.connect(after_draw)
 	var config = JavaScriptBridge.get_interface("window").profileConfig
 	print("PROFILE START ",Engine.get_version_info().string," ",OS.get_name()," ",root.size," ",RenderingServer.get_video_adapter_name())
 	if config.mode == "busy":
@@ -61,13 +116,16 @@ func run():
 	var original: String = config.earned
 	var previous := ""
 	for n in 6:
+		phase = "earned-" + str(n)
+		submit_us.clear()
 		session = TimedShop.new()
 		if previous and storage._web("") != previous:
 			return fail("Profile changed between trials.")
 		if not storage._write(session.save_path, "", original):
 			return fail("Cannot seed earned checkpoint.")
-		if not await measure_controls(n, true):
+		if not await measure_controls(n, true) or interruption():
 			return fail("Earned trial failed " + str(n))
+		probe.active = false
 		previous = storage._web("")
 		var shop = JSON.parse_string(previous)
 		if shop.day != 67 or shop.receipts.size()!=1:
@@ -76,7 +134,7 @@ func run():
 			"receipts":shop.receipts.size(),"close_save_us":session.close_save_us,
 			"close_refresh_us":session.close_refresh_us,"close_hud_builds":session.close_hud_builds,
 			"switch_us":session.switch_us,
-			"hud":distribution(session.hud_us)}))
+			"draw":distribution(submit_us),"hud":distribution(session.hud_us)}))
 		# Keep a visible intermission for WebKit's display watchdog.
 		var loading := ColorRect.new()
 		loading.size = Vector2(root.size.x,root.size.y/2)
@@ -92,6 +150,12 @@ func run():
 
 
 func fail(reason: String):
+	if session and probe != null:
+		print("PROFILE DIVERGENCE ",JSON.stringify({"phase":phase,"us":Time.get_ticks_usec(),
+			"fault":interruption(),"focus":root.has_focus(),"paused":session.paused,
+			"hidden":session.page_hidden,"failed_save":session.failed_save,
+			"viewport":str(root.size),"frame":Engine.get_process_frames(),
+			"host":JSON.parse_string(probe.snapshot())}))
 	print("PROFILE FAILED ", reason)
 	push_error(reason)
 
@@ -108,6 +172,11 @@ func sustained(seconds: int):
 		return fail("Wrong starting shop.")
 	print("PROFILE SHOP ",Time.get_ticks_usec()-t, " us")
 	for i in 5: await RenderingServer.frame_post_draw
+	if not await await_input():
+		return fail("Could not establish active shop")
+	phase = "store"
+	var checkout := -1
+	var responses := PackedInt64Array()
 	var times := PackedInt64Array()
 	var split := -1
 	var next_walk := 8 * SECOND
@@ -121,27 +190,34 @@ func sustained(seconds: int):
 	var transition := -1
 	while previous-start<duration:
 		var elapsed := previous-start
-		if session.paused or session.failed_save or not root.has_focus():
-			return fail("Focus or save failure.")
+		var failure := interruption()
+		if failure:
+			return fail(failure)
 		if not interrupted and elapsed >= duration/4:
 			# Exercise the same pause/resume handler as visibilitychange.
-			# Count neither pause nor resumption in active frame times.
+			# Exclude only the planned pause. Include the first resumed draw.
+			probe.active = false
 			var clock = d.clock
 			session.set_page_hidden(true)
+			if session.failed_save: return fail("Pause checkpoint failed")
+			probe.active = true
 			while Time.get_ticks_usec() - previous < 2*SECOND:
 				await RenderingServer.frame_post_draw
 			if not session.paused or d.clock!=clock:
 				return fail("Clock advanced during interruption.")
-			session.set_page_hidden(false)
-			await RenderingServer.frame_post_draw
 			var pause := Time.get_ticks_usec() - previous
+			session.set_page_hidden(false)
 			print("PROFILE PAUSE ",pause," us")
 			start += pause
 			previous += pause
 			interrupted = true
 			continue
+		var action := 0
 		if transition<0 and elapsed>=duration/2:
 			transition = elapsed
+			phase = "checkout"
+			checkout = times.size()
+			action = Time.get_ticks_usec()
 			session.dispatch("close","")
 		if transition<0 and elapsed>=next_walk:
 			session.shop.travel(stops[stop%stops.size()])
@@ -151,10 +227,13 @@ func sustained(seconds: int):
 			var id: String = d.queue.front()
 			var buyer: Dictionary = d.customers[id]
 			if buyer.settled:
+				action = Time.get_ticks_usec()
 				session.dispatch("sale" if session.scan_ready() else "scan", id)
+		if session.failed_save: return fail("Action checkpoint failed")
 		if session.shop.league and split<0:
 			if d.receipts.size()!=3 or session.shop.league.positions.size()!=12 or session.shop.league._feeds.size()!=2:
 				return fail("Wrong service or race workload.")
+			phase = "cup"
 			split = times.size()
 			print("PROFILE HANDOFF ",elapsed-transition," us")
 			next_save = elapsed
@@ -163,12 +242,15 @@ func sustained(seconds: int):
 			session.save_progress()
 			saves.append(Time.get_ticks_usec()-sample_start)
 			var point := budget()
+			point.phase = phase
 			point.elapsed_us = elapsed
 			point.save_us = saves[-1]
 			point.queue = d.queue.size()
 			point.stock = d.items.size()
 			point.allocated = d.demo.size()
 			point.racers = 12 if session.shop.league else 0
+			if session.shop.league:
+				point.feed_distances = session.shop.league._feeds.map(func(feed): return feed.distance)
 			point.process_seconds = Performance.get_monitor(Performance.TIME_PROCESS)
 			print("PROFILE SAMPLE ",JSON.stringify(point))
 			if session.failed_save or point.stock<32 or point.allocated!=4:
@@ -176,11 +258,16 @@ func sustained(seconds: int):
 			next_save = elapsed+10*SECOND
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
+		if action: responses.append(now-action)
 		times.append(now-previous)
 		previous = now
-	if split<=0 or split>=times.size() or not session.shop.league.is_processing():
+	if interruption(): return fail(interruption())
+	probe.active = false
+	if checkout<=0 or split<=checkout or split>=times.size() or not session.shop.league.is_processing():
 		return fail("Insufficient frames.")
 	var summary := {"store":frames(times.slice(0,split)), "cup":frames(times.slice(split)),
+		"checkout":frames(times.slice(checkout,split)), "shopping":frames(times.slice(0,checkout)),
+		"action_to_draw":distribution(responses), "draw":distribution(submit_us),
 		"overall":frames(times), "saves":distribution(saves), "hud":distribution(session.hud_us),
 		"switch_us":session.switch_us}
 	print("PROFILE SUMMARY ",JSON.stringify(summary))
