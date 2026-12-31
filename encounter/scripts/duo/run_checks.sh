@@ -61,6 +61,12 @@ trial() {
         if [[ $label == cup && ! -e "$out/frames/race.png" ]] && grep -q 'RJ CUP running' "$log"; then
             xcrun simctl io "$device" screenshot "$out/frames/race.png" || return 1
         fi
+        if [[ $label == cup && ! -e "$out/frames/progress.png" ]] && grep -q 'RJ CUP progress' "$log"; then
+            xcrun simctl io "$device" screenshot "$out/frames/progress.png" || return 1
+        fi
+        if [[ $label == cup-sale && ! -e "$out/frames/scanned.png" ]] && grep -q 'RJ CUP Kit unpaid' "$log"; then
+            xcrun simctl io "$device" screenshot "$out/frames/scanned.png" || return 1
+        fi
         sleep 1
     done
     grep -E 'RJ |Replay Junction|gpuProcessExited' "$log" || tail -12 "$log"
@@ -191,7 +197,9 @@ PYCUP
     week_trial() {
         local name=$1 expected=$2
         shift 2
-        python3 "$scripts/export_week.py" "$out/$name" --godot "$godot" --skip-idle-draws "$@"
+        # Keep drawing while the native watchdog holds input. With idle
+        # drawing disabled a held driver may never present a fresh frame.
+        python3 "$scripts/export_week.py" "$out/$name" --godot "$godot" "$@"
         build_probe "$name" "$out/$name"
         trial "$name" "$expected" 600 || failed=1
     }
@@ -271,7 +279,10 @@ if trial layout 'PASS rotations' 90; then
     xcrun simctl launch "$device" com.apple.Preferences
     sleep 10
     xcrun simctl launch "$device" "$bundle"
-    sleep 8
+    for ((i=0; i<30; ++i)); do
+        if grep -qE 'RJ (PASS resume unpaid|FAIL )' layout.log; then break; fi
+        sleep 1
+    done
     grep -E 'RJ |Replay Junction|gpuProcessExited' layout.log
     grep -q 'RJ PASS resume unpaid' layout.log || failed=1
 else

@@ -37,13 +37,23 @@
             await frame();
             unpaid();
         }
+        const mixer = outputs[0];
+        await waitFor(() => mixer && mixer.state === 'running' && mixer.currentTime > 0);
         let hidden = false;
         document.addEventListener('visibilitychange', () => {
-            if (document.hidden) hidden = true;
-            else if (hidden) waitFor(() => !window.replayHoldInput).then(() => {
-                unpaid();
-                report('PASS resume unpaid');
-            }).catch(fail);
+            if (document.hidden) {
+                hidden = true;
+                report('background audio ' + JSON.stringify([mixer.state, mixer.currentTime]));
+            } else if (hidden) {
+                hidden = false;
+                const before = mixer.currentTime;
+                waitFor(() => !window.replayHoldInput && mixer.state === 'running' && mixer.currentTime > before)
+                    .then(() => {
+                        unpaid();
+                        if (outputs.length !== 1 || outputs[0] !== mixer) throw new Error('mixer replaced');
+                        report('PASS resume unpaid, audio ' + before + ' -> ' + mixer.currentTime);
+                    }).catch(fail);
+            }
         });
         report('PASS rotations');
     }

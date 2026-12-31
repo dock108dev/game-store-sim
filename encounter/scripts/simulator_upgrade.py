@@ -28,6 +28,8 @@ func _initialize():
         assert(shop.data.queue == ["day1-00", "day1-01", "day1-02"])
     if OS.get_cmdline_user_args()[1] == "scanned":
         assert(shop.scan("day1-00"))
+    if OS.get_cmdline_user_args()[1] == "open":
+        shop.data.settings.mute = true
     assert(shop.save_to(OS.get_cmdline_user_args()[0]))
     print("PASS queue")
     quit()

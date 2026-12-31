@@ -59,7 +59,12 @@
         await waitFor(d => d.phase === 'closing', 'cup start');
         await visible();
         report('CUP running');
-        await frames(24);
+        // This is the functional run. Give simctl time to capture two
+        // different points in the live race before advancing to the report.
+        const start = performance.now();
+        await waitFor(() => performance.now() - start >= 5000, 'first race capture');
+        report('CUP progress');
+        await waitFor(() => performance.now() - start >= 10500, 'second race capture');
         check(read().cash === 8520 && !read().event_done, 'paid before Finish');
         // The right-hand action is Finish, not the optional lap.
         await tap(305, height - 36);
@@ -119,6 +124,9 @@
         check(unpaid.cash === 16920 && !unpaid.receipts.length &&
               unpaid.items['184'].location === 'customer', 'scan moved cash or lost copy');
         report('CUP Kit unpaid $27, #184');
+        const scannedAt = performance.now();
+        await waitFor(() => performance.now() - scannedAt >= 5000, 'unpaid capture');
+        check(read().cash === 16920 && !read().receipts.length, 'paid during capture');
         await interact();
         await waitFor(d => d.receipts.length === 1, 'charge');
         await visible();

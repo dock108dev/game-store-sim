@@ -11,6 +11,7 @@
 
     function reconcile(sold, scanned) {
         const d = read();
+        check(d.settings.mute === true, 'Saved mute lost');
         check(d.day === 1 && d.seed === initial.seed, 'Wrong shop');
         check(d.cash === [7500, 9500, 12100][sold], 'Wrong till');
         check(d.sold === sold && d.receipts.length === sold, 'Receipt count changed');
@@ -73,7 +74,7 @@
         if (trial >= 5) reconcile(2, 0);
         const d = read();
         localStorage.setItem(marker, String(trial));
-        console.log('RJ PASS ' + trial + ' cash=' + d.cash + ' sold=' + d.sold);
+        console.log('RJ PASS ' + trial + ' cash=' + d.cash + ' sold=' + d.sold + ' mute=' + d.settings.mute);
     }
 
     try {

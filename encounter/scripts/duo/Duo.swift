@@ -122,6 +122,25 @@ final class Shop: UIViewController, WKNavigationDelegate {
         // between native probes. A lost context is never reused.
         config.userContentController.addUserScript(WKUserScript(source: """
             window.replaySimulator = true;
+            // WebKit can create the mixer in a suspended state, or interrupt
+            // it during backgrounding. Reuse Godot's context after a verified
+            // foreground frame. Never create a second mixer or alter mute.
+            if (window.AudioContext) {
+                let output;
+                window.AudioContext = new Proxy(window.AudioContext, {
+                    construct(type, args, target) {
+                        output = Reflect.construct(type, args, target);
+                        return output;
+                    }
+                });
+                window.replayResumeOutput = () => {
+                    if (output && ['suspended','interrupted'].includes(output.state)) {
+                        // A gesture may still be required. Leave the live shop
+                        // intact so Godot can retry on the next interaction.
+                        output.resume().catch(() => console.warn('Replay Junction audio still suspended'));
+                    }
+                };
+            }
             window.addEventListener('webglcontextlost', () => {
                 window.replayDisplayLost = true;
                 document.dispatchEvent(new Event('replaydisplaychange'));
@@ -236,7 +255,10 @@ final class Shop: UIViewController, WKNavigationDelegate {
                     return
                 }
                 self.opening = false
-                if !self.curtain.isHidden { NSLog("Replay Junction display ready") }
+                if !self.curtain.isHidden {
+                    NSLog("Replay Junction display ready")
+                    shop.evaluateJavaScript("window.replayResumeOutput?.()")
+                }
                 if self.waitingForFrame {
                     self.waitingForFrame = false
                     shop.evaluateJavaScript("""
