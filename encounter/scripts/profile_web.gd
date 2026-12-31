@@ -16,8 +16,8 @@ class TimedShop extends "res://first_person/shop.gd":
 		# Registered before the floor. The first interval with MSAA off
 		# includes the cost of changing the framebuffer.
 		var now := Time.get_ticks_usec()
-		if previous_draw and get_viewport().msaa_3d == Viewport.MSAA_DISABLED:
-			switch_us = now - previous_draw
+		if get_viewport().msaa_3d == Viewport.MSAA_DISABLED:
+			if previous_draw: switch_us = now - previous_draw
 			RenderingServer.frame_post_draw.disconnect(_watch_sampling)
 		previous_draw = now
 

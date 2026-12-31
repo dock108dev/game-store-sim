@@ -4,12 +4,20 @@ set -euo pipefail
 : "${RUNNER_TEMP:?Requires an isolated CI runner}"
 out="$RUNNER_TEMP/Simulator"
 device="$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
-phones = [(d["name"], d["udid"]) for runtime, ds in json.load(sys.stdin)["devices"].items()
+import json, sys, platform
+phones = [(runtime, d["name"], d["udid"]) for runtime, ds in json.load(sys.stdin)["devices"].items()
           if ".iOS-" in runtime for d in ds if d["name"].startswith("iPhone")]
 if not phones:
     sys.exit("No installed iPhone simulator")
-print(next((uid for name, uid in phones if "Duo" in name), phones[-1][1]))
+def priority(phone):
+    runtime, name, _ = phone
+    version = tuple(map(int, runtime.split("iOS-")[-1].split("-")))
+    # Exercise a different WebKit generation on the Intel comparison host.
+    series = 18 if platform.machine() == "x86_64" else 26
+    return ("Duo" in name, version[0] == series, version, name in ("iPhone 17", "iPhone 16"), name)
+runtime, name, uid = max(phones, key=priority)
+print(runtime, name, file=sys.stderr)
+print(uid)
 ')"
 xcrun simctl list devices available | grep -F "$device"
 mkdir -p "$out/Sources" "$out/web"
