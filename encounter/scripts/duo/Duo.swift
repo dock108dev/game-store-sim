@@ -110,6 +110,7 @@ final class Shop: UIViewController, WKNavigationDelegate {
         // Stop dispatch in the page immediately on a WebGL loss, even
         // between native probes. A lost context is never reused.
         config.userContentController.addUserScript(WKUserScript(source: """
+            window.replaySimulator = true;
             window.addEventListener('webglcontextlost', () => {
                 window.replayDisplayLost = true;
                 document.dispatchEvent(new Event('replaydisplaychange'));

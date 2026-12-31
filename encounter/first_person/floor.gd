@@ -97,8 +97,11 @@ func _ready():
 	camera.position = HOME
 	camera.rotation = initial_angle
 	camera.fov = 66
-	get_viewport().msaa_3d = Viewport.MSAA_2X
-	if OS.has_feature("web"):
+	# A Simulator can lose WebGL on the very first draw, before the
+	# adaptive sampler has any evidence. Avoid its multisample allocation.
+	var simulator: bool = OS.has_feature("web") and JavaScriptBridge.eval("window.replaySimulator === true") == true
+	get_viewport().msaa_3d = Viewport.MSAA_DISABLED if simulator else Viewport.MSAA_2X
+	if OS.has_feature("web") and not simulator:
 		_web_budget = WebFrameBudget.new()
 		RenderingServer.frame_post_draw.connect(_web_draw)
 	var env = Environment.new()

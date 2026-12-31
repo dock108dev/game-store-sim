@@ -112,6 +112,23 @@ if [[ ${1:-} == timing ]]; then
 fi
 
 build_probe startup playable "$scripts/duo/startup.js"
+if [[ -e "$out/launch-failed" ]]; then
+    # Separate diagnostic launch. Do not instrument the startup or timing trials.
+    trial trace 'PASS normal' 85 --fresh-start --trace-gl || true
+    python3 - <<'PYCRASH'
+from pathlib import Path
+import json
+for path in sorted((Path.home() / 'Library/Logs/DiagnosticReports').glob('*WebKit*GPU*.ips'))[-2:]:
+    try:
+        crash = json.loads(path.read_text().split('\n', 1)[1])
+        print("GPU exception", crash.get("exception", {}).get("type"), crash.get("termination", {}).get("namespace"))
+        for thread in crash.get("threads", []):
+            if thread.get("triggered"):
+                print("GPU stack", [frame.get("symbol") for frame in thread["frames"][:16]])
+    except (ValueError, IndexError, OSError, KeyError):
+        print("GPU report unavailable")
+PYCRASH
+fi
 for n in 1 2 3 4 5; do trial "normal-$n" 'PASS normal' 85 --fresh-start || failed=1; done
 for n in 1 2 3 4 5; do
     trial "denied-$n" 'PASS fallback' 135 --fresh-start --deny-audio || failed=1

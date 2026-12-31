@@ -55,6 +55,23 @@ import WebKit
                 drawable: [e.target.width, e.target.height], scale: devicePixelRatio,
                 hidden: document.hidden, message: e.statusMessage}));
         }, true);
+        if (\(ProcessInfo.processInfo.arguments.contains("--trace-gl"))) {
+            const proto = WebGL2RenderingContext.prototype;
+            for (const name of ["compileShader", "linkProgram", "getProgramParameter",
+                                "texImage2D", "drawElements", "drawArrays", "blitFramebuffer"]) {
+                const call = proto[name];
+                let count = 0;
+                proto[name] = function(...args) {
+                    const n = ++count;
+                    const start = performance.now();
+                    if (n <= 2 || (n & (n - 1)) === 0) report("GL " + name + " #" + n + " at " + start);
+                    const result = call.apply(this, args);
+                    const elapsed = performance.now() - start;
+                    if (elapsed > 100) report("GL " + name + " #" + n + " took " + elapsed);
+                    return result;
+                };
+            }
+        }
         window.outputs = [];
         if (window.AudioContext) {
             window.AudioContext = class extends AudioContext {
