@@ -51,6 +51,7 @@ class TimedShop extends "res://first_person/shop.gd":
 var probe
 var phase := "startup"
 var pre_draw := 0
+var planned_pause := false
 var submit_us := PackedInt64Array()
 
 
@@ -59,7 +60,7 @@ func before_draw():
 
 
 func after_draw():
-	if probe.active:
+	if probe.active and not planned_pause:
 		submit_us.append(Time.get_ticks_usec() - pre_draw)
 
 
@@ -87,7 +88,7 @@ func interruption() -> String:
 	return ""
 
 
-func await_input() -> bool:
+func wait_for_input() -> bool:
 	# The native snapshot can arrive later than the first Godot draw.
 	# Never resume a paused game here. Wait for the host to restore it.
 	var deadline := Time.get_ticks_usec() + 30 * SECOND
@@ -172,7 +173,7 @@ func sustained(seconds: int):
 		return fail("Wrong starting shop.")
 	print("PROFILE SHOP ",Time.get_ticks_usec()-t, " us")
 	for i in 5: await RenderingServer.frame_post_draw
-	if not await await_input():
+	if not await wait_for_input():
 		return fail("Could not establish active shop")
 	phase = "store"
 	var checkout := -1
@@ -196,16 +197,16 @@ func sustained(seconds: int):
 		if not interrupted and elapsed >= duration/4:
 			# Exercise the same pause/resume handler as visibilitychange.
 			# Exclude only the planned pause. Include the first resumed draw.
-			probe.active = false
+			planned_pause = true
 			var clock = d.clock
 			session.set_page_hidden(true)
 			if session.failed_save: return fail("Pause checkpoint failed")
-			probe.active = true
 			while Time.get_ticks_usec() - previous < 2*SECOND:
 				await RenderingServer.frame_post_draw
 			if not session.paused or d.clock!=clock:
 				return fail("Clock advanced during interruption.")
 			var pause := Time.get_ticks_usec() - previous
+			planned_pause = false
 			session.set_page_hidden(false)
 			print("PROFILE PAUSE ",pause," us")
 			start += pause
@@ -219,7 +220,7 @@ func sustained(seconds: int):
 			checkout = times.size()
 			action = Time.get_ticks_usec()
 			session.dispatch("close","")
-		if transition<0 and elapsed>=next_walk:
+		elif transition<0 and elapsed>=next_walk:
 			session.shop.travel(stops[stop%stops.size()])
 			stop += 1
 			next_walk = elapsed + 8*SECOND

@@ -103,7 +103,7 @@ func budget() -> Dictionary:
 		"static_bytes":OS.get_static_memory_usage()}
 
 
-func await_input() -> bool:
+func wait_for_input() -> bool:
 	return not session.paused and not session.failed_save
 
 
@@ -133,7 +133,7 @@ func measure_controls(n: int, earned: bool) -> bool:
 	root.add_child(session)
 	await RenderingServer.frame_post_draw
 	var first := Time.get_ticks_usec()
-	if not await await_input() or session.store.needs_load(session.save_path):
+	if not await wait_for_input() or session.store.needs_load(session.save_path):
 		return false
 	var result := {"trial":n,"first_us":first-start}
 	if n==0:
