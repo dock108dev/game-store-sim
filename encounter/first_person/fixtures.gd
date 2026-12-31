@@ -281,10 +281,62 @@ func jacket_back(product: String):
 	face(surface(null),local*Vector3(0,-.05,.001),local.basis.x*.125,local.basis.y*.002,YELLOW)
 
 
+# Identical shelf lettering can share the original shaped glyph mesh.
+# All sign_text labels use the same typeface, weight and font size.
+class ShelfPrint extends MultiMeshInstance3D:
+	var labels: Array
+
+	func setup(copies: Array):
+		labels = copies
+		cast_shadow = labels[0].cast_shadow
+		multimesh = MultiMesh.new()
+		multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		multimesh.instance_count = labels.size()
+		for label in labels:
+			label.hide()
+			var item = label.get_parent()
+			if item is ShelfCase and self not in item.print_runs:
+				item.print_runs.append(self)
+		refresh()
+
+	func refresh():
+		# The first label owns this RID. Rebind before that copy leaves.
+		var mesh: RID = RID() if labels.is_empty() else labels[0].get_base()
+		RenderingServer.multimesh_set_mesh(multimesh.get_rid(),mesh)
+		multimesh.visible_instance_count = labels.size()
+		for i in labels.size():
+			var label: Label3D = labels[i]
+			var item := label.get_parent()
+			var pose := label.transform
+			if item is ShelfCase: pose = item.transform*pose
+			multimesh.set_instance_transform(i,pose)
+
+	func release(item):
+		for label in labels.duplicate():
+			if label.get_parent()==item:
+				label.show()
+				labels.erase(label)
+		refresh()
+
+
+static func print_labels(stock: Node3D, labels: Array):
+	var groups := {}
+	for label in labels:
+		var key := [label.text,label.pixel_size,label.modulate]
+		if not groups.has(key): groups[key]=[]
+		groups[key].append(label)
+	for copies in groups.values():
+		if copies.size()<2: continue
+		var run := ShelfPrint.new()
+		stock.add_child(run)
+		run.setup(copies)
+
+
 # Cull only printing fully occluded by the opaque case itself. Restoring
 # visibility on reparent keeps all five labels available during handoffs.
 class ShelfCase extends Node3D:
 	var rack := Transform3D.IDENTITY
+	var print_runs := []
 	var back: Array[Label3D] = []
 	var checked := false
 	var hidden := false
@@ -294,6 +346,10 @@ class ShelfCase extends Node3D:
 		restore_print()
 
 	func restore_print():
+		if print_runs:
+			for run in print_runs:
+				if is_instance_valid(run): run.release(self)
+			print_runs.clear()
 		last_eye = Vector3.INF
 		_hide_back(false)
 
@@ -303,8 +359,13 @@ class ShelfCase extends Node3D:
 		for label in back: label.visible = not value
 
 	func update_print(eye: Vector3):
-		if eye == Vector3.INF or transform != rack:
+		if transform != rack:
 			restore_print()
+			return
+		# A temporary camera can see the back but the case has not moved.
+		if eye == Vector3.INF:
+			last_eye = Vector3.INF
+			_hide_back(false)
 			return
 		if eye == last_eye: return
 		if not checked:

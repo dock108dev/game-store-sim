@@ -394,6 +394,7 @@ func look(relative: Vector2):
 func sync(data: Dictionary):
 	# Reprice or carry one copy without rebuilding every untouched jacket
 	# and label in the shop. Keep only this frame's actual shelf units.
+	var printed := {}
 	var previous := stock
 	var reuse := {}
 	if previous:
@@ -455,7 +456,14 @@ func sync(data: Dictionary):
 			art.box(price_pos-Vector3.BACK*.004,Vector3(paper_width,.036,.005),Art.WHITE)
 			for side in [-1,1]:
 				art.box(price_pos+Vector3(side*paper_width*.5,0,-.002),Vector3(.005,.036,.004),Interior.SHELF)
-			art.sign_text(price_pos,price,.034 if price.length()<=4 else .026,Art.INK).name = "Ticket"+id
+			var ticket := art.sign_text(price_pos,price,.034 if price.length()<=4 else .026,Art.INK)
+			ticket.name = "Ticket"+id
+			# Keep each rack separately culled. Back labels have their own
+			# view-dependent visibility and stay on the original case.
+			var labels: Array = printed.get_or_add(item.slot/8,[])
+			labels.append(ticket)
+			for label in game.get_children():
+				if label is Label3D and label.basis.z.z > -.01: labels.append(label)
 			if data.get("hold",{}).get("unit")==id:
 				var tab := price_pos+Vector3(0,.043,.004)
 				art.box(tab,Vector3(.149,.036,.002),Art.YELLOW)
@@ -478,6 +486,7 @@ func sync(data: Dictionary):
 		previous.queue_free()
 	if not art.batches.is_empty():
 		art.finish()
+	for labels in printed.values(): Art.print_labels(stock,labels)
 	var key = data.carried
 	if key != "":
 		var copy = data.items[key]

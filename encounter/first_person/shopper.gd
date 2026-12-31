@@ -57,6 +57,7 @@ const CREAM = Color("fff4e0")
 const HIP_HEIGHT = .844
 const LEG = .382
 const STEP := .56
+const HEAD_TILT := [.06,-.11,-.05,0.0,0.0,0.0,.045]
 var hand := Node3D.new()
 var two_hands := false
 var reduced_motion := false
@@ -79,6 +80,9 @@ var _planted := false
 var _reach := 0.0
 var _hold := [0.0,0.0]
 var _grasp := [Vector3.ZERO,Vector3.ZERO]
+var _reach_target: Array[Vector3] = [Vector3.INF,Vector3.INF]
+var _shoulder_goal: Array[Basis] = [Basis.IDENTITY,Basis.IDENTITY]
+var _elbow_goal: Array[Basis] = [Basis.IDENTITY,Basis.IDENTITY]
 var _hips := Node3D.new()
 var _body := Node3D.new()
 var _head := Node3D.new()
@@ -721,16 +725,22 @@ func _merge_leg(legs: Part, piece: Part, joint: Transform3D):
 func _reach_for(i: int, target: Vector3, weight: float):
 	var arm := _arms[i]
 	var elbow := _forearms[i]
-	var delta := target-arm.position
-	var distance := delta.length()
-	var upper := -elbow.position.y
-	var lower := -_grips[i].position.y
-	var bend := acos(clampf((distance*distance-upper*upper-lower*lower)/(2*upper*lower),-1,1))
-	var yaw := atan2(delta.x, delta.z)
-	var pitch := atan2(Vector2(delta.x, delta.z).length(),-delta.y)
-	var shoulder := -pitch+atan2(lower*sin(bend), upper+lower*cos(bend))
-	arm.basis = arm.basis.slerp(Basis.from_euler(Vector3(shoulder,yaw,0)),weight)
-	elbow.basis = elbow.basis.slerp(Basis(Vector3.RIGHT,-bend),weight)
+	# Bone lengths and shoulder offsets are fixed at construction. A shopper
+	# holding the same target still blends from the live breathing pose.
+	if _reach_target[i] != target:
+		_reach_target[i] = target
+		var delta := target-arm.position
+		var distance := delta.length()
+		var upper := -elbow.position.y
+		var lower := -_grips[i].position.y
+		var bend := acos(clampf((distance*distance-upper*upper-lower*lower)/(2*upper*lower),-1,1))
+		var yaw := atan2(delta.x, delta.z)
+		var pitch := atan2(Vector2(delta.x, delta.z).length(),-delta.y)
+		var shoulder := -pitch+atan2(lower*sin(bend), upper+lower*cos(bend))
+		_shoulder_goal[i] = Basis.from_euler(Vector3(shoulder,yaw,0))
+		_elbow_goal[i] = Basis(Vector3.RIGHT,-bend)
+	arm.basis = arm.basis.slerp(_shoulder_goal[i],weight)
+	elbow.basis = elbow.basis.slerp(_elbow_goal[i],weight)
 
 
 # A separate pad stays in the supporting hand when the console is scanned.
@@ -796,23 +806,30 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 		_hips.position.y = _height*(HIP_HEIGHT-.044*_stride*pow(cos(_phase),2))
 		_planted = _stride == 0
 	var breath := _sway(motion,swing)
-	_head.rotation.x += (.41+.075*sin(_time*3.5)*motion)*_browse
-	_head.rotation.y += .29*cos(_time*2.8)*_browse*motion
-	_head.rotation.x += .18*_playing
-	var habit: float = [.06,-.11,-.05,0,0,0,.045][_look]
-	_head.rotation.z = habit*_contact + .027*sin(_time*2.1)*_browse*motion
-	_body.rotation.x += .095*_browse + (.12 if _look==6 else .043)*_contact
-	_head.rotation.x -= .04*_contact
-	if _contact > 0.0 and get_viewport().get_camera_3d():
-		var aim := _body.to_local(get_viewport().get_camera_3d().global_position) - _head.position
-		_head.rotation.y = lerp_angle(_head.rotation.y, clampf(atan2(aim.x,aim.z),-.62,.62), _contact)
-		_head.rotation.x -= clampf(atan2(aim.y,aim.length()),-.32,.35)*_contact
+	# Preserve each component's Vector3 rounding while applying the gaze
+	# in one update, including contact with a moving camera.
+	var gaze := _head.rotation
+	if _browse > 0:
+		gaze.x += (.41+.075*sin(_time*3.5)*motion)*_browse
+		gaze.y += .29*cos(_time*2.8)*_browse*motion
+	gaze.x += .18*_playing
+	if _browse > 0 or _contact > 0:
+		gaze.z = HEAD_TILT[_look]*_contact + .027*sin(_time*2.1)*_browse*motion
+		gaze.x -= .04*_contact
+		_body.rotation.x += .095*_browse + (.12 if _look==6 else .043)*_contact
+	if _contact > 0.0:
+		var camera := get_viewport().get_camera_3d()
+		if camera:
+			var aim := _body.to_local(camera.global_position) - _head.position
+			gaze.y = lerp_angle(gaze.y,clampf(atan2(aim.x,aim.z),-.62,.62),_contact)
+			gaze.x -= clampf(atan2(aim.y,aim.length()),-.32,.35)*_contact
 	# Glance down as the parcel comes forward, then meet the owner's eyes.
 	var offer := sin(PI*_contact)*_reach*motion if contact else 0.0
-	_head.rotation.x += .23*offer
+	gaze.x += .23*offer
 	# A nod as a paid copy changes hands, a glance away when leaving empty.
-	_head.rotation.x += .18*maxf(0,departure)*motion
-	_head.rotation.y += .3*minf(0,departure)*motion
+	gaze.x += .18*maxf(0,departure)*motion
+	gaze.y += .3*minf(0,departure)*motion
+	_head.rotation = gaze
 	for i in 2:
 		var sign_x := -1.0 if i == 0 else 1.0
 		var engaged := i==_support or two_hands or pad!=null
