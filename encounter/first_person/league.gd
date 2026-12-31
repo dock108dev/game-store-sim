@@ -99,15 +99,15 @@ class Fan extends "res://first_person/shopper.gd":
 		_forearms[0].rotation.x -= .86*cheer
 
 
-func build(attendance: int, linked: bool, final_round: bool):
+func build(attendance: int, two_booths: bool, final_round: bool):
 	_booked = attendance
 	_spectators.hide()
 	add_child(_spectators)
 	var start := Time.get_ticks_usec()
 	var art := Art.new(self)
 	var booths := [Interior.DEMO]
-	if linked:
-		booths.append(Interior.LINK)
+	if two_booths:
+		booths.append(Interior.SECOND_BOOTH)
 	for i in booths.size():
 		var origin: Vector3 = booths[i]
 		var feed_start := Time.get_ticks_usec()
@@ -115,14 +115,14 @@ func build(attendance: int, linked: bool, final_round: bool):
 		build_us.feeds += Time.get_ticks_usec() - feed_start
 		_screen(texture, origin + Vector3(-.317,1.42,0), Vector2(.8,.56))
 		if i==0:
-			_marquee(art,texture,linked,final_round)
+			_marquee(art,texture,two_booths,final_round)
 		var light := OmniLight3D.new()
 		light.position = origin + Vector3(-.63,1.64,.24)
 		light.light_color = AQUA if i==0 else CORAL
 		light.light_energy = .52
 		light.omni_range = 1.95
 		_spectators.add_child(light)
-	if linked:
+	if two_booths:
 		_feeds[0].rival = _feeds[1]
 		_feeds[1].rival = _feeds[0]
 	var spill := OmniLight3D.new()
@@ -140,7 +140,7 @@ func build(attendance: int, linked: bool, final_round: bool):
 func _seat_next():
 	var index := _actors.size()
 	if index < _feeds.size():
-		var origin := Interior.DEMO if index == 0 else Interior.LINK
+		var origin := Interior.DEMO if index == 0 else Interior.SECOND_BOOTH
 		_spawn(4 if index == 0 else 0, origin - Vector3.RIGHT*.96, origin, true)
 	else:
 		var i := index - _feeds.size()
@@ -200,10 +200,10 @@ func _screen(texture: Texture2D, point: Vector3, size: Vector2):
 	add_child(screen)
 
 
-func _marquee(art, feed: Texture2D, linked: bool, final_round: bool):
+func _marquee(art, feed: Texture2D, two_booths: bool, final_round: bool):
 	var title := "CURB CIRCUIT   /   TIME TRIALS"
-	if linked:
-		title = "LAN   /   CUP FINAL" if final_round else "LAN   /   LEAGUE NIGHT"
+	if two_booths:
+		title = "GX   /   CUP FINAL" if final_round else "GX   /   LEAGUE NIGHT"
 	var accent := Art.YELLOW if final_round else AQUA
 	var center := Vector3(4.36,0,-1.72)
 	art.at(center,-PI/2)

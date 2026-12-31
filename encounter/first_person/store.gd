@@ -22,8 +22,8 @@ const CONDITION = {"good": 80, "fair": 60, "worn": 40}
 const EVENTS = {
 	"qualifier": {"name":"Jo’s time trial", "cost":1000, "rep":16, "attendance":4, "income":1600,
 		"description":"Jo wants to start a racing club. Four friends take turns on one GX at $4 each."},
-	"lan": {"name":"LAN league", "cost":2500, "rep":52, "attendance":8, "income":4000,
-		"description":"Jo brings eight racers for a head-to-head Curb bracket at $5 each."},
+	"league": {"name":"Jo’s league", "cost":2500, "rep":52, "attendance":8, "income":4000,
+		"description":"Jo brings eight racers for a Curb bracket at $5 each."},
 	"cup": {"name":"Community cup", "cost":6000, "rep":85, "attendance":12, "income":8400,
 		"description":"Twelve local challengers race for the mall title at $7 each."},
 }
@@ -42,8 +42,8 @@ var upgrades := {
 		"description": "Assign a GX and Curb for racing trials. Keep a spare copy to sell."},
 	"expand": {"name": "Next unit", "cost": 21000, "rep": 40,
 		"description": "16 more slots after a second rack. Rent rises from $150 to $185 starting next full week."},
-	"link": {"name": "LAN booth", "cost": 14500, "rep": 52,
-		"description": "Second station and crossover cable. Requires the next unit and demo booth. Supply two GX sets and two Curb copies."},
+	"booth": {"name": "Second booth", "cost": 14500, "rep": 52,
+		"description": "Another screen for race nights. Requires the next unit and demo booth. Supply two GX sets and two Curb copies."},
 	"remodel": {"name": "Remodel", "cost": 31000, "rep": 70,
 		"description": "New lighting, fresh paint and 8 reputation."},
 }
@@ -52,7 +52,7 @@ var data: Dictionary
 
 const NEW_DAY = {
 	"archive":{}, "market":{},
-	"handheld":{"gear":[], "round":0, "best":0, "rival":6, "rematch":0},
+	"bonus_tickets":0, "handheld":{"best":0, "rival":6, "rematch":0},
 	"service":Service.EMPTY, "plan":{}, "walnut":false, "plaque":false,
 	"books":[], "invested":0, "kept_today":0,
 	"version": 2, "seed": 1, "rush_day": 0, "demo": [], "best": 0,
@@ -384,7 +384,7 @@ func upgrade_blocker(id: String) -> String:
 	var option: Dictionary = upgrades[id]
 	if id == "expand" and "rack" not in data.upgrades:
 		return "Buy the second rack first."
-	if id == "link" and ("expand" not in data.upgrades or "demo" not in data.upgrades):
+	if id == "booth" and ("expand" not in data.upgrades or "demo" not in data.upgrades):
 		return "Install a demo booth and open the next unit first."
 	if id in ["rack","expand","hooks","cabinet","bin"] and not Plan.valid(data.plan,data.upgrades+[id]):
 		return "Move a bay to clear this display first."
@@ -496,7 +496,6 @@ func _reserve_hold():
 # The order is part of the checkpoint. A handheld includes its own AA pair.
 const RACE_KIT = ["gx", "curb"]
 const FINCH_KIT = ["zip", "turbo"]
-const TOAST_KIT = ["zip", "toast", "zip", "toast", "link"]
 
 
 func _equipment(products: Array) -> Array:
@@ -543,40 +542,6 @@ func record_finch(score: int) -> bool:
 	return true
 
 
-func reserve_toast() -> bool:
-	error = ""
-	var h: Dictionary = data.handheld
-	if data.phase != "prep" or data.day < catalog.toast.release or h.gear or h.round:
-		return _fail("One Toast Patrol session before opening, from January 24.")
-	var gear := _equipment(TOAST_KIT)
-	if not gear or "cells" not in catalog.zip.contents:
-		return _fail("Unpack two spare Zips, two Toast Patrol copies and one Zip Link Lead.")
-	_install(gear, h.gear)
-	return true
-
-
-func cancel_toast() -> bool:
-	if not data.handheld.gear or not _valid_handheld(data):
-		return _fail("No linked equipment to release.")
-	_release(data.handheld.gear)
-	return true
-
-
-# The first dollar is for participation. A perfect service earns $7.
-# A zero score is still a finished round and cannot be paid a second time.
-func toast_income(d: Dictionary) -> int:
-	return 100 * d.handheld.round
-
-
-func finish_toast(score: int) -> bool:
-	if score < 0 or score > 6 or not data.handheld.gear or not _valid_handheld(data):
-		return _fail("No active Toast Patrol session.")
-	_release(data.handheld.gear)
-	data.handheld.round = score + 1
-	data.cash += toast_income(data)
-	return true
-
-
 func _valid_gear(d: Dictionary, gear: Array, products: Array) -> bool:
 	if gear.size() != products.size():
 		return false
@@ -594,7 +559,7 @@ func _valid_gear(d: Dictionary, gear: Array, products: Array) -> bool:
 
 func _valid_handheld(d: Dictionary) -> bool:
 	var h: Dictionary = d.handheld
-	if not _fields(h, NEW_DAY.handheld) or h.best > 12 or h.rival < 6 or h.rival > 12 or h.round > 7:
+	if not _fields(h, NEW_DAY.handheld) or h.best > 12 or h.rival < 6 or h.rival > 12:
 		return false
 	if d.day < catalog.turbo.release and h != NEW_DAY.handheld:
 		return false
@@ -608,10 +573,7 @@ func _valid_handheld(d: Dictionary) -> bool:
 			return false
 		if h.rematch > d.day and h.best <= h.rival:
 			return false
-	if (h.gear or h.round) and d.day < catalog.toast.release:
-		return false
-	return h.gear.is_empty() or (d.phase == "prep" and not h.round and "cells" in catalog.zip.contents \
-			and _valid_gear(d,h.gear,TOAST_KIT))
+	return true
 
 
 func assign_demo() -> bool:
@@ -636,8 +598,8 @@ func _event_blocker(id: String, spare: Array) -> String:
 	if data.demo.size() != 2 or not _valid_event(data):
 		return "Set up the racing demo first."
 	if id != "qualifier":
-		if "link" not in data.upgrades:
-			return "Install the LAN booth first."
+		if "booth" not in data.upgrades:
+			return "Install the second booth first."
 		if not spare:
 			return "Unpack a second unreserved GX and Curb."
 	if data.cash < event.cost:
@@ -693,8 +655,6 @@ func demand() -> Array:
 
 func open() -> bool:
 	error = ""
-	if data.handheld.gear:
-		return _fail("Finish or release Toast Patrol in Desk → Handhelds first.")
 	if data.phase != "prep" or data.carried != "":
 		return _fail("Finish stocking or put the case back.")
 	if data.items.values().any(func(item): return item.location == "box"):
@@ -937,8 +897,8 @@ func _eligible(id: String, c: Dictionary, product: String) -> bool:
 
 
 func shopping_list(c: Dictionary) -> Array:
-	if c.name == "Kit" and c.product == "worm" and c.addon == "link":
-		return ["worm", "worm", "link"]
+	if c.name == "Kit" and c.product == "worm" and c.addon == "stand":
+		return ["worm", "worm", "stand"]
 	return [c.product, c.addon] if c.addon else [c.product]
 
 
@@ -950,7 +910,7 @@ func _valid_addon(c: Dictionary) -> bool:
 	match c.product:
 		"gx": return c.addon == "pad"
 		"fury": return c.name == "Jo" and c.addon == "pad"
-		"worm": return c.name == "Kit" and c.addon == "link"
+		"worm": return c.name == "Kit" and c.addon == "stand"
 		"kite": return c.name == "Fran" and c.addon == "light"
 		"arc": return c.addon == "apad"
 	return false
@@ -1410,7 +1370,7 @@ func advance() -> bool:
 	Market.advance(data)
 	data.day += 1
 	var h: Dictionary = data.handheld
-	h.round = 0
+	data.bonus_tickets = 0
 	if h.rematch and h.best > h.rival:
 		# A second win today must not replace today's scheduled customer.
 		h.rematch = data.day
@@ -1528,7 +1488,7 @@ func _valid_stock(d: Dictionary) -> bool:
 			if item.slot != -1 or item.kind != "used" or item.price or item.available_day > d.day:
 				return false
 		elif item.location == "demo":
-			if (id in d.demo) == (id in d.handheld.gear) or item.slot != -1:
+			if id not in d.demo or item.slot != -1:
 				return false
 		elif item.location == "collection":
 			displayed += 1
@@ -1679,7 +1639,7 @@ func _valid(d) -> bool:
 				return false
 		if d.hold.unit and not d.items.has(d.hold.unit):
 			return false
-	if "link" in d.upgrades and ("expand" not in d.upgrades or "demo" not in d.upgrades):
+	if "booth" in d.upgrades and ("expand" not in d.upgrades or "demo" not in d.upgrades):
 		return false
 	if not Service.valid(self,d) or not _valid_receipts(d):
 		return false
@@ -1695,9 +1655,9 @@ func _valid(d) -> bool:
 	if (d.clerk and d.spent < WAGE) or (not d.clerk and d.restocked) or d.restocked > MAX_COPIES:
 		return false
 	var due := rent_due(d) if d.phase in ["report", "bankrupt"] and d.day % 7 == 0 else 0
-	if not _fields(d.handheld, NEW_DAY.handheld):
+	if d.bonus_tickets and (d.day < catalog.comet.release or d.bonus_tickets > 700 or d.bonus_tickets % 100):
 		return false
-	var balance: int = d.opening_cash + d.revenue + d.event_income + toast_income(d) - d.spent
+	var balance: int = d.opening_cash + d.revenue + d.event_income + d.bonus_tickets - d.spent
 	balance -= d.service.credit_used + d.service.refunds - d.service.credit_restored
 	if d.rent != due or (d.phase == "bankrupt") != (balance < due):
 		return false
@@ -1718,7 +1678,7 @@ func _valid_event(d: Dictionary) -> bool:
 	var reported: bool = d.phase in ["report", "bankrupt"]
 	if d.cups > d.events_hosted or d.events_hosted > d.day:
 		return false
-	if (d.events_hosted and "demo" not in d.upgrades) or (d.cups and "link" not in d.upgrades):
+	if (d.events_hosted and "demo" not in d.upgrades) or (d.cups and "booth" not in d.upgrades):
 		return false
 	if not d.event_done and (d.event_income or d.attendance or d.events_hosted >= d.day):
 		return false
@@ -1727,7 +1687,7 @@ func _valid_event(d: Dictionary) -> bool:
 			return false
 		if d.booked < EVENTS[d.event].attendance / 2 or d.booked > EVENTS[d.event].attendance:
 			return false
-		if d.event != "qualifier" and "link" not in d.upgrades:
+		if d.event != "qualifier" and "booth" not in d.upgrades:
 			return false
 		if d.event_done:
 			if not reported and not _shop_empty(d):
@@ -1744,8 +1704,8 @@ func _valid_event(d: Dictionary) -> bool:
 		return d.demo.is_empty()
 	if not d.demo:
 		return d.event == ""
-	var linked: bool = d.event in ["lan", "cup"]
-	return "demo" in d.upgrades and _valid_gear(d,d.demo,RACE_KIT + RACE_KIT if linked else RACE_KIT)
+	var two_booths: bool = d.event in ["league", "cup"]
+	return "demo" in d.upgrades and _valid_gear(d,d.demo,RACE_KIT + RACE_KIT if two_booths else RACE_KIT)
 
 
 func _valid_receipts(d: Dictionary) -> bool:
@@ -1894,9 +1854,85 @@ func _migrate(d: Dictionary) -> bool:
 	return true
 
 
+# Read earlier v2 ledgers only here. Product references and unit IDs have
+# different meanings. Never rewrite user text, customer names or stock IDs.
+func _read_previous_shop(d: Dictionary) -> bool:
+	if d.has("bonus_tickets"):
+		return d.has("handheld")
+	const PRODUCTS := Catalog.PREVIOUS_IDS
+	var old_game = PRODUCTS.find_key("comet")
+	var old_part = PRODUCTS.find_key("stand")
+	d.bonus_tickets = 0
+	var earlier := d.has("handheld")
+	if not earlier:
+		d.handheld = NEW_DAY.handheld.duplicate(true)
+	if not _fields(d, NEW_DAY) or not d.service.get("sales") is Dictionary:
+		return false
+	if earlier:
+		var h: Dictionary = d.handheld
+		if not _fields(h, {"best":0, "rival":6, "rematch":0, "gear":[], "round":0}):
+			return false
+		# The old till already includes this amount. Carry it to the books
+		# without issuing a payment or disturbing the separate race booking.
+		d.bonus_tickets = h.round * 100
+		if h.gear:
+			if h.gear.size() != 5 or h.round or d.phase != "prep" or d.day < catalog.comet.release:
+				return false
+			for id in h.gear:
+				if not id is String or id in d.demo or not _fields(d.items.get(id), COPY):
+					return false
+			if not _valid_gear(d, h.gear, ["zip",old_game,"zip",old_game,old_part]):
+				return false
+			for id in h.gear:
+				d.items[id].location = "backroom"
+		h.erase("round")
+		h.erase("gear")
+	if "booth" in d.upgrades or d.event == "league" or d.market.has("comet"):
+		return false
+	if "link" in d.upgrades:
+		d.upgrades[d.upgrades.find("link")] = "booth"
+	if d.event == "lan":
+		d.event = "league"
+	if d.market.has(old_game):
+		d.market.comet = d.market[old_game]
+		d.market.erase(old_game)
+	var rows := [d.hold, d.seller, d.seller.get("terms", {})]
+	for group in [d.items, d.customers, d.archive, d.service.sales]:
+		rows.append_array(group.values())
+	for receipt in d.receipts:
+		if not receipt is Dictionary or not receipt.get("lines") is Array:
+			return false
+		rows.append_array(receipt.lines)
+	for row in rows:
+		if not row is Dictionary:
+			return false
+		for field in ["product", "addon", "missing"]:
+			if row.get(field) in PRODUCTS.values():
+				return false
+			if PRODUCTS.has(row.get(field)):
+				row[field] = PRODUCTS[row[field]]
+	if d.reorder in PRODUCTS.values():
+		return false
+	d.reorder = PRODUCTS.get(d.reorder, d.reorder)
+	for record in d.archive.values():
+		if not record.get("history") is Array:
+			return false
+		for entry in record.history:
+			if not entry is Dictionary:
+				return false
+			if entry.get("action") is String and entry.action == "First tournament":
+				if entry.get("party") is String and entry.party == "lan":
+					entry.party = "league"
+	return true
+
+
 func _parse(encoded: String) -> Dictionary:
 	var json := JSON.new()
 	if json.parse(encoded) != OK or not json.data is Dictionary or not json.data.get("version") is float:
+		return {}
+	# Market records were added after handheld scores. A later checkpoint
+	# missing its scores is damaged, not an earlier edition of the shop.
+	if json.data.version == 2 and json.data.has("market") and not json.data.has("handheld"):
 		return {}
 	# Early v2 checkpoints predate events. Never fill a partially written booking.
 	if json.data.version == 2 and not json.data.has("event"):
@@ -1920,12 +1956,11 @@ func _parse(encoded: String) -> Dictionary:
 			seller.parts = 0
 			seller.unsafe = false
 	# Preserve the existing rent contract on previously purchased expansions.
-	if not json.data.has("lease_day"):
+	var early_lease: bool = not json.data.has("lease_day")
+	if early_lease:
 		for key in ["lease_day","booked","clerk","restocked"]:
 			if json.data.has(key): return {}
 			json.data[key] = NEW_DAY[key]
-		if json.data.get("event") is String and EVENTS.has(json.data.event):
-			json.data.booked = EVENTS[json.data.event].attendance
 	if json.data.get("customers") is Dictionary:
 		for c in json.data.customers.values():
 			if c is Dictionary and not c.has("reason") and not c.has("missing"):
@@ -1934,8 +1969,6 @@ func _parse(encoded: String) -> Dictionary:
 		if json.data.has("invested") or json.data.has("kept_today"):
 			return {}
 		json.data.merge({"books":[], "invested":0, "kept_today":0})
-	if json.data.version == 2 and not json.data.has("handheld"):
-		json.data.handheld = NEW_DAY.handheld.duplicate(true)
 	if json.data.version == 2 and not json.data.has("stack"):
 		json.data.stack = []
 	if not json.data.has("plan"):
@@ -1958,6 +1991,10 @@ func _parse(encoded: String) -> Dictionary:
 			for key in TERMS:
 				if not quote.has(key): return {}
 			_freeze(quote)
+	if json.data.version != 2 or not _read_previous_shop(json.data):
+		return {}
+	if early_lease and json.data.get("event") is String and EVENTS.has(json.data.event):
+		json.data.booked = EVENTS[json.data.event].attendance
 	return json.data if _valid(json.data) else {}
 
 
@@ -2110,7 +2147,7 @@ func _unlock(path: String):
 
 
 func _siblings(path: String) -> bool:
-	for suffix in [".bak", ".week", ".v1", ".damaged"]:
+	for suffix in [".bak", ".week", ".v1", ".v2", ".damaged"]:
 		if has_save(path, suffix):
 			return true
 	return false
@@ -2270,11 +2307,14 @@ func _commit(path: String) -> bool:
 	if exists:
 		if _parse(old).is_empty():
 			return _fail("Previous save protected. Check storage or recover via Desk.")
-		if JSON.parse_string(old).version == 1:
-			if has_save(path, ".v1"):
-				if _read(path, ".v1") != old:
-					return _fail("An earlier backup belongs to another shop. Preserve both before migrating.")
-			elif not _write(path, ".v1", old):
+		# Pin the last pre-upgrade primary separately from the rotating backup.
+		var previous: Dictionary = JSON.parse_string(old)
+		if not previous.has("bonus_tickets"):
+			var suffix := ".v1" if previous.version == 1 else ".v2"
+			if has_save(path, suffix):
+				if _read(path, suffix) != old:
+					return _fail("A different backup exists. Preserve both before migrating.")
+			elif not _write(path, suffix, old):
 				return _fail("Cannot back up the old shop. Free space and retry.")
 		if not _write(path, ".bak", old):
 			return _fail("Cannot back up the last save. Check storage and retry.")

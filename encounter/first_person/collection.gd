@@ -117,8 +117,8 @@ static func clue(d: Dictionary, item: Dictionary) -> String:
 		return "The puzzle column is running Glasswing again. Ask about the original." if d.day >= 1758 and d.day < 1868 else "A few puzzle fans collect the tiny press’s first editions."
 	if item.product == "vector" and v.get("inserts") and v.printing == 1:
 		return "Behind the plain cover is the foldout city map Leon asked about."
-	if item.product == "toast":
-		return "Two copies and a link lead can earn tickets. Keep the pair together or sell one today."
+	if item.product == "comet":
+		return "A January 24 release. Keep a launch copy or sell it while it’s fresh."
 	if item.product == "tide" and d.history.get("Blair") == "sold":
 		return "Blair’s friends compare map notes. Ask who sent them before breaking up the launch set."
 	return ""

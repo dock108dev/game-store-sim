@@ -4,8 +4,8 @@ extends RefCounted
 static var products := preload("res://first_person/catalog.gd").products()
 const LATER = ["street","glass","skate","bug","nova","reef"]
 const JANUARY = preload("res://first_person/january.svg")
-const GRAPHICS = ["kite","worm","pearl","camp","turbo","toast","ring","grid","pet","ash",
-	"lake","vector","zip","arc","apad","link","aav","wheel","stick","case",
+const GRAPHICS = ["kite","worm","pearl","camp","turbo","comet","ring","grid","pet","ash",
+	"lake","vector","zip","arc","apad","stand","aav","wheel","stick","case",
 	"cells","remote","acard","light","zine"]
 const SUPPLIES = preload("res://first_person/supplies.svg")
 const PACKS = preload("res://first_person/packs.svg")
@@ -15,17 +15,17 @@ const PACK_REGIONS = {
 	"tap":Rect2(.502,.504,.246,.492), "cloth":Rect2(.752,.504,.246,.492),
 }
 const TAGLINES = {
-	"curb":"RUN THE CITY", "tide":"CHART A NEW SEA", "orbit":"TEAM UP FOR TWO",
+	"curb":"RUN THE CITY", "tide":"CHART A NEW SEA", "orbit":"INTO ORBIT",
 	"fury":"VERSUS MODE", "gx":"ONE PAD + POWER + AV", "card":"8 MB MEMORY",
-	"pad":"PLAYER TWO", "signal":"LIGHT THE WAY", "rally":"RACE TOGETHER",
+	"pad":"SPARE PAD", "signal":"LIGHT THE WAY", "rally":"BEAT THE CLOCK",
 }
-const RELEASES = preload("res://first_person/releases.png")
-const COVERS = preload("res://first_person/covers.png")
+const RELEASES = preload("res://first_person/releases.res")
+const COVERS = preload("res://first_person/covers.res")
 
 const WALL = preload("res://first_person/mural.png")
-const SURFACES = preload("res://first_person/surfaces.png")
+const SURFACES = preload("res://first_person/surfaces.res")
 const COUNTER = Rect2(.506,.006,.485,.483)
-# Blank kraft paper above the old shipping label. Leave a margin for filtering.
+# Blank kraft paper from the carton. Leave a margin for filtering.
 const KRAFT = Rect2(.054,.521,.13,.061)
 const AD = Rect2(.507,.506,.487,.487)
 const Week = preload("res://week_content.gd")

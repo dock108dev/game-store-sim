@@ -64,11 +64,9 @@ def configure(project, scheme, bundle, release=False):
     return project, ET.tostring(root, encoding='utf-8', xml_declaration=True)
 
 
-def check_privacy(output, project):
-    """Check the template baseline before adding the one reviewed LAN purpose."""
-    manifest = plistlib.loads((output / 'PrivacyInfo.xcprivacy').read_bytes())
-    if (project.count('PrivacyInfo.xcprivacy in Resources') != 2 or
-            manifest.get('NSPrivacyTracking') is not False or
+def check_manifest(path):
+    manifest = plistlib.loads(path.read_bytes())
+    if (manifest.get('NSPrivacyTracking') is not False or
             manifest.get('NSPrivacyTrackingDomains') or manifest.get('NSPrivacyCollectedDataTypes')):
         raise ValueError('Review the privacy resource and data declarations')
     reasons = {item['NSPrivacyAccessedAPIType']: set(item['NSPrivacyAccessedAPITypeReasons'])
@@ -78,24 +76,43 @@ def check_privacy(output, project):
             'NSPrivacyAccessedAPICategorySystemBootTime': {'35F9.1'},
             'NSPrivacyAccessedAPICategoryDiskSpace': {'E174.1', '85F4.1'}}:
         raise ValueError('Review changes to Godot required-reason declarations')
+
+
+def check_permissions(settings):
+    if (settings.get('UIBackgroundModes') or settings.get('UIFileSharingEnabled') or
+            'NSBonjourServices' in settings):
+        raise ValueError('Review new capabilities before exporting')
+    # Also reject platform- and device-specific variants and empty purpose strings.
+    if any('UsageDescription' in key for key in settings):
+        raise ValueError('Review permissions and purpose strings before exporting')
+
+
+def check_privacy(output, project):
+    if project.count('PrivacyInfo.xcprivacy in Resources') != 2:
+        raise ValueError('Expected one privacy resource')
+    check_manifest(output / 'PrivacyInfo.xcprivacy')
     app = output / 'ReplayJunction'
     info = app / 'ReplayJunction-Info.plist'
     settings = plistlib.loads(info.read_bytes())
-    if (plistlib.loads((app / 'ReplayJunction.entitlements').read_bytes()) or
-            settings.get('UIBackgroundModes') or settings.get('UIFileSharingEnabled') or
-            'NSBonjourServices' in settings):
-        raise ValueError('Review new capabilities before exporting')
+    if plistlib.loads((app / 'ReplayJunction.entitlements').read_bytes()):
+        raise ValueError('Review new entitlements before exporting')
     # The template adds three empty purpose strings. The shop uses none of these APIs.
     for key in ('NSCameraUsageDescription', 'NSMicrophoneUsageDescription',
                 'NSPhotoLibraryUsageDescription'):
         if settings.get(key) == '':
             del settings[key]
-    if any(key.endswith('UsageDescription') for key in settings):
-        raise ValueError('Review permissions and purpose strings before exporting')
-    settings['NSLocalNetworkUsageDescription'] = (
-        'Connect to a nearby player on your Wi-Fi network for the optional Toast Patrol and GX Team Rally games.'
-    )
+    check_permissions(settings)
     info.write_bytes(plistlib.dumps(settings, sort_keys=False))
+
+
+def check_built_app(app, bundle):
+    """Inspect what Xcode actually packaged, including generated settings."""
+    settings = plistlib.loads((app / 'Info.plist').read_bytes())
+    check_permissions(settings)
+    check_manifest(app / 'PrivacyInfo.xcprivacy')
+    if settings['CFBundleIdentifier'] != bundle:
+        raise ValueError('Built app identity differs from the requested project')
+    print('Verified packaged privacy manifest, no purpose strings and expected app identity.')
 
 
 def check_pack(engine, output):

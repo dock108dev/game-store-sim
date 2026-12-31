@@ -497,8 +497,8 @@ func tap(p: Vector2):
 			"register","trade":
 				extent = Vector3(.52,.81,.98)
 				center = Interior.TILL+Vector3(0,.8,1.3 if key=="trade" else -.52)
-			"demo","link":
-				center = (Interior.LINK if key=="link" else Interior.DEMO)+Vector3.UP
+			"demo","booth":
+				center = (Interior.SECOND_BOOTH if key=="booth" else Interior.DEMO)+Vector3.UP
 				extent = Vector3(.55,1,.48)
 			_:
 				var body := Store.Plan.body(int(key.trim_prefix("rack")),store.data.plan)
@@ -544,7 +544,7 @@ func tap(p: Vector2):
 			hud.toast("Review the total, then choose Charge.")
 		else:
 			dispatch("scan",d.queue.front())
-	elif target=="link":
+	elif target=="booth":
 		act("page","Race nights")
 	elif target=="demo":
 		act("demo","")
@@ -718,11 +718,8 @@ func dispatch(cmd: String, arg: String):
 	var keep = false
 	match cmd:
 		"handheld":
-			start_game(arg)
+			if arg == "finch": start_finch()
 			return
-		"reserve_toast","release_toast":
-			ok = store.reserve_toast() if cmd=="reserve_toast" else store.cancel_toast()
-			keep = true
 		"visit": pass
 		"table":
 			cancel_drag()
@@ -950,6 +947,7 @@ func dispatch(cmd: String, arg: String):
 			rebuild_floor()
 			apply_owner()
 			shop.travel("home")
+		_: return
 	if not ok:
 		if store.needs_load(save_path):
 			hud.show_page("Load shop")
@@ -974,45 +972,30 @@ func dispatch(cmd: String, arg: String):
 		hud.show_page("Report")
 
 
-func start_game(mode: String):
+func start_finch():
 	if demo or failed_save or store.needs_load(save_path):
 		hud.toast("Retry the save at the desk first.",true)
 		return
 	var d = store.data
-	if mode == "finch":
-		if not store.can_fly(): return
-		demo = preload("res://first_person/turbo_finch.gd").new()
-		demo.best = d.handheld.best
-		demo.rival = d.handheld.rival
-	else:
-		if OS.has_feature("web") or mode not in ["toast","guest","rally","copilot"]: return
-		if mode == "toast" and (not d.handheld.gear or not store._valid_handheld(d)): return
-		if mode == "rally" and (not store.event_active() or d.event != "lan" or not store._valid_event(d)): return
-		demo = preload("res://first_person/toast_patrol.gd").new()
-		demo.hosting = mode in ["toast","rally"]
-		demo.rally = mode in ["rally","copilot"]
+	if not store.can_fly(): return
+	demo = preload("res://first_person/turbo_finch.gd").new()
+	demo.best = d.handheld.best
+	demo.rival = d.handheld.rival
 	hud.hide_page()
 	cancel_drag()
-	demo.completed.connect(game_result.bind(mode,demo))
-	demo.finished.connect(leave_game.bind(mode,demo))
+	demo.completed.connect(finch_result.bind(demo))
+	demo.finished.connect(leave_finch.bind(demo))
 	hud.add_child(demo)
 	hud.main.hide()
 
 
-func game_result(score: int, mode: String, source: Control):
+func finch_result(score: int, source: Control):
 	if source != demo or store.needs_load(save_path): return
-	match mode:
-		"finch":
-			if not store.record_finch(score): return
-		"toast":
-			if not store.finish_toast(score): return
-		"rally":
-			if store.data.event != "lan" or not store.finish_event(): return
-		_: return
+	if not store.record_finch(score): return
 	save_progress()
 
 
-func leave_game(mode: String, source: Control):
+func leave_finch(source: Control):
 	if source != demo: return
 	demo.queue_free()
 	demo = null
@@ -1022,7 +1005,7 @@ func leave_game(mode: String, source: Control):
 	elif failed_save:
 		hud.show_page("Desk")
 	else:
-		hud.show_page("Race nights" if mode == "rally" else "Handhelds")
+		hud.show_page("Handhelds")
 
 
 func record_lap(ms: int):

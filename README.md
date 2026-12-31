@@ -28,20 +28,18 @@ Walking manually cancels an automatic walk. Opening the desk pauses the shop. Th
 - **Upgrades** lets you reposition a loaded display before opening. Preview the layout, turn the bay, then apply it. A $12 clerk can restock for a shift at 30 reputation. Expanding costs $210 and raises rent to $185 starting with the next full week. You can keep the original unit.
 - **Weekly books** keeps the last four weekly summaries. Compare operating profit with cash left after restocking, rent and upgrades. Keep taking orders after the fourth Tuesday.
 
-## From an empty unit to a LAN night
+## From an empty unit to a race night
 
 Begin with bare walls, one eight-slot rack, a register and two sealed starter packs. Visit **Desk → Upgrades** before opening. Posters ($8), palms ($15) and signs ($28) use real till money. Decor is optional and has no effect on sales. A used rack opens eight more slots. The next unit adds two more displays and enough room for a second booth. The remodel refits the walls, floor and lights.
 
 At 16 reputation, buy the $95 demo booth. Unpack a spare GX and Curb and open **Desk → Race nights**. Set up the demo, then book Jo’s four-person time trial for $10. The fee is paid immediately. Close admission and serve the remaining shoppers. During the event, watch from the aisle, race a lap yourself or finish the night to collect ticket money. Counting the till returns the same equipment to your backroom.
 
-For Jo’s league, buy the next unit and the $145 LAN booth with its crossover cable. You need two unreserved GX sets and two copies of Curb. The crowd and race feeds are simulated. During an active LAN league, **Link a second player** lets you play Jo’s six-gate GX rally with a friend and collect the same tickets. You can also finish offline. At 52 reputation, host up to eight racers for $25 and collect up to $40 in tickets. At 85, spend $60 to run a twelve-person community cup, collect up to $84 and keep a trophy on the counter. You can stay small and skip every event.
+For Jo’s league, buy the next unit and the $145 second booth. You need two unreserved GX sets and two copies of Curb. The crowd and race feeds are simulated. Watch both screens, run a lap or finish the race to collect the tickets. At 52 reputation, host up to eight racers for $25 and collect up to $40 in tickets. At 85, spend $60 to run a twelve-person community cup, collect up to $84 and keep a trophy on the counter. You can stay small and skip every event.
 
-## Zip Pocket and local play
+## Zip Pocket
 
 - On January 19, order a Zip Pocket if you need one. Unpack **Turbo Finch** on the 20th and open **Desk → Handhelds** before admission. Boost through the rings with a tap or Space. Beat Kit’s six to earn a rematch. Put the cartridge on the shelf for the return visit or keep it for practice. Curb lap times have their own board.
-- For **Toast Patrol**, order two Zips and a Zip Link Lead by January 23. Receive two launch cartridges on the 24th. Use **Handhelds → Fit batteries & reserve all five**. The consoles come with AA pairs. Each correct pair earns $1 on top of $1 for completing the game, once per shift. After play, put the returned copies on sale. Both games stay available after their launches.
-- Use two native builds of the same version on trusted private Wi-Fi. In the host shop choose **Host Toast Patrol** or **Host Jo’s GX rally** and select the Wi-Fi address. The other player can join either game from **Desk → Handhelds** at any stage without spending shop money. Enter the host’s IPv4 address and temporary code. Tell each other which topping or lane to pick. The devices exchange game inputs in cleartext. There is no voice channel or account. Web builds retain solo play.
-- A guest can rejoin with the same code while the host is waiting. After the host exits or restarts, open the same booking and start a fresh round. The host can also release the handheld gear without pay or finish a league offline. See [save recovery](encounter/first_person/SAVES.md) and [local network permissions](encounter/first_person/APPLE.md).
+- On January 11, Kit wants two Wormhole Express cartridges and a Zip Stand. Scan all three. Comet Kitchen launches January 24 at $10 wholesale.
 
 ## Play from source
 

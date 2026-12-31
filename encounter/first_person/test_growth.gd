@@ -56,10 +56,10 @@ func prepare_growth():
 	var d := store.data
 	if d.day % 7 == 4 and d.cash >= 8100:
 		for part in ["gx", "pad"]:
-			var reserve := int("demo" in d.upgrades) + int("link" in d.upgrades) if part == "gx" else 0
+			var reserve := int("demo" in d.upgrades) + int("booth" in d.upgrades) if part == "gx" else 0
 			if d.items.values().filter(func(x): return x.product == part).size() <= reserve:
 				check(store.order(part, 1), "Sunday console set")
-	for id in ["rack", "demo", "expand", "link", "remodel", "posters", "plants", "signs"]:
+	for id in ["rack", "demo", "expand", "booth", "remodel", "posters", "plants", "signs"]:
 		if id in d.upgrades:
 			continue
 		var reserve := 24000 if d.day % 7 in [0, 6] else 16000
@@ -109,7 +109,7 @@ func stock_and_book():
 		var options := store.event_options()
 		options.reverse()
 		for option in options:
-			if option.id == "cup" and not firsts.has("lan"):
+			if option.id == "cup" and not firsts.has("league"):
 				continue
 			if not option.reason and d.cash >= option.cost + (store.rent_due(d) if d.day % 7 == 0 else 0):
 				check(store.schedule_event(option.id), "book")
@@ -152,6 +152,8 @@ func serve():
 		if failed:
 			return
 		if d.customers.values().all(func(c): return c.state == "gone"):
+			if d.event == "cup" and not firsts.has("cup"):
+				check(store.save_to(output.path_join("pre-cup.json")), "capture earned close")
 			check(store.close(), "close")
 			visitors.step(5.0)
 			return
@@ -223,7 +225,7 @@ func _initialize():
 	print("Ending ", store.data.cash, " on ", store.data.day)
 	check(resume() and store.data.day == 83, "reopen")
 	check(store.data.cash == 43850 and store.data.events_hosted == 46 and store.data.cups == 17, "cash and attendance history")
-	check(firsts == {"qualifier":35, "lan":65, "cup":66, "remodeled":76}, "milestones")
+	check(firsts == {"qualifier":35, "league":65, "cup":66, "remodeled":76}, "milestones")
 	print("Firsts ", firsts)
 	if not failed:
 		print("PASS earned progression")

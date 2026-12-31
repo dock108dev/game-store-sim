@@ -66,6 +66,11 @@ func run():
 	shop.refresh()
 	shop.act("page", "Handhelds")
 	await shot("board")
+	var untouched = d.duplicate(true)
+	for stale in ["", "unknown", "FINCH"]:
+		shop.dispatch("handheld", stale)
+	shop.dispatch("outdated_action", "")
+	check(shop.demo == null and shop.hud.page == "Handhelds" and d == untouched, "Stale actions leave the shop and board unchanged")
 	shop.act("handheld", "finch")
 	game = shop.demo
 	if not game:

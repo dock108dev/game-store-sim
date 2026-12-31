@@ -27,11 +27,11 @@ const PROFILE = {
 	"nova":   [6, 6, 1, 1, "Big-budget space saga", "tide"],
 	"reef":   [3, 2, 2, 2, "Fishing enthusiasts", "tide"],
 	"kite":   [7, 5, 2, 0, "Bus commuters", "camp"],
-	"worm":   [7, 4, 3, 1, "Linked racers", "turbo"],
+	"worm":   [7, 4, 3, 1, "Speed runners", "turbo"],
 	"pearl":  [4, 3, 2, 2, "Pocket adventures", "camp"],
 	"camp":   [2, 1, 0, 0, "Short campfire stories", "pearl"],
 	"turbo":  [8, 5, 3, 1, "Portable high scores", "worm"],
-	"toast":  [6, 3, 3, 2, "Link cable parties", "worm"],
+	"comet":  [6, 3, 3, 2, "Kitchen challenges", "worm"],
 	"ring":   [6, 5, 3, 1, "Arcade boxing", "lake"],
 	"grid":   [8, 6, 3, 1, "Split-screen racers", "ring"],
 	"pet":    [5, 6, 2, 0, "Family pet care", ""],
@@ -140,7 +140,7 @@ static func restock_day(d: Dictionary, product: String) -> int:
 	if age < 7 or age >= _end(product) or _reprint(product, age):
 		return 0
 	var duration := maxi(1, 5 - PROFILE[product][PRINT])
-	var phase: int = (d.day + hash([d.seed, product, "distributor"])) % 13
+	var phase: int = (d.day + hash([d.seed, Catalog.seed_id(product), "distributor"])) % 13
 	if phase >= duration:
 		return 0
 	var wait_days := duration - phase
@@ -205,14 +205,14 @@ static func advance(d: Dictionary) -> void:
 		var local := _row(d, product)
 		local.fulfilled.erase(str(day - 8))
 		local.club = maxi(0, local.club - 1)
-		if (product == "curb" and d.get("event_done", false)) or (product == "toast" and d.get("handheld", {}).get("round", 0) > 0):
+		if (product == "curb" and d.get("event_done", false)) or (product == "comet" and d.get("bonus_tickets", 0) > 0):
 			local.club = 7
 		if product == "curb" and day <= 4:
 			local.chain = 0 if day == 3 else 2
 			continue
 		# One stable draw for purchases elsewhere in town. Shop floor choices
 		# have already consumed rival stock when those visitors left.
-		var roll := hash([d.seed, day, product, "mall"])
+		var roll := hash([d.seed, day, Catalog.seed_id(product), "mall"])
 		var profile: Array = PROFILE[product]
 		if roll % 14 < profile[AUDIENCE]:
 			local.chain = maxi(0, local.chain - 1)
@@ -228,7 +228,7 @@ static func advance(d: Dictionary) -> void:
 
 static func _clearance(d: Dictionary, product: String) -> bool:
 	return (product == "curb" and d.day == 2) or (d.day > 28 and
-			d.day % 7 in [4, 5] and hash([d.seed, floori((d.day - 1) / 7.0), product]) % 4 == 0)
+			d.day % 7 in [4, 5] and hash([d.seed, floori((d.day - 1) / 7.0), Catalog.seed_id(product)]) % 4 == 0)
 
 
 static var titles := PROFILE.keys()

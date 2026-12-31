@@ -19,9 +19,9 @@ func start(game, option: String) -> bool:
 	var layout: Array = d.upgrades.duplicate()
 	# Include the prerequisite fixtures so even a new shop can see where
 	# the second booth goes. An unassigned cabinet stays on standby.
-	if id in ["expand","link"] and "rack" not in layout:
+	if id in ["expand","booth"] and "rack" not in layout:
 		layout.append("rack")
-	if id == "link":
+	if id == "booth":
 		for required in ["expand","demo"]:
 			if required not in layout:
 				layout.append(required)
@@ -71,9 +71,9 @@ func resize(game):
 		"expand":
 			eye = Vector3(1.46,Floor.EYE,-.63)
 			target = Vector3(0,1.0,back+1.6)
-		"link":
+		"booth":
 			eye = Vector3(.82,Floor.EYE,-2.45) if narrow else Vector3(.92,2.28,-1.68)
-			target = Interior.LINK + Vector3(0,1.06,.1 if narrow else 1.67)
+			target = Interior.SECOND_BOOTH + Vector3(0,1.06,.1 if narrow else 1.67)
 		"remodel":
 			target.y = .85
 	camera.position = eye

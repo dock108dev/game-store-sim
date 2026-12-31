@@ -1,5 +1,5 @@
 extends "res://first_person/test_shop.gd"
-## Day 23, preparing for Toast Patrol. Exercise the HUD and real supplier.
+## Day 23, preparing for Comet Kitchen. Exercise the HUD and real supplier.
 
 func run():
 	if captures: RenderingServer.render_loop_enabled = false
@@ -30,8 +30,8 @@ func run():
 		if group == "Gear":
 			check(button(hud,"order_pad") and not button(hud,"order_fury"),"Just hardware")
 	await view("supplier-zip")
-	check(button(hud,"order_toast").disabled,"No early launch orders")
-	for id in ["zip","link"]:
+	check(button(hud,"order_comet").disabled,"No early launch orders")
+	for id in ["zip","stand"]:
 		var action = button(hud,"order_"+id)
 		var remaining = action.get_global_rect().end.y-hud.scroll.get_global_rect().end.y
 		print("Supplier ",id," pixels below fold ",remaining)
@@ -63,8 +63,8 @@ func run():
 	check(d.cash == 15700 and d.items.size() == 7,"Prevent follow-through")
 	hud.repeat_until = 0
 	await click("order_zip")
-	await click("order_link")
-	check(d.cash == 11100 and d.items["8"].product == "zip" and d.items["9"].product == "link","Second Zip and lead")
+	await click("order_stand")
+	check(d.cash == 11100 and d.items["8"].product == "zip" and d.items["9"].product == "stand","Second Zip and stand")
 	await click("filter_Gear")
 	var pad = button(hud,"order_pad")
 	hud.scroll.ensure_control_visible(pad)
@@ -75,10 +75,10 @@ func run():
 	check(d.cash==10300 and d.items["10"].product=="pad","Scrolled order paid once")
 	check(hud.supplier_filter=="Gear" and hud.scroll.scroll_vertical==offset,"Keep the ordering context")
 	await click("filter_All")
-	check(button(hud,"order_gx") and button(hud,"order_toast"),"Return to full catalog")
+	check(button(hud,"order_gx") and button(hud,"order_comet"),"Return to full catalog")
 	var cold = s.Store.new()
 	check(cold.load_from(s.save_path) and cold.data == d,"One payment per intended order on reopen")
 	check(cold.receive() and cold.open() and cold.close() and cold.finalize() and cold.advance(),"Finish day 23")
-	check(cold.order("toast",2) and cold.receive() and cold.reserve_toast(),"Use the paid equipment tomorrow")
+	check(cold.order("comet",2) and cold.receive() and cold.pick("11") and cold.data.items["11"].product=="comet","Pick up the paid launch copy tomorrow")
 	print("Supplier ",checks," failures ",failures)
 	quit(int(failures>0))

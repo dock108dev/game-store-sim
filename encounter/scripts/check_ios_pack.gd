@@ -47,6 +47,15 @@ func verify():
 	for file in DirAccess.get_files_at("res://first_person"):
 		if file.begins_with("test_"):
 			return reject("Test code in the shop pack: " + file)
+	# Texture masters include unapproved artwork outside the sampled regions.
+	# Require the reviewed packs and reject stale copies of the masters.
+	for sheet in ["covers", "releases", "surfaces"]:
+		var stem: String = "res://first_person/" + sheet
+		if ResourceLoader.exists(stem + ".png") or not ResourceLoader.exists(stem + ".res"):
+			return reject("Unexpected shop artwork in the pack: " + sheet)
+		var atlas: Texture2D = load(stem + ".res")
+		if not atlas or atlas.get_size() != Vector2(1254, 1254):
+			return reject("Unexpected shop atlas layout: " + sheet)
 	var shop = load(entry).instantiate()
 	shop.save_path = args[0].path_join("probe.json")
 	root.add_child(shop)

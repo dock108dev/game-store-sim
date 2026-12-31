@@ -11,7 +11,7 @@ const TILL = Vector3(-2.52,0,1.1)
 const TABLE = Vector3(1.53,0,1.16)
 const RACK = Vector3(0,0,-1.65)
 const DEMO = Vector3(4.04,0,0)
-const LINK = Vector3(4.04,0,-3.45)
+const SECOND_BOOTH = Vector3(4.04,0,-3.45)
 static var flecks: ImageTexture
 static var stipple: ImageTexture
 var diffusers: SurfaceTool
@@ -63,13 +63,8 @@ func build(upgrades: Array, layout := {}, wood := false, plaque := false):
 		sign_text(Vector3(0,0,.05),"100   •   MALL ALL-STAR",.091,INK,true)
 	if "demo" in upgrades:
 		kiosk(DEMO)
-	if "link" in upgrades:
-		kiosk(LINK)
-		# The crossover cable is supplied with the second booth.
-		at()
-		for end in [DEMO, LINK]:
-			box(end + Vector3(.37,.14,0),Vector3(.18,.022,.022),YELLOW)
-		box(Vector3(4.435,.14,LINK.z*.5),Vector3(.023,.022,-LINK.z),YELLOW)
+	if "booth" in upgrades:
+		kiosk(SECOND_BOOTH)
 	finish()
 
 
@@ -144,7 +139,7 @@ func shell(back: float):
 		for z in [-5.7,-2.7,.3,3.3]:
 			face(vinyl,Vector3(x,0,z),Vector3(3,0,0),Vector3(0,0,-3),tint,Rect2(.003,.003,.494,.494))
 	# All illuminated panels share one surface. Keep the grid and cross
-	# members in the shaded batch so they still read during a LAN night.
+	# members in the shaded batch so they still read during a race night.
 	var fluorescent := StandardMaterial3D.new()
 	fluorescent.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fluorescent.vertex_color_use_as_albedo = true

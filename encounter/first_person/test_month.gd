@@ -28,7 +28,7 @@ func later_prep():
 		replenish("pad")
 	if hardware and d.day == 11:
 		replenish("worm", 2)
-		replenish("link")
+		replenish("stand")
 	if hardware and d.day == 13:
 		replenish("light")
 	if hardware and d.day == 15:
