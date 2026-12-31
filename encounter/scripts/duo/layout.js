@@ -28,13 +28,18 @@
         interact();
         await waitFor(() => read().customers['day1-00'].scanned === 1);
         unpaid();
+        let holds = 0;
+        document.addEventListener('replaydisplaychange', () => {
+            if (window.replayHoldInput) ++holds;
+        });
         for (const target of ['landscape','portrait']) {
+            const prior = holds;
             const down = {clientX:innerWidth/2+75,clientY:innerHeight-40,bubbles:true};
             canvas.dispatchEvent(new MouseEvent('mousedown', {...down,buttons:1}));
             await frame();
             report(target);
             const wide = target === 'landscape';
-            await waitFor(() => !window.replayHoldInput && (innerWidth>innerHeight)===wide &&
+            await waitFor(() => holds > prior && !window.replayHoldInput && (innerWidth>innerHeight)===wide &&
                            (canvas.width>canvas.height)===wide);
             canvas.dispatchEvent(new MouseEvent('mouseup', down));
             await frame();
@@ -43,6 +48,7 @@
             report('layout ' + target);
             await waitFor(() => window.replayCaptureDone === target && !window.replayHoldInput);
             unpaid();
+            report('rotation confirmed ' + target + ' holds=' + holds);
         }
         const mixer = outputs[0];
         await waitFor(() => mixer && mixer.state === 'running' && mixer.currentTime > 0);

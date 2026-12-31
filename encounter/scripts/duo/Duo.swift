@@ -203,6 +203,16 @@ final class Shop: UIViewController, WKNavigationDelegate {
             """)
     }
 
+    // The CSS and drawable dimensions can change before UIKit has finished
+    // rotating the WebKit layer. Invalidate old snapshots and stale touches
+    // immediately. Only a new watchdog sample may reopen the shop.
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        activation += 1
+        checking = false
+        if let shop = web { holdInput(shop) }
+    }
+
     // The watchdog may not tick at all during a suspension. Never authorize
     // new taps using a snapshot requested before the interruption.
     func suspendDisplay() {
@@ -233,6 +243,10 @@ final class Shop: UIViewController, WKNavigationDelegate {
             return
         }
         if Date() > deadline { return stop(shop, "Display timeout") }
+        guard transitionCoordinator == nil else {
+            holdInput(shop)
+            return
+        }
         // A GPU crash can leave a snapshot pending for several seconds.
         // Stop accepting taps on the first missed probe, before the retry timeout.
         guard !checking, !shop.isLoading else {
@@ -252,7 +266,12 @@ final class Shop: UIViewController, WKNavigationDelegate {
                 if (document.getElementById("status")) return "starting";
                 const gl = document.getElementById("canvas")?.getContext("webgl2");
                 if (!gl) return "no-context";
-                return gl.isContextLost() ? "lost-context" : "ready";
+                if (gl.isContextLost()) return "lost-context";
+                if (window.replayHoldInput &&
+                    (gl.drawingBufferWidth > gl.drawingBufferHeight) !== (innerWidth > innerHeight)) {
+                    return "starting";
+                }
+                return "ready";
             })()
             """) { [weak self] value, error in
             guard let self, shop === self.web, self.activation == requestedDuring else { return }
@@ -318,6 +337,19 @@ final class Shop: UIViewController, WKNavigationDelegate {
     }
 
     static func visible(_ frame: CGImage) -> Bool {
+        // The shop is opaque. A snapshot during rotation can have a detailed
+        // top half but a transparent band where the buttons should be.
+        var rgba = [UInt8](repeating: 0, count: 16 * 16 * 4)
+        let covered = rgba.withUnsafeMutableBytes { pixels -> Bool in
+            guard let context = CGContext(data: pixels.baseAddress, width: 16, height: 16,
+                bitsPerComponent: 8, bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { return false }
+            context.draw(frame, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+            // Allow a fractional edge pixel in the scaled watchdog snapshot.
+            return stride(from: 3, to: pixels.count, by: 4).allSatisfy { pixels[$0] >= 224 }
+        }
+        guard covered else { return false }
         var gray = [UInt8](repeating: 0, count: 16 * 16)
         return gray.withUnsafeMutableBytes { pixels in
             guard let context = CGContext(data: pixels.baseAddress, width: 16, height: 16,

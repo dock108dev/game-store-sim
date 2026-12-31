@@ -6,6 +6,10 @@ import WebKit
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let line = message.body as? String else { return }
         if line == "RJ landscape" || line == "RJ portrait" {
+            guard Self.rotationControl() else {
+                NSLog("RJ FAIL incomplete frame control")
+                return
+            }
             let target: UIInterfaceOrientationMask = line == "RJ landscape" ? .landscape : .portrait
             message.webView?.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: target)) { error in
                 NSLog("RJ orientation error %@", error.localizedDescription)
@@ -28,12 +32,33 @@ import WebKit
         if line.hasPrefix("RJ ") { FileHandle.standardError.write(Data((line + "\n").utf8)) }
     }
 
+    // Reproduce the partial WebKit snapshot with the same non-flat upper
+    // half in both images. Only the complete one may authorize input.
+    private static func rotationControl() -> Bool {
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 48, height: 96), format: format)
+        func visible(height: CGFloat) -> Bool {
+            let image = renderer.image { surface in
+                surface.cgContext.clear(CGRect(x: 0, y: 0, width: 48, height: 96))
+                UIColor.white.setFill()
+                surface.fill(CGRect(x: 0, y: 0, width: 48, height: height))
+                UIColor.black.setFill()
+                surface.fill(CGRect(x: 0, y: 0, width: 24, height: height))
+            }
+            guard let frame = image.cgImage else { return false }
+            return Shop.visible(frame)
+        }
+        return visible(height: 96) && !visible(height: 68)
+    }
+
     // The test driver waits for each non-flat image to reach disk before
     // progressing the race or checkout. No driver or files in the playable app.
     private func capture(_ shop: WKWebView, _ stage: String) {
         shop.takeSnapshot(with: nil) { image, _ in
             guard let surface = image?.cgImage, Shop.visible(surface), let data = image?.pngData() else {
-                NSLog("RJ FAIL missing or flat capture %@", stage)
+                NSLog("RJ FAIL missing, partial or flat capture %@", stage)
                 return
             }
             do {

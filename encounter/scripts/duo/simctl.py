@@ -19,23 +19,61 @@ def state(device):
     raise RuntimeError("Selected Simulator unavailable. No substitute device or fresh container allowed.")
 
 
+def settled_state(device):
+    current = state(device)
+    print(f"Selected Simulator {device} state={current}", flush=True)
+    deadline = time.monotonic() + 60
+    while current == "Shutting Down":
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Selected Simulator stuck shutting down")
+        time.sleep(1)
+        current = state(device)
+    return current
+
+
+def bootstatus(device):
+    # -b boots a shutdown device without erasing the existing app.
+    run("bootstatus", device, "-b", timeout=360)
+    after = state(device)
+    if after != "Booted":
+        raise RuntimeError(f"Expected Booted after bootstatus, found {after}")
+    print(f"Selected Simulator {device} ready", flush=True)
+
+
 def ready(device, installing=False):
-    before = state(device)
-    print(f"Selected Simulator {device} state={before}", flush=True)
-    if before == "Shutting Down":
-        deadline = time.monotonic() + 60
-        while before == "Shutting Down":
-            if time.monotonic() >= deadline:
-                raise RuntimeError("Selected Simulator stuck shutting down")
-            time.sleep(1)
-            before = state(device)
+    before = settled_state(device)
     if installing or before != "Booted":
-        # -b boots a shutdown device without erasing the existing app.
-        run("bootstatus", device, "-b", timeout=360)
-        after = state(device)
-        if after != "Booted":
-            raise RuntimeError(f"Expected Booted after bootstatus, found {after}")
-        print(f"Selected Simulator {device} ready", flush=True)
+        bootstatus(device)
+
+
+def containers(device, bundle):
+    paths = []
+    for kind in ("app", "data"):
+        path = run("get_app_container", device, bundle, kind, capture=True).strip()
+        if not path.startswith("/") or path == "/" or "\n" in path or path in paths:
+            raise RuntimeError(f"Could not verify {kind} container for {bundle}")
+        paths.append(path)
+    return paths
+
+
+def recover_termination(device, bundle, timeout):
+    # A timeout leaves the process state unknown. Require a verified cold
+    # boundary on this device. Never retry terminate, launch or the trial.
+    print(f"::warning::simctl terminate timed out after {timeout}s for {bundle} on {device}. "
+          "Checking installation and restarting the same Simulator once.", flush=True)
+    current = state(device)
+    if current != "Booted":
+        raise RuntimeError(f"Expected Booted before termination recovery, found {current}")
+    installed = containers(device, bundle)
+    run("shutdown", device, timeout=120)
+    after = settled_state(device)
+    if after != "Shutdown":
+        raise RuntimeError(f"Cannot confirm termination. Expected Shutdown, found {after}")
+    print(f"Selected Simulator {device} reached Shutdown after terminate timeout", flush=True)
+    bootstatus(device)
+    if containers(device, bundle) != installed:
+        raise RuntimeError(f"App or data container changed during termination recovery for {bundle}")
+    print(f"Verified termination by restart with unchanged app and data containers for {bundle}", flush=True)
 
 
 def execute(operation, *args):
@@ -51,6 +89,10 @@ def execute(operation, *args):
         return
     try:
         run(operation, *args, timeout=360 if operation in ("install", "launch") else 60)
+    except subprocess.TimeoutExpired as error:
+        if operation != "terminate" or len(args) != 2:
+            raise
+        recover_termination(device, args[1], error.timeout)
     except subprocess.CalledProcessError:
         # Shutdown can race the state check. Never retry a launch or an
         # ambiguous timeout, and never discard the first installation error.
