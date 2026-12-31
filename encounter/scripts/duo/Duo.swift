@@ -286,7 +286,7 @@ final class Shop: UIViewController, WKNavigationDelegate {
         guard webView === web, opening else { return }
         opening = false
         deadline = Date().addingTimeInterval(30)
-        NSLog("Replay Junction document loaded at %@", NSStringFromCGSize(webView.bounds.size))
+        NSLog("Replay Junction document loaded at %@", String(describing: webView.bounds.size))
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

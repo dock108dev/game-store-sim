@@ -33,8 +33,12 @@ import WebKit
             else if (/^(REHYDRATE|BOUNDS|STOCK|CAPACITY|RECEIPT|READ |TAP |FRAME |WEEK |PROFILE|ROUTE|PROBE|REPORT|AUDIO|RUN |READY|CHECKPOINT|PASS |STOP )/.test(line))
                 report(line);
         };
-        window.addEventListener("error", e => report("ERROR " + e.message));
-        window.addEventListener("unhandledrejection", e => report("ERROR " + e.reason));
+        const reportError = reason => {
+            const expected = window.replayAudioDenied && String(reason).includes("Audio denied by probe");
+            report((expected ? "DENIED " : "ERROR ") + reason);
+        };
+        window.addEventListener("error", e => reportError(e.message));
+        window.addEventListener("unhandledrejection", e => reportError(e.reason));
         document.addEventListener("visibilitychange", () => report("hidden=" + document.hidden));
         window.outputs = [];
         if (window.AudioContext) {

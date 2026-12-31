@@ -36,7 +36,7 @@ trial() {
     for ((i=0; i<seconds; ++i)); do
         if grep -qE 'RJ (STOP |FAIL |PROFILE FAILED)|Replay Junction stopped: (Display|Web process)' "$log"; then break; fi
         if [[ $label != recovery ]] && grep -q 'Replay Junction stopped: Renderer unavailable' "$log"; then break; fi
-        if [[ $label != denied-* ]] && grep -q 'RJ ERROR ' "$log"; then break; fi
+        if grep -q 'RJ ERROR ' "$log"; then break; fi
         if grep -Fq "RJ $expected" "$log"; then
             grep -E 'RJ |Replay Junction|gpuProcessExited' "$log"
             return 0
