@@ -39,6 +39,10 @@
             canvas.dispatchEvent(new MouseEvent('mouseup', down));
             await frame();
             unpaid();
+            window.replayCaptureDone = null;
+            report('layout ' + target);
+            await waitFor(() => window.replayCaptureDone === target && !window.replayHoldInput);
+            unpaid();
         }
         const mixer = outputs[0];
         await waitFor(() => mixer && mixer.state === 'running' && mixer.currentTime > 0);

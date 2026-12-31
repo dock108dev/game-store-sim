@@ -83,16 +83,17 @@ observe_trial() {
                     fi ;;
             esac
             case "$label" in
-                normal-1|morning|storage|layout|cup-sale|week|sale|advance|original-reload|reload|singles|tray)
+                normal-1|morning|storage|cup-sale|week|sale|advance|original-reload|reload|singles|tray)
                     simctl io "$device" screenshot "$out/frames/$label.png" || return 1 ;;
             esac
-            if [[ $label == cup || $label == cup-sale || $label == sale ]]; then
+            if [[ $label == cup || $label == cup-sale || $label == sale || $label == layout ]]; then
                 local container stage stages
                 container=$(simctl get_app_container "$device" "$bundle" data) || return 1
                 case "$label" in
                     cup) stages=(race progress) ;;
                     cup-sale) stages=(scanned) ;;
                     sale) stages=(walking waiting unpaid) ;;
+                    layout) stages=(landscape portrait) ;;
                 esac
                 for stage in "${stages[@]}"; do
                     grep -Fq "RJ captured $stage bytes=" "$log" || return 1

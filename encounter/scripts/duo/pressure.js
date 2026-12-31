@@ -11,7 +11,10 @@ window.observePressure = (key, log) => {
     const durable = () => summary(localStorage.getItem(key));
     const start = performance.now();
     const elapsed = () => Math.round(performance.now() - start);
+    const original = localStorage.getItem(key);
+    const backup = localStorage.getItem(key + '.bak');
     const before = durable();
+    let rotated = false;
     const write = Storage.prototype.setItem;
     let count = 0, chars = 0, refused = 0, presses = 0, holds = 0, attempts = 0;
     let pending;
@@ -52,6 +55,18 @@ window.observePressure = (key, log) => {
         }
         log({ms: elapsed(), before, chars, refused, finalGrowth: 1, error: 'QuotaExceededError'});
         check(count && refused, 'no measurable storage pressure');
+        // Store rotates the previous primary before writing the payment.
+        // A later walk checkpoint can be longer than the existing backup.
+        // Give only that increase back from our filler. Neither shop key
+        // is modified here, and the paid primary must still hit real quota.
+        check(backup !== null, 'missing recovered backup');
+        const reserve = Math.max(0, original.length - backup.length);
+        if (reserve) {
+            const filler = localStorage.getItem(prefix + '0');
+            check(filler.length > reserve, 'backup growth exceeds first filler');
+            localStorage.setItem(prefix + '0', filler.slice(0, -reserve));
+        }
+        log({ms: elapsed(), primaryChars: original.length, backupChars: backup.length, reserve});
         document.addEventListener('keydown', input, {capture: true});
         document.addEventListener('replaydisplaychange', display);
         Storage.prototype.setItem = function (name, value) {
@@ -65,7 +80,8 @@ window.observePressure = (key, log) => {
                 // or disclose save contents through a JSON parser message.
                 try {
                     const state = summary(value);
-                    if (!pending && name === key && state.receipts) pending = {...state, error};
+                    if (name === key + '.bak' && !error && value === original) rotated = true;
+                    if (!pending && name === key && state.receipts) pending = {...state, error, rotated};
                     log({ms: elapsed(), attempt: ++attempts, target, error, chars: value.length, state,
                          durable: durable(), presses, holds});
                 } catch (e) {
@@ -85,6 +101,7 @@ window.observePressure = (key, log) => {
             check(presses === 1, 'expected one charge key reaching the document');
             check(attempts, 'no checkpoint write reached storage');
             check(pending, 'no payment reached the primary');
+            check(pending.rotated && localStorage.getItem(key + '.bak') === original, 'wrong rotating backup');
             check(pending.error === 'QuotaExceededError', 'payment was not refused for quota');
             check(pending.cash === 9500 && pending.receipts === 1 && pending.total === 2000 &&
                   pending.sold === 1, 'wrong pending payment');

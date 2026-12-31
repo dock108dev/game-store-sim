@@ -19,6 +19,8 @@ import WebKit
             case "RJ Ellis walking": capture(shop, "walking")
             case "RJ Ellis waiting": capture(shop, "waiting")
             case "RJ Ellis unpaid": capture(shop, "unpaid")
+            case "RJ layout landscape": capture(shop, "landscape")
+            case "RJ layout portrait": capture(shop, "portrait")
             default: break
             }
         }
