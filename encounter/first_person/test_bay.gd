@@ -271,6 +271,10 @@ func check_web_frames():
 
 func _run():
 	check_web_frames()
+	check(Art.sheet(null)==Art.sheet(null) and Art.sheet(Art.COVERS)==Art.sheet(Art.COVERS)
+		and Art.sheet(null)!=Art.sheet(Art.COVERS),"Shared immutable fixture materials by shop sheet")
+	var ephemeral := ImageTexture.new()
+	check(Art.sheet(ephemeral)!=Art.sheet(ephemeral),"Do not retain generated textures between shops")
 	var floor_node := Floor.new()
 	root.add_child(floor_node)
 	check_growth(floor_node)

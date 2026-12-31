@@ -361,7 +361,10 @@ func walk(move: Vector2, delta: float):
 		camera.rotation.x = lerp_angle(camera.rotation.x,goal.x,blend)
 	if walking:
 		movement_time += delta*12.0
-	camera.v_offset = lerpf(camera.v_offset,.016*sin(movement_time) if walking and not reduced_motion else 0.0,minf(delta*12,1))
+	if walking or camera.v_offset != 0:
+		var bob := .016*sin(movement_time) if walking and not reduced_motion else 0.0
+		var offset := lerpf(camera.v_offset,bob,minf(delta*12,1))
+		camera.v_offset = 0.0 if not walking and is_zero_approx(offset) else offset
 	if held:
 		held.rotation.z = (.11 if left_grip else -.11) + camera.v_offset*.65
 		held.position.y = carry_height + camera.v_offset*.4 - lift

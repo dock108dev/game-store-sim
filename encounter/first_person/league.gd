@@ -91,6 +91,17 @@ class Broadcast extends "res://first_person/demo.gd":
 
 
 class Fan extends "res://first_person/shopper.gd":
+	# Both drivers already have their hands on the controls at admission.
+	# The controller target is fixed in torso space. Only their wrists move.
+	func drive(dt: float):
+		_time += dt
+		var motion := 0.0 if reduced_motion else 1.0
+		_sway(motion,0.0)
+		_head.rotation.x += .18
+		for i in 2:
+			var upright := (_arms[i].basis*_forearms[i].basis).inverse()
+			_grips[i].basis = _controller_tap(upright,i,motion)
+
 	func watch(dt: float, cheer: float):
 		_time += dt
 		var breath := _sway(0.0 if reduced_motion else 1.0,0.0)
@@ -260,7 +271,7 @@ func _process(delta: float):
 	for i in _actors.size():
 		_actors[i].reduced_motion = reduced_motion
 		if i < _feeds.size():
-			_actors[i].pose(delta,false,false,false,false,true)
+			_actors[i].drive(delta)
 		else:
 			var wave := maxf(0,sin(_time*2.28-i*.66))
 			_actors[i].watch(delta,0.0 if reduced_motion else wave*wave*wave)

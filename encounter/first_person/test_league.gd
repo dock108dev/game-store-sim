@@ -221,6 +221,14 @@ func check_admission():
 	var scene := CupShop.new()
 	scene.save_path = path
 	root.add_child(scene)
+	scene.hud.prepare_event_text()
+	var atlas: RID = scene.hud.bold.get_rids()[0]
+	var size := Vector2i(scene.hud.action_size(),0)
+	var server := TextServerManager.get_primary_interface()
+	var glyphs := server.font_get_glyph_list(atlas,size)
+	for letter in "Race a lap Finish +$84":
+		check(server.font_get_glyph_index(atlas,size.x,letter.unicode_at(0),0) in glyphs,
+			"Race control glyph prepared before closing: "+letter)
 	scene.pending = ["visit","register"]
 	scene.looking[3] = Vector2.ONE
 	scene.hud_builds = 0

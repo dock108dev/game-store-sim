@@ -51,17 +51,33 @@ func at(pos := Vector3.ZERO, yaw := 0.0):
 	local = Transform3D(Basis(Vector3.UP, yaw), pos)
 
 
+# Fixture surfaces differ by vertex color and a fixed set of shop sheets.
+# Keep transforms and geometry per copy for picking and handoffs, but let
+# the renderer sort matching materials together across the whole shop.
+static var _sheets := {}
+static var _patches := {}
+
+
+static func sheet(texture: Texture2D) -> StandardMaterial3D:
+	if _sheets.has(texture):
+		return _sheets[texture]
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.albedo_texture = texture
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat.roughness = .89
+	# Never keep a generated texture or viewport alive beyond its scene.
+	if not texture or not texture.resource_path.is_empty():
+		_sheets[texture] = mat
+	return mat
+
+
 func surface(texture) -> SurfaceTool:
 	if not batches.has(texture):
 		var tool = SurfaceTool.new()
 		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var mat = StandardMaterial3D.new()
-		mat.vertex_color_use_as_albedo = true
-		mat.vertex_color_is_srgb = true
-		mat.albedo_texture = texture
-		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-		mat.roughness = .89
-		tool.set_material(mat)
+		tool.set_material(sheet(texture))
 		batches[texture] = tool
 	return batches[texture]
 
@@ -442,15 +458,17 @@ static func shadow_texture() -> GradientTexture2D:
 
 
 static func shadow(node: Node3D, pos: Vector3, size: Vector2, opacity := .55):
-	var mat = StandardMaterial3D.new()
-	mat.albedo_color.a = opacity
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_texture = shadow_texture()
+	if not _patches.has(opacity):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color.a = opacity
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_texture = shadow_texture()
+		_patches[opacity] = mat
 	var patch = MeshInstance3D.new()
 	patch.mesh = PlaneMesh.new()
 	patch.mesh.size = size
-	patch.material_override = mat
+	patch.material_override = _patches[opacity]
 	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	patch.position = pos + Vector3.UP*.004
 	node.add_child(patch)

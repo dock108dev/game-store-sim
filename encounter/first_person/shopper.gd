@@ -75,6 +75,7 @@ var _height: float
 var _time: float
 var _phase := 0.0
 var _stride := 0.0
+var _planted := false
 var _reach := 0.0
 var _hold := [0.0,0.0]
 var _grasp := [Vector3.ZERO,Vector3.ZERO]
@@ -784,7 +785,12 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 	var grip_x := absf(hand.position.x)
 	# Lift the hips over a planted foot, lower them as the other heel lands.
 	var swing := -cos(_phase)*_stride
-	_hips.position.y = _height*(HIP_HEIGHT-.044*_stride*pow(cos(_phase),2))
+	# At rest the feet and hips stay fixed through breathing and handoffs.
+	# Replant on first pose, after walking or after leaning into a low shelf.
+	var solve_legs := not _planted or _stride > 0
+	if solve_legs:
+		_hips.position.y = _height*(HIP_HEIGHT-.044*_stride*pow(cos(_phase),2))
+		_planted = _stride == 0
 	var breath := _sway(motion,swing)
 	_head.rotation.x += (.41+.075*sin(_time*3.5)*motion)*_browse
 	_head.rotation.y += .29*cos(_time*2.8)*_browse*motion
@@ -831,13 +837,21 @@ func pose(delta: float, moving: bool, carrying: bool, browsing := false, contact
 		if _playing>0:
 			var controller := Vector3(sign_x*.113, 1.087, .462)/_height - Vector3.UP*HIP_HEIGHT
 			_reach_for(i,controller,_playing)
-		var upright := (_arms[i].basis*_forearms[i].basis).inverse()
-		var wrist := Basis.IDENTITY.slerp(upright, maxf(reach,_browse if i==1 else 0.0))
-		if _playing>0:
-			var tap := .85+.11*sin(_time*13+i*2)*motion
-			wrist = wrist.slerp(upright*Basis(Vector3.RIGHT,tap),_playing)
+		var hold := maxf(reach,_browse if i==1 else 0.0)
+		var wrist := Basis.IDENTITY
+		if hold>0 or _playing>0:
+			var upright := (_arms[i].basis*_forearms[i].basis).inverse()
+			if hold>0:
+				wrist = wrist.slerp(upright,hold)
+			if _playing>0:
+				wrist = wrist.slerp(_controller_tap(upright,i,motion),_playing)
 		_grips[i].basis = wrist
-		_step(i,sign_x)
+		if solve_legs: _step(i,sign_x)
+
+
+func _controller_tap(upright: Basis, i: int, motion: float) -> Basis:
+	var tap := .85+.11*sin(_time*13+i*2)*motion
+	return upright*Basis(Vector3.RIGHT,tap)
 
 
 func _step(i: int, sign_x: float):
@@ -882,6 +896,7 @@ func examine_case(model: Node3D, extra: Node3D, t: float, returning: bool):
 	var pull := smoothstep(.41,.8,progress)
 	var lean := smoothstep(0,.3,progress)*(1.0-pull)
 	var dip := clampf(1.24-shelf.origin.y,0,.32)*lean
+	_planted = false
 	_hips.position.y -= dip*.43
 	_body.rotation.x += lean*.14+dip*.45
 	_body.rotation.y -= .07*lean

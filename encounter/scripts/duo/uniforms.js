@@ -93,9 +93,25 @@
         if (!scalar[type] || size !== 1) throw Error("Unsupported active shop uniform " + type + "/" + size);
         const [suffix, width] = scalar[type];
         const write = ctx["uniform" + suffix].bind(ctx, loc);
-        if (suffix.startsWith("Matrix")) return data => write(false, data.f, offset, width);
+        const matrix = suffix.startsWith("Matrix");
         const view = suffix.includes("u") ? "u" : suffix.includes("i") ? "i" : "f";
-        return data => write(data[view], offset, width);
+        // Uniforms belong to this linked program. Rebinding a material or
+        // changing one scene field need not resend every other field to WebKit.
+        // Compare raw words so negative zero and all integer bits survive.
+        const previous = new Uint32Array(width);
+        let initialized = false;
+        return (buffer, start) => {
+            const first = start + offset;
+            let i = 0;
+            if (initialized) {
+                while (i < width && previous[i] === buffer.u[first + i]) ++i;
+                if (i === width) return;
+            }
+            if (matrix) write(false, buffer.f, first, width);
+            else write(buffer[view], first, width);
+            for (; i < width; ++i) previous[i] = buffer.u[first + i];
+            initialized = true;
+        };
     }
 
     wrap("linkProgram", (ctx, link, program) => {
@@ -136,7 +152,7 @@
             blocks.push({writers, binding: 0});
         }
         ctx.deleteProgram(original);
-        programs.set(program, {blocks, byName});
+        programs.set(program, {blocks, byName, active: blocks.filter(block => block.writers.length)});
     });
 
     wrap("getUniformBlockIndex", (ctx, call, program, name) => {
@@ -160,7 +176,7 @@
         wrap(name, (ctx, call, kind, index, buffer, ...range) => {
             if (kind === ctx.UNIFORM_BUFFER) {
                 target = buffer;
-                slots.set(index, {buffer, offset: range[0] || 0});
+                slots.set(index, {buffer, start: (range[0] || 0) / 4});
             }
             call.call(ctx, kind, index, buffer, ...range);
         });
@@ -173,11 +189,23 @@
             if (kind === ctx.UNIFORM_BUFFER) {
                 const allocate = name === "bufferData";
                 const [data, skip = 0, length] = allocate ? [args[0], args[2], args[3]] : args.slice(1);
-                const slice = ArrayBuffer.isView(data) ? data.subarray(skip, length ? skip + length : undefined) : data;
-                const bytes = ArrayBuffer.isView(slice) ? new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength) : new Uint8Array(slice);
-                if (allocate) buffers.set(target, {data: new Uint8Array(bytes.length), version: 0});
+                const stride = data?.BYTES_PER_ELEMENT || 1;
+                const bytes = ArrayBuffer.isView(data)
+                    ? new Uint8Array(data.buffer, data.byteOffset + skip * stride,
+                        length ? length * stride : data.byteLength - skip * stride)
+                    : typeof data === "number" ? null : new Uint8Array(data);
+                if (allocate) {
+                    // These views live as long as the mirror, including across
+                    // range bindings. A fresh allocation invalidates old draws.
+                    const mirror = new Uint8Array(bytes ? bytes.length : data);
+                    const words = Math.floor(mirror.byteLength / 4);
+                    buffers.set(target, {data: mirror, version: 0,
+                        f: new Float32Array(mirror.buffer, 0, words),
+                        i: new Int32Array(mirror.buffer, 0, words),
+                        u: new Uint32Array(mirror.buffer, 0, words)});
+                }
                 const state = buffers.get(target);
-                state.data.set(bytes, allocate ? 0 : args[0]);
+                if (bytes) state.data.set(bytes, allocate ? 0 : args[0]);
                 state.version++;
             }
             call.call(ctx, kind, ...args);
@@ -186,21 +214,18 @@
 
     for (const name of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "drawRangeElements"]) {
         wrap(name, (ctx, call, ...args) => {
-            for (const block of current?.blocks || []) {
-                if (!block.writers.length) continue;
+            if (current) for (const block of current.active) {
                 const slot = slots.get(block.binding);
                 const buffer = slot && buffers.get(slot.buffer);
-                if (!buffer || (block.last === slot && block.lastBuffer === buffer && block.version === buffer.version)) continue;
-                block.last = slot;
+                if (!buffer || (block.start === slot.start && block.lastBuffer === buffer &&
+                    block.version === buffer.version)) continue;
+                for (const write of block.writers) write(buffer, slot.start);
+                block.start = slot.start;
                 block.lastBuffer = buffer;
                 block.version = buffer.version;
-                const src = buffer.data.buffer;
-                const views = {f: new Float32Array(src, slot.offset), u: new Uint32Array(src, slot.offset),
-                    i: new Int32Array(src, slot.offset)};
-                for (const write of block.writers) write(views);
             }
             call.call(ctx, ...args);
-            if (current && !window.replayUniformDraw && current.blocks.some(block => block.writers.length)) {
+            if (current?.active.length && !window.replayUniformDraw) {
                 window.replayUniformDraw = true;
                 window.report?.("ordinary uniform draw verified");
             }

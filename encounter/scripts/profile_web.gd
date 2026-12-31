@@ -54,8 +54,13 @@ class TimedShop extends "res://first_person/shop.gd":
 var probe
 var phase := "startup"
 var pre_draw := 0
+var process_start := 0
 var planned_pause := false
 var submit_us := PackedInt64Array()
+
+
+func mark_process():
+	process_start = Time.get_ticks_usec()
 
 
 func before_draw():
@@ -184,6 +189,9 @@ func sustained(seconds: int):
 	var checkout := -1
 	var responses := PackedInt64Array()
 	var times := PackedInt64Array()
+	var gaps := PackedInt64Array()
+	var updates := PackedInt64Array()
+	process_frame.connect(mark_process)
 	var split := -1
 	var next_walk := 8 * SECOND
 	var next_save := 0
@@ -289,12 +297,18 @@ func sustained(seconds: int):
 		var now := Time.get_ticks_usec()
 		if action: responses.append(now-action)
 		times.append(now-previous)
+		# Splits for diagnosis only. The full draw-to-draw interval above
+		# includes browser scheduling, engine physics and any long stalls.
+		gaps.append(process_start-previous)
+		updates.append(pre_draw-process_start)
 		previous = now
 	if interruption(): return fail(interruption())
 	probe.active = false
 	if demo_start<0 or demo_end<=demo_start or checkout<=demo_end or split<=checkout or split>=times.size() or not session.shop.league.is_processing():
 		return fail("Insufficient frames.")
-	var summary := {"demo":frames(times.slice(demo_start,demo_end)),"store":frames(times.slice(0,split)), "cup":frames(times.slice(split)),
+	process_frame.disconnect(mark_process)
+	var summary := {"to_process":distribution(gaps),"process_to_draw":distribution(updates),
+		"demo":frames(times.slice(demo_start,demo_end)),"store":frames(times.slice(0,split)), "cup":frames(times.slice(split)),
 		"checkout":frames(times.slice(checkout,split)), "shopping":frames(times.slice(0,checkout)),
 		"action_to_draw":distribution(responses), "draw":distribution(submit_us),
 		"overall":frames(times), "saves":distribution(saves), "hud":distribution(session.hud_us),
