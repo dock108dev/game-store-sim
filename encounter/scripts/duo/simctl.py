@@ -10,8 +10,8 @@ def run(*args, timeout=45, capture=False):
                           stdout=subprocess.PIPE if capture else None, text=True).stdout
 
 
-def state(device):
-    devices = json.loads(run("list", "devices", "available", "-j", capture=True))["devices"]
+def state(device, timeout=45):
+    devices = json.loads(run("list", "devices", "available", "-j", timeout=timeout, capture=True))["devices"]
     for rows in devices.values():
         for row in rows:
             if row["udid"] == device:
@@ -34,7 +34,11 @@ def settled_state(device):
 def bootstatus(device):
     # -b boots a shutdown device without erasing the existing app.
     run("bootstatus", device, "-b", timeout=360)
-    after = state(device)
+    # On a cold hosted boot the System App may finish while the device
+    # registry is still busy. Bound only that read separately from live checks.
+    start = time.monotonic()
+    after = state(device, timeout=120)
+    print(f"Post-boot registry check for {device} took {time.monotonic()-start:.1f}s", flush=True)
     if after != "Booted":
         raise RuntimeError(f"Expected Booted after bootstatus, found {after}")
     print(f"Selected Simulator {device} ready", flush=True)

@@ -103,7 +103,8 @@ jobs:
           echo "Verified arm64 application and matching game data"
       - name: Launch WebKit shop in iOS Simulator
         id: simulator
-        timeout-minutes: 14
+        # Include the hosted boot and its post-boot registry check.
+        timeout-minutes: 18
         run: bash encounter/scripts/simulator_smoke.sh "${{ matrix.suite }}"
       - name: Retain playable Simulator bundle
         if: always() && matrix.suite == 'functional'

@@ -6,6 +6,16 @@ from unittest.mock import call, patch
 from duo import simctl
 
 
+class RegistryTests(unittest.TestCase):
+    def test_registry_wait_only_changes_after_boot(self):
+        with patch("builtins.print"), patch("duo.simctl.subprocess.run") as command:
+            command.return_value.stdout = '{"devices":{"runtime":[{"udid":"selected","state":"Booted"}]}}'
+            simctl.execute("install", "selected", "App")
+            simctl.execute("check", "selected")
+            self.assertEqual([(c.args[0][2], c.kwargs["timeout"]) for c in command.call_args_list],
+                             [("list", 45), ("bootstatus", 360), ("list", 120), ("install", 360), ("list", 45)])
+
+
 class SimulatorTests(unittest.TestCase):
     def setUp(self):
         runner = patch.object(simctl, "run")
@@ -34,6 +44,13 @@ class SimulatorTests(unittest.TestCase):
         self.run_simctl.assert_has_calls([
             call("bootstatus", "selected", "-b", timeout=360),
             call("install", "selected", "App", timeout=360)])
+
+    def test_post_boot_registry_timeout_stops_before_install(self):
+        self.state.side_effect = ["Shutdown", subprocess.TimeoutExpired("list", 120)]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            simctl.execute("install", "selected", "App")
+        self.assertEqual(self.state.call_args_list, [call("selected"), call("selected", timeout=120)])
+        self.run_simctl.assert_called_once_with("bootstatus", "selected", "-b", timeout=360)
 
     def test_failing_boot_cannot_reach_install(self):
         self.state.return_value = "Shutdown"
@@ -74,7 +91,7 @@ class SimulatorTests(unittest.TestCase):
         simctl.execute("terminate", "selected", "org.example.shop")
         self.assertIn("::warning::simctl terminate timed out after 60s", self.output.call_args_list[0].args[0])
         sleep.assert_called_once_with(1)
-        self.assertEqual(self.state.call_args_list, [call("selected")] * 4)
+        self.assertEqual(self.state.call_args_list, [call("selected")] * 3 + [call("selected", timeout=120)])
         installed = [call("get_app_container", "selected", "org.example.shop", kind, capture=True)
                      for kind in ("app", "data")]
         self.assertEqual(self.run_simctl.call_args_list, [

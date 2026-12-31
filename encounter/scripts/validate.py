@@ -52,6 +52,8 @@ def write_context(source, work, output):
 
 
 def run_check(work, output, name, options):
+    # Keep the last check visible even if a runner disappears before upload.
+    print(f'Running {name}', flush=True)
     log_path = output / f'{name}.log'
     with log_path.open('w') as log:
         try:

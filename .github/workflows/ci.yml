@@ -13,7 +13,7 @@ jobs:
   encounter:
     name: Encounter checks
     runs-on: macos-26-intel
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
@@ -44,6 +44,8 @@ jobs:
           ditto -x -k godot.zip godot
           "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" --version
       - name: Headless import and source regressions
+        # Leave time to retain partial results on a slow runner.
+        timeout-minutes: 27
         run: >-
           python encounter/scripts/validate.py --ci
           --engine "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
