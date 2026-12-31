@@ -30,7 +30,7 @@ def run(page, url, output, reference):
     page.on("pageerror", lambda error: print("JS ERROR", error, flush=True))
     page.goto(url)
     try:
-        page.wait_for_function("['passed', 'failed'].includes(window.replayWeek)", timeout=900000)
+        page.wait_for_function("['passed', 'failed'].includes(window.replayWeek)", timeout=1800000)
     finally:
         page.screenshot(path=output / "result.png")
         data = page.evaluate("""() => ({
@@ -66,8 +66,11 @@ def open_build(chromium, args, profile, origin, prefix, day7=None):
         # ordinary startup suite separately tests real autoplay behavior.
         flags.append("--autoplay-policy=no-user-gesture-required")
     print("Chromium flags", flags, flush=True)
+    motion = args.motion and ordinary and day7 is None
     context = chromium.launch_persistent_context(
-        profile, executable_path=args.chromium, headless=not args.headed, args=flags,
+        profile, record_video_dir=args.output if motion else None,
+        record_video_size={"width": 1024, "height": 844} if motion else None,
+        executable_path=args.chromium, headless=not args.headed, args=flags,
         viewport=dict(zip(("width", "height"), (390, 844) if ordinary else args.viewport)),
         has_touch=True, device_scale_factor=1 if ordinary else args.dpr)
     try:
@@ -177,6 +180,7 @@ def main():
     parser.add_argument("--ordinary", type=Path, help="Continue the paid week in this normal Web export")
     parser.add_argument("--chromium", default="/usr/bin/chromium")
     parser.add_argument("--headed", action="store_true")
+    parser.add_argument("--motion", action="store_true", help="Record ordinary Day 8 with Playwright FFmpeg")
     parser.add_argument("--viewport", nargs=2, type=int, default=[390, 844])
     parser.add_argument("--dpr", type=float, default=1)
     args = parser.parse_args()
@@ -184,6 +188,9 @@ def main():
         parser.error("Expected the test-only export from export_week.py")
     args.output.mkdir(parents=True)
     reference = json.loads(args.compare.read_text()) if args.compare else None
+    if reference is not None:
+        require(reference.get("status") == "passed" and reference.get("checkpoints"),
+                "A complete continuous reference is required before replay")
     builds = [args.web] + ([args.ordinary] if args.ordinary else [])
     with serve(*builds) as (origin, prefixes), sync_playwright() as pw, TemporaryDirectory() as temp:
         profile = Path(temp) / "earned"

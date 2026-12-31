@@ -12,6 +12,10 @@ concurrency:
 jobs:
   chromium:
     if: contains(github.event.pull_request.body, '[browser-profile]')
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(contains(github.event.pull_request.body, '[browser-gameplay]') && '["timing","gameplay"]' || '["timing"]') }}
     runs-on: ${{ contains(github.event.pull_request.body, '[macos-15]') && 'macos-15' || 'macos-26' }}
     env:
       REPLAY_BASELINE: ${{ github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '1' || '0' }}
@@ -32,7 +36,7 @@ jobs:
           python-version: '3.14'
       - name: Install pinned Chromium and verified Standard engine
         run: |
-          python -m pip install playwright==1.62.0
+          python -m pip install playwright==1.62.0 Pillow==13.0.0
           python -m playwright install --no-shell chromium
           cd "$RUNNER_TEMP"
           url=https://github.com/godotengine/godot-builds/releases/download/4.6.2-stable
@@ -44,7 +48,7 @@ jobs:
           dest="$HOME/Library/Application Support/Godot/export_templates/4.6.2.stable"
           mkdir -p "$dest"
           unzip -j templates.tpz templates/version.txt templates/web_nothreads_release.zip -d "$dest"
-      - name: Compare earned entries and sustained rendering on the same host
+      - name: Prepare matched Day 66 shop
         run: |
           engine="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
           chrome=$(python -c 'from playwright.sync_api import sync_playwright; print(sync_playwright().start().chromium.executable_path)')
@@ -53,6 +57,12 @@ jobs:
           "$engine" --headless --path previous/encounter --script res://first_person/test_growth.gd > "$RUNNER_TEMP/growth.log"
           fixture="$(sed -n 's/^Output //p' "$RUNNER_TEMP/growth.log")/pre-cup.json"
           echo "00553513ed4936dec54713788d8ecdde5a2a711e91dafb08ef92a3874cbc7151  $fixture" | shasum -a 256 -c -
+          echo "engine=$engine" >> "$GITHUB_ENV"
+          echo "chrome=$chrome" >> "$GITHUB_ENV"
+          echo "fixture=$fixture" >> "$GITHUB_ENV"
+      - name: Compare earned entries and sustained rendering on the same host
+        if: matrix.suite == 'timing'
+        run: |
           cp encounter/scripts/{profile_web.py,profile_web.gd,export_diagnostic.py,profile_entry.gd,profile_shop.gd} previous/encounter/scripts/
           failed=0
           versions=(previous current)
@@ -71,3 +81,40 @@ jobs:
             done
           done
           exit "$failed"
+
+      - name: Check actual Chromium controls, week comparisons and ordinary continuation
+        if: matrix.suite == 'gameplay'
+        run: |
+          out="$RUNNER_TEMP/browser"
+          mkdir -p "$out/web"
+          "$engine" --headless --path encounter --editor --import --quit
+          "$engine" --headless --path encounter --export-release "Shop Web" "$out/web/index.html"
+          shasum -a 256 "$out"/web/index.*
+          python encounter/scripts/export_week.py "$out/variants" --matrix --godot "$engine"
+          flags=(--headed --chromium "$chrome")
+          failed=0
+          replay() {
+            python -u encounter/scripts/check_week_web.py "$out/variants/$1" "$out/$1" "${flags[@]}" "${@:2}"
+          }
+          if replay week --ordinary "$out/web" --motion; then
+            for variant in original-reload reload; do
+              replay "$variant" --compare "$out/week/week.json" || failed=1
+            done
+          else
+            failed=1
+          fi
+          for variant in refusal singles tray; do replay "$variant" || failed=1; done
+          python -u encounter/scripts/check_week_web.py "$out/variants/refusal" "$out/dpr" "${flags[@]}" --dpr 2 --viewport 382 644 || failed=1
+          python -u encounter/scripts/check_web_cup.py "$out/web" "$fixture" "$out/cup" "${flags[@]}" --capture || failed=1
+          python -u encounter/scripts/check_web_startup.py "$out/web" "${flags[@]}" || failed=1
+          python -u encounter/scripts/check_web_recovery.py "$out/web" "$out/recovery" --godot "$engine" "${flags[@]}" || failed=1
+          exit "$failed"
+      - name: Retain rendered browser evidence without profiles or business files
+        if: always() && matrix.suite == 'gameplay'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-gameplay
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/browser/*/*.png
+            ${{ runner.temp }}/browser/week/*.webm
