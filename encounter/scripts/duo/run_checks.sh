@@ -49,6 +49,44 @@ trial() {
 }
 
 failed=0
+# After a failed ordinary launch, isolate WebKit's WebGL 2 and snapshot
+# path from Godot, WebAssembly, storage and audio on the same Simulator.
+if [[ -e "$out/launch-failed" ]]; then
+    mkdir surface
+    cat > surface/index.html <<'HTML'
+<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas id="canvas" width="64" height="64"></canvas>
+<script>
+const canvas = document.getElementById("canvas");
+report("surface document loaded");
+const gl = canvas.getContext("webgl2");
+if (!gl) {
+    report("FAIL no WebGL 2 context");
+} else {
+    report("surface " + JSON.stringify([gl.getParameter(gl.RENDERER),
+        gl.drawingBufferWidth, gl.drawingBufferHeight, gl.getContextAttributes()]));
+    function draw() {
+        if (gl.isContextLost()) return report("FAIL surface context lost");
+        gl.disable(gl.SCISSOR_TEST);
+        gl.clearColor(0, 0, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0, 0, 32, 64);
+        gl.clearColor(1, 1, 1, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        requestAnimationFrame(draw);
+    }
+    draw();
+    window.shopReady = () => report("PASS surface");
+}
+</script>
+HTML
+    build_probe surface "$out/surface"
+    trial surface 'PASS surface' 75 --fresh-start || failed=1
+    xcrun simctl terminate "$device" "$bundle" || true
+fi
+
 if [[ ${1:-} == timing ]]; then
     for version in previous current; do
         directory="$scripts"

@@ -37,8 +37,11 @@ func run():
 			assert(mix.enabled and mix.room.playing and mix.feet.playing and mix.cue.playing)
 		mix.update(i%2==0,i%2==1,false,.3)
 		assert(not mix.enabled and not mix.room.playing and not mix.feet.playing and not mix.cue.playing)
-	if DisplayServer.get_name()!="headless":
-		# Allow the output thread to retire stopped samples before quitting.
-		await create_timer(.3).timeout
+	# The feedback assertions now play samples even on the Dummy driver.
+	# A fixed-FPS test clock can outrun the audio thread during shutdown.
+	mix.queue_free()
+	await process_frame
+	OS.delay_msec(300)
+	await process_frame
 	print("Audio cache, room loop, mute and interruption passed")
 	quit()

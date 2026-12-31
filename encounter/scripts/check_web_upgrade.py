@@ -42,7 +42,7 @@ def serve(*builds):
         def do_GET(self):
             if self.path == "/seed":
                 # Storage setup only. No game page or pending lock.
-                body, mime = b"<title>Disposable profile</title>", "text/html"
+                body, mime = b'<title>Disposable profile</title><link rel="icon" href="data:,">', "text/html"
             elif self.path in files:
                 path, expected = files[self.path]
                 body = path.read_bytes()
@@ -123,6 +123,7 @@ def launch(chromium, args, profile, origin, prefix, label, setup=None, *, same_i
         profile, executable_path=args.chromium, viewport={"width": 720, "height": 420},
         headless=not args.headed, args=launch_flags(args.headed))
     page = context.pages[0]
+    page.bring_to_front()
     page.set_default_timeout(90000)
     unexpected = []
     allowed = {origin + prefix + name for name in WEB_FILES} | {origin + "/seed"}
@@ -159,6 +160,10 @@ def launch(chromium, args, profile, origin, prefix, label, setup=None, *, same_i
         yield page
         if args.capture:
             page.screenshot(path=args.output / (label + ".png"))
+        # Chromium can restore a background game tab alongside about:blank.
+        # Release this isolated shop before retiring the process, so a
+        # restored tab cannot claim the next launch's Web Lock.
+        page.goto("about:blank")
         require(not unexpected, f"Unexpected traffic or page errors: {unexpected}")
     finally:
         context.close()

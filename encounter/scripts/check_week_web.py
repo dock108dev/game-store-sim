@@ -56,6 +56,7 @@ def open_build(chromium, args, profile, origin, prefix, day7=None):
         has_touch=True, device_scale_factor=1 if ordinary else args.dpr)
     try:
         page = context.pages[0]
+        page.bring_to_front()
         page.set_default_timeout(90000)
         if ordinary:
             if day7:
@@ -66,6 +67,8 @@ def open_build(chromium, args, profile, origin, prefix, day7=None):
             page.locator("canvas").focus()
             require(page.evaluate("typeof window.replayWeek === 'undefined'"), "Expected ordinary shop")
         yield page
+        # Don't restore the diagnostic page over the next cold launch.
+        page.goto("about:blank")
     finally:
         context.close()
 

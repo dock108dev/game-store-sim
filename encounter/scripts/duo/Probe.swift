@@ -62,9 +62,12 @@ import WebKit
         shop.evaluateJavaScript("""
             if (!window.replayWeekReady) {
                 window.replayWeekReady = true;
+                const gl = canvas.getContext("webgl2");
                 report(JSON.stringify({ready_ms: performance.now(), audio: outputs.map(c => [c.state,c.currentTime]),
                     width: innerWidth, height: innerHeight, scale: devicePixelRatio,
-                    canvas: [canvas.width,canvas.height]}));
+                    canvas: [canvas.width,canvas.height],
+                    buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+                    attributes: gl.getContextAttributes()}));
                 window.shopReady?.();
             }
             """)

@@ -67,6 +67,7 @@ observe() {
 if ! observe launch.log; then
     # Preserve the first failure and distinguish a cold host or audio fault
     # from a persistent graphics problem. Never count the retry as a pass.
+    touch "$out/launch-failed"
     echo "::error::Cold Simulator launch failed. Rechecking the same app."
     observe retry.log || observe quiet.log --silent-diagnostic || true
     exit 1
