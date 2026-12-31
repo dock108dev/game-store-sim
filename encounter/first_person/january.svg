@@ -15,7 +15,11 @@
 <g transform="translate(200)"><rect width="100" height="120" fill="url(#sea)"/><circle cx="68" cy="32" r="21" fill="#ffe779"/><path d="M0 74Q33 21 61 70L100 39V120H0Z" fill="#16786d"/><path d="M0 72Q38 63 100 71V120H0Z" fill="#063966"/><circle cx="43" cy="71" r="20" stroke="#fdeeba" stroke-width="5" fill="#f9abce"/><circle cx="36" cy="63" r="8" fill="#fff"/></g>
 <g transform="translate(300)"><rect width="100" height="120" fill="url(#ice)"/><circle cx="63" cy="39" r="23" fill="#fffdd0"/><path d="M0 88L18 16L35 76L49 43L64 80L79 17L100 89V120H0Z" fill="#122642"/><path d="M50 53L22 93H79Z" fill="#ff8f33"/><path d="M53 64L40 93H65Z" fill="#ffdc5a"/></g>
 <g transform="translate(400)"><rect width="100" height="120" fill="url(#sky)"/><use xlink:href="#burst"/><path d="M75 60L4 42L39 62L6 91L69 75Z" fill="#fff"/><circle cx="58" cy="55" r="23" fill="#ffda33"/><path d="M74 54L97 63L74 68Z" fill="#ee4635"/><circle cx="67" cy="48" r="6" fill="#182347"/></g>
-<g transform="translate(0 120)"><rect width="100" height="120" fill="#f25c32"/><use xlink:href="#burst"/><path d="M23 51C-4 13 103 13 77 51V91H23Z" fill="#ffe497" stroke="#8f3b22" stroke-width="6"/><use xlink:href="#face"/><path d="M35 24L54 19L59 32L40 38Z" fill="#ffd144"/></g>
+<g transform="translate(0 120)"><rect width="100" height="120" fill="url(#sky)"/><use xlink:href="#burst"/>
+  <path fill="#ff932f" d="M9 16L57 41L31 16L80 52L45 70Z"/>
+  <circle cx="63" cy="58" r="22" fill="#ffde45"/><circle cx="68" cy="51" r="8" fill="#fff5ba"/>
+  <path fill="#122046" stroke="#a6f6ff" stroke-width="5" d="M29 72H91Q74 115 37 86L10 70L14 64Z"/>
+  <path fill="#fff" d="M78 16L81 24L90 27L81 30L78 38L75 30L66 27L75 24Z"/></g>
 <!-- Arc games -->
 <g transform="translate(100 120)"><rect width="100" height="120" fill="url(#sky)"/><use xlink:href="#burst"/><path d="M18 63L29 36L64 23L83 59L68 84L33 91Z" fill="#bf2737" stroke="#ffdb52" stroke-width="6"/><path d="M34 48L44 68M51 39L60 61M67 35L74 53" stroke="#680f29" stroke-width="5"/></g>
 <g transform="translate(200 120)"><rect width="100" height="120" fill="url(#sea)"/><path d="M0 62L100 36V120H0Z" fill="#151b2c"/><path d="M9 79L25 58L51 55L69 35L88 31L96 71L20 95Z" fill="#ffd52f"/><path d="M57 54L74 36L84 35L87 46Z" fill="#1f3255"/><circle cx="39" cy="86" r="10"/><circle cx="85" cy="72" r="8"/></g>
@@ -27,7 +31,10 @@
 <g transform="translate(200 240)"><rect width="100" height="120" fill="url(#sea)"/><rect x="5" y="34" width="90" height="51" rx="10" fill="#5429af"/><rect x="24" y="41" width="51" height="36" fill="#172536"/><rect x="27" y="44" width="45" height="30" fill="#9fc998"/><path d="M9 55H21M15 49V61" stroke="#ddd" stroke-width="4"/><circle cx="84" cy="55" r="5" fill="#ed4941"/></g>
 <g transform="translate(300 240)"><rect width="100" height="120" fill="url(#ice)"/><rect x="12" y="19" width="76" height="80" rx="9" fill="#cddde0"/><circle cx="50" cy="51" r="29" fill="#35344a"/><circle cx="50" cy="51" r="6" fill="#cade7d"/><path stroke="#333" stroke-width="9" d="M20 90H35M65 90H80"/></g>
 <g transform="translate(400 240)"><rect width="100" height="120" fill="url(#ice)"/><use xlink:href="#pad"/></g>
-<g transform="translate(0 360)"><rect width="100" height="120" fill="url(#sea)"/><use xlink:href="#cord"/></g>
+<g transform="translate(0 360)"><rect width="100" height="120" fill="url(#sea)"/>
+  <path fill="#102545" d="M14 95L42 38H65L88 95Z"/>
+  <path fill="#fec042" stroke="#142947" stroke-width="3" d="M12 89L39 32H72L50 89H65V98H12Z"/>
+  <path fill="#fff3be" d="M23 81L42 39H62L46 81Z"/></g>
 <g transform="translate(100 360)"><rect width="100" height="120" fill="url(#ice)"/><use xlink:href="#cord"/><path d="M21 42V26M62 42V26" stroke="#f63" stroke-width="9"/></g>
 <g transform="translate(200 360)"><rect width="100" height="120" fill="url(#sky)"/><circle cx="50" cy="57" r="34" stroke="#111931" stroke-width="11" fill="none"/><path d="M19 48L50 62L81 48M50 59V89" stroke="#162341" stroke-width="13" fill="none"/><circle cx="50" cy="59" r="11" fill="#f66"/></g>
 <g transform="translate(300 360)"><rect width="100" height="120" fill="url(#ice)"/><path d="M8 59L77 42L94 73L21 87Z" fill="#25213f"/><path d="M36 67V34" stroke="white" stroke-width="6"/><circle cx="36" cy="34" r="11" fill="#f43"/><circle cx="57" cy="62" r="7" fill="#fd4"/><circle cx="74" cy="58" r="7" fill="#f76"/></g>

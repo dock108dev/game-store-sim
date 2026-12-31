@@ -110,15 +110,15 @@ static func clue(d: Dictionary, item: Dictionary) -> String:
 	if item.product == "turbo" and v.get("edition") == "Promo":
 		return "Replay Junction exclusive. Kit wants practice time, even if it means breaking the wrap."
 	if item.product == "tap":
-		return "The Four Tap is out of production. Dee needs one for four-player nights." if d.day > 365 else "Distributor circular • Last Four Tap orders day 365. Four-player clubs are a small market."
+		return "The Four Tap is out of production. Dee needs one for the club." if d.day > 365 else "Distributor circular • Last Four Tap orders day 365. Only a few clubs still buy them."
 	if item.product == "signal":
 		return "Dee’s lighthouse club swaps endings. A small run, but few want a second play."
 	if item.product == "glass":
 		return "The puzzle column is running Glasswing again. Ask about the original." if d.day >= 1758 and d.day < 1868 else "A few puzzle fans collect the tiny press’s first editions."
 	if item.product == "vector" and v.get("inserts") and v.printing == 1:
 		return "Behind the plain cover is the foldout city map Leon asked about."
-	if item.product == "toast":
-		return "Two copies and a link lead can earn tickets. Keep the pair together or sell one today."
+	if item.product == "comet":
+		return "A January 24 release. Keep a launch copy or sell it while it’s fresh."
 	if item.product == "tide" and d.history.get("Blair") == "sold":
 		return "Blair’s friends compare map notes. Ask who sent them before breaking up the launch set."
 	return ""

@@ -5,7 +5,7 @@ import plistlib
 import tempfile
 import unittest
 
-from export_ios import check_preset, check_privacy, configure
+from export_ios import check_built_app, check_preset, check_privacy, configure
 import test_export_ios
 
 
@@ -44,26 +44,36 @@ class IOSPreflightTests(unittest.TestCase):
         manifest = self.output / 'PrivacyInfo.xcprivacy'
         api = [{'NSPrivacyAccessedAPIType': 'NSPrivacyAccessedAPICategory' + category,
                 'NSPrivacyAccessedAPITypeReasons': reasons} for category, reasons in [
-                    ('FileTimestamp', ['C617.1', 'DDA9.1']),
+                    ('FileTimestamp', ['C617.1']),
                     ('SystemBootTime', ['35F9.1']), ('DiskSpace', ['E174.1', '85F4.1'])]]
         baseline = {'NSPrivacyTracking': False, 'NSPrivacyAccessedAPITypes': api}
         project = 'PrivacyInfo.xcprivacy in Resources\n' * 2
         manifest.write_bytes(plistlib.dumps(baseline))
         info.write_bytes(plistlib.dumps({'NSCameraUsageDescription': '', 'CFBundleName': 'shop'}))
         check_privacy(self.output, project)
-        self.assertEqual(plistlib.loads(info.read_bytes()), {
-            'CFBundleName': 'shop',
-            'NSLocalNetworkUsageDescription': (
-                'Connect to a nearby player on your Wi-Fi network for the optional Toast Patrol and GX Team Rally games.'
-            ),
-        })
+        self.assertEqual(plistlib.loads(info.read_bytes()), {'CFBundleName': 'shop'})
+        built = self.output / 'Info.plist'
+        built.write_bytes(plistlib.dumps({'CFBundleIdentifier': 'org.example.shop'}))
+        check_built_app(self.output, 'org.example.shop')
+        with self.assertRaisesRegex(ValueError, 'identity'):
+            check_built_app(self.output, 'org.example.other')
+        for key in ('NSLocalNetworkUsageDescription', 'NSMicrophoneUsageDescription~ipad',
+                    'NSBonjourServices'):
+            with self.subTest(key=key):
+                built.write_bytes(plistlib.dumps({'CFBundleIdentifier': 'org.example.shop', key: ''}))
+                with self.assertRaises(ValueError):
+                    check_built_app(self.output, 'org.example.shop')
         for destination, change in [
                 (manifest, {**baseline, 'NSPrivacyTracking': True}),
                 (manifest, {**baseline, 'NSPrivacyAccessedAPITypes': api[1:]}),
                 (manifest, {**baseline, 'NSPrivacyCollectedDataTypes': ['example']}),
                 (entitlements, {'com.apple.developer.game-center': True}),
                 (info, {'UIBackgroundModes': ['audio']}),
+                (info, {'UIBackgroundModes-iphoneos': ['audio']}),
+                (info, {'UIFileSharingEnabled~ipad': True}),
+                (info, {'NSBonjourServices-iphoneos~ipad': []}),
                 (info, {'NSBonjourServices': ['_dns._udp']}),
+                (info, {'NSLocalNetworkUsageDescription': ''}),
                 (info, {'NSLocalNetworkUsageDescription': 'Unexpected template purpose'}),
                 (info, {'NSCameraUsageDescription': 'Scan products'})]:
             with self.subTest(change=change):

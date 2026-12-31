@@ -18,6 +18,16 @@ func check(valid: bool, label: String):
 		errors += 1
 
 
+func check_routes(floor_node: Floor):
+	var nav := floor_node.nav
+	for x in range(nav.region.position.x,nav.region.end.x):
+		for y in range(nav.region.position.y,nav.region.end.y):
+			var id := Vector2i(x,y)
+			if nav.is_point_solid(id) == floor_node.clear(nav.get_point_position(id)):
+				check(false,"Guided route disagrees with walking at " + str(id))
+				return
+
+
 func check_growth(floor_node: Floor):
 	var shop := Store.new()
 	var original: Dictionary = shop.data.items.duplicate(true)
@@ -77,11 +87,11 @@ func check_growth(floor_node: Floor):
 		"Former rear corner accessible in expanded room")
 	check(floor_node.slots=={"1":Interior.slot_position(7)} and shop.data.items["1"].price==1900,
 		"Expansion preserves the exact display copy and price")
-	var booth := Vector2(Interior.LINK.x,Interior.LINK.z)
-	check(floor_node.clear(booth) and not floor_node.targets.has("link"),"No phantom second booth")
-	floor_node.rebuild(shop.data.upgrades + ["demo","link"])
+	var booth := Vector2(Interior.SECOND_BOOTH.x,Interior.SECOND_BOOTH.z)
+	check(floor_node.clear(booth) and not floor_node.targets.has("booth"),"No phantom second booth")
+	floor_node.rebuild(shop.data.upgrades + ["demo","booth"])
 	check(not floor_node.clear(booth),"Second booth blocks walking through its cabinet")
-	for target in ["rack2","rack3","register","box","demo","link"]:
+	for target in ["rack2","rack3","register","box","demo","booth"]:
 		if not floor_node.targets.has(target):
 			check(false,"Decorated shop target "+target)
 			continue
@@ -96,22 +106,28 @@ func check_growth(floor_node: Floor):
 	floor_node.show_league(0,true,true,12)
 	check(floor_node._reserved == reserved, "Refreshing a booking keeps both screens")
 	floor_node.show_league(12,true,true)
+	check_routes(floor_node)
 	check(floor_node.league == reserved and reserved._spectators.visible,"Immediate close seats all guests on existing screens")
 	check(floor_node.overheads.all(func(lamp): return not lamp.visible),
 		"Dim event lights do not render a second crowd for shadows")
-	check(floor_node.guests.size()==12,"Two players and ten spectators at the cup")
+	check(floor_node.guests.size()==12,"Two drivers and ten spectators at the cup")
 	for guest in floor_node.guests:
 		check(not floor_node.clear(guest.get_center()),"Cannot walk through spectators")
 	floor_node.travel("register")
 	check(not floor_node.path.is_empty(),"Cup keeps counter route clear")
 	floor_node.show_league(0,false,false)
+	check_routes(floor_node)
 	check(not is_instance_valid(reserved) and floor_node.overheads.all(func(lamp): return lamp.visible)
 		and floor_node.overheads[0].light_energy == day_energy,
 		"Finish releases feeds and restores lights")
 	floor_node.show_league(12,true,true)
+	check_routes(floor_node)
 	check(floor_node.guests.size()==12, "Direct event resume needs no staging frames")
+	floor_node.show_league(4,false,false)
+	check_routes(floor_node)
 	floor_node.show_league(0,false,false)
-	floor_node.travel("link")
+	check_routes(floor_node)
+	floor_node.travel("booth")
 	check(floor_node.guests.is_empty() and not floor_node.path.is_empty(),"Second booth reachable after the cup")
 
 
@@ -331,11 +347,11 @@ func _run():
 		and not hand.get_child(1).has_node("Grip") and hand.get_child(0).position==Vector3.ZERO,
 		"Interrupted return clears both sleeves and restores the paid basket")
 	crowd.reduced_motion = false
-	# Kit has two separate copies of the same cartridge and a link lead.
+	# Kit has two separate copies of the same cartridge and a stand.
 	buyer.lines = [
 		{"id":"21","product":"worm","price":2700},
 		{"id":"22","product":"worm","price":2700},
-		{"id":"23","product":"link","price":1100},
+		{"id":"23","product":"stand","price":1100},
 	]
 	for scanned in 4:
 		buyer.scanned = scanned

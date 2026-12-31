@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/ios.yml'
       - 'encounter/scripts/export_ios.py'
+      - 'encounter/scripts/check_ios_pack.gd'
+      - 'encounter/scripts/test_ios_preflight.py'
       - 'encounter/scripts/duo/Duo.swift'
       - 'encounter/export_presets.cfg'
       - 'encounter/project.godot'
@@ -59,4 +61,10 @@ jobs:
           app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphoneos/ReplayJunction.app"
           xcrun lipo "$app/ReplayJunction" -verify_arch arm64
           cmp ReplayJunction.pck "$app/ReplayJunction.pck"
+          PYTHONPATH="$GITHUB_WORKSPACE/encounter/scripts" python3 - "$app" <<'PY'
+          from pathlib import Path
+          import sys
+          from export_ios import check_built_app
+          check_built_app(Path(sys.argv[1]), 'org.example.replayjunction')
+          PY
           echo "Verified arm64 application and matching game data"

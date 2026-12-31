@@ -1,5 +1,5 @@
 extends SceneTree
-## Render a reproducible synthetic sales floor and linked community cup.
+## Render a reproducible synthetic sales floor and community cup.
 ## Run from source without --headless, --fixed-fps or --write-movie.
 
 const Shop = preload("res://first_person/shop.tscn")
@@ -37,7 +37,7 @@ func prepare() -> bool:
 	if not (store.receive() and store.open() and store.close() and store.finalize()
 			and store.advance() and store.order("rally",4) and store.receive()):
 		return false
-	for id in ["rack","posters","plants","signs","demo","expand","link","remodel"]:
+	for id in ["rack","posters","plants","signs","demo","expand","booth","remodel"]:
 		if not store.upgrade(id):
 			return false
 	if not (store.assign_demo() and store.schedule_event("cup") and d.demo.size()==4):
@@ -155,7 +155,7 @@ func run():
 	var handoff := {}
 	var next_save := 0
 	var next_walk := 8 * SECOND
-	var stops := ["rack0","link","rack3","trade","home","register"]
+	var stops := ["rack0","booth","rack3","trade","home","register"]
 	var stop := 0
 	var phase := "store"
 	var duration := seconds * SECOND

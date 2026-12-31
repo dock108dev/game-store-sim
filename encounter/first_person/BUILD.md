@@ -135,3 +135,21 @@ echo "$out"
 - Linux and Windows x86-64 builds include the game data in one executable. The Windows build is unsigned.
 - The universal Mac ZIP is unsigned and unnotarized. macOS may block it, especially on Apple silicon. To play from source on a Mac, open the project in Godot and press F5.
 - The Web build uses WebGL 2 and a single-threaded WebAssembly runtime. Keep the entire `web` directory together. For a local test, run `python3 -m http.server 8765 --bind 127.0.0.1 --directory "$out/web"` and open [localhost](http://127.0.0.1:8765/).
+
+### Browser display recovery
+
+Use a disposable browser profile on localhost. Scan Alex’s $20 copy at the
+$75 opening and leave the charge unpaid. In the browser console, simulate
+loss of the game surface with the WebGL test extension if available.
+
+```js
+document.getElementById('canvas').getContext('webgl2')
+    .getExtension('WEBGL_lose_context').loseContext()
+```
+
+The shop must show recovery guidance. Click the previous Charge location,
+press E and Escape, then choose Reopen shop. Check for $75 and no receipt.
+Charge deliberately and reopen once more. Expect $95, five units and one
+receipt. Repeat with a press held across the interruption and release after
+the message appears. The browser and the simulator have separate recovery
+screens. Exercise both before relying on either.

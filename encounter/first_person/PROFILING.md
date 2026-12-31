@@ -78,3 +78,35 @@ At `05f90aa` the five sales lights were dimmed to 0.015 during races. On desktop
 To isolate this cost, use a disposable copy with the opening camera from `start_cup()`, the same booking and active feeds. Advance the league by 0.1 seconds per measured draw. In separate short blocks disable only the shadow, then only the overhead circuit. Restore the full scene between comparisons. Exclude the first two frames of each block while changing modes and compare median primitives as well as time. In the Linux GL investigation the median dropped from roughly 227,000 primitives to 127,000 with the circuit off. Host load and race phase vary. Use the complete moving workload above for the comparison that includes the transition.
 
 Check the twelve articulated guests at a distance and up close. They share meshes by appearance and keep independent poses. The named shoppers use additional expression surfaces for decisions during the business day. Do not infer a device pass from lower geometry counts, and do not include the diagnostic switches in the exported game.
+
+## Measure a real close and the next input
+
+Generate a disposable earned checkpoint with the seed-7 growth route. Use the absolute path from its printed output directory. Keep the source file unchanged across builds. For an upgrade comparison, generate it on the older build with the same pre-close capture in `test_growth.gd`. The probe copies it to a separate trial directory each time.
+
+```sh
+godot --headless --path encounter --script res://first_person/test_growth.gd
+godot --audio-driver Dummy --path encounter --resolution 720x420 --script res://scripts/profile_entry.gd -- --opening
+godot --audio-driver Dummy --path encounter --resolution 720x420 --script res://scripts/profile_entry.gd -- --earned "/absolute/path/to/pre-cup.json"
+```
+
+Each command with a display runs six trials. Trial zero includes process-cold work. Use the median of trials one through five for warm measurements. `engine_to_draw_us` measures from the engine timer origin, `first_us` from adding the shop to the tree. Inspect the separate frame distributions, static memory, texture, geometry and draw samples. Monitor values may lag and a sample may miss a feed redraw.
+
+After 60 frames, the earned probe presses E on **Close shop** after the final customer has left. `handler_us` covers the synchronous action including the save. `entry_us` includes that handler and runs to the first post-draw with **Race a lap** available. Compare `prepared_us` and `total_build_us` to identify guest or screen creation during entry. Equal counters mean that work happened earlier. The residual contains submission, rendering, synchronization and scheduling. To verify control, the probe injects Escape, waits for a rendered **Desk** and measures that response as `desk_us`. It returns to the race for 30 more draws, checks both feeds, pays $84 once, returns the original equipment and loads a fresh Store to receive any delivery and make a sale. Five cleanup frames separate scenes. The opening variant exercises the Desk in a fresh $75 shop. These are software input and post-draw measurements. Measure physical touch and presentation separately on the phone.
+
+### Isolate the navigation cost
+
+In two copies of the same single-player development tree, compare the previous full route rebuild after guest changes with the footprint update. Keep the original full rebuild when furniture changes. The floor test checks each of 9,350 grid points against the walking collision test during admission, after departure and when a smaller field replaces the cup.
+
+On an M3 Pro, macOS 27.0.1, 720×420, Godot 4.6.2 GL Compatibility with Dummy audio and captures off, the same day-66 checkpoint from `21d5251f` gave these warm medians in milliseconds. The runtime difference was confined to floor routing. This is an isolation experiment on the removal work in progress. Repeat it on the reviewed build.
+
+| Five warm trials | Full grid | Guest footprints |
+| --- | ---: | ---: |
+| Earned shop first draw | 442.666 | 429.911 |
+| Earned close handler | 14.101 | 8.493 |
+| Earned close through usable race | 52.287 | 45.582 |
+| Earned first draw after handler | 38.223 | 37.082 |
+| Three-sale fixture first draw | 501.587 | 506.792 |
+| Three-sale fixture close through refresh | 8.296 | 2.704 |
+| Three-sale fixture entry | 35.845 | 30.360 |
+
+The earned cold entry went from 84.799 to 78.218 ms. Guest and viewport counters were unchanged from before the close on every trial. The improvement was in the handler. The remaining draw interval alone still missed 33.3 ms on the earned route. No quality settings changed. Do not infer a physical-device pass or a fixed speedup from this short comparison.

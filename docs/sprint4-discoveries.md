@@ -19,7 +19,7 @@ Play in an isolated business. On Wednesday stock Curb, Tidebound and Orbit. Sell
 | Order Glasswing on day 8 | One numbered launch sleeve per shop in a run of twelve | Check both copies of a pair. Selling the numbered one preserves its owner and allows a later buyback at a new basis. |
 | Order Turbo Finch on day 20 | Store-exclusive box, distinct from ordinary stock | Retain the promo or release it for Kit's visit. The next shipment is standard. |
 | Order Vector on day 27 | An unassuming first-run case contains the foldout | Check inserts and keep the original or sell before supply and tastes change. The map is evidence, not a promised premium. |
-| Assemble Toast for linked play | Two copies work with two Zips and one lead | Tie up five units to earn tickets or sell an individual cartridge. Reserved gear cannot join the display. |
+| Fill Kit’s order | Two Wormhole Express cartridges and a Zip Stand | Stock three distinct units. Set aside a copy for the collection only if there is enough stock. |
 | Serve Blair and inspect Tidebound | A referral points to friends comparing maps | Preserve the launch set or free up a title for the group. The commercial trade-off is immediate even when the dialogue is cosmetic. |
 | Read the distributor circular near year end | The GX Four Tap has a last order date | A final order on day 365 still arrives the next day. Keep it or try to find a four-player club. The factory stops taking orders. |
 | Check the revived puzzle column around year five | A quiet original Glasswing attracts a small following | Sell into renewed interest or wait. The interest window passes and there is no new wholesale stock. |

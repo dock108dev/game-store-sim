@@ -41,10 +41,10 @@ func prepare(rep: int, consoles: int, funding := 110000) -> void:
 	check(shop.advance() and shop.receive(), "Receive on Monday")
 	check(shop.upgrade("demo"), "Buy the booth")
 	if rep >= 52:
-		check(not shop.upgrade("link"), "Link requires more space")
+		check(not shop.upgrade("booth"), "Second booth requires more space")
 		check(shop.upgrade("rack") and shop.upgrade("expand"), "Make room for a second booth")
 		var cash: int = d.cash
-		check(shop.upgrade("link") and d.cash == cash - 14500, "Buy the second booth once")
+		check(shop.upgrade("booth") and d.cash == cash - 14500, "Buy the second booth once")
 
 
 func option(id: String) -> Dictionary:
@@ -76,19 +76,19 @@ func prerequisites() -> void:
 	prepare(52, 1)
 	reject("qualifier", "Unassigned booth")
 	check(shop.assign_demo(), "Set aside first GX and Curb")
-	reject("lan", "Only one console")
+	reject("league", "Only one console")
 	prepare(52, 2)
 	check(shop.assign_demo(), "First booth ready")
 	reject("cup", "Low reputation")
 	check(shop.pick("8"), "Carry the second GX")
-	reject("lan", "Second GX in hand")
+	reject("league", "Second GX in hand")
 	check(shop.pick(""), "Return the second GX")
 	shop.data.hold = {"name":"Casey", "product":"gx", "unit":"8", "day":7}
-	reject("lan", "Second GX promised to a buyer")
+	reject("league", "Second GX promised to a buyer")
 	shop.data.hold = {}
 	shop.data.cash = 2499
 	shop.data.opening_cash = shop.data.cash + shop.data.spent
-	reject("lan", "Cannot borrow against ticket receipts")
+	reject("league", "Cannot borrow against ticket receipts")
 
 
 func host(id: String, rep: int, fee: int, attendance: int, payout: int) -> void:
@@ -147,7 +147,7 @@ func host(id: String, rep: int, fee: int, attendance: int, payout: int) -> void:
 func _initialize():
 	prerequisites()
 	host("qualifier", 16, 1000, 4, 1600)
-	host("lan", 52, 2500, 8, 4000)
+	host("league", 52, 2500, 8, 4000)
 	host("cup", 85, 6000, 12, 8400)
 	print("League: %d checks, %d failures" % [checks, failures])
 	quit(int(failures > 0))

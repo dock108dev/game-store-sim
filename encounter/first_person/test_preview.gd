@@ -61,17 +61,17 @@ func run():
 		check(first.slots == game.shop.slots and first.tray == game.shop.tray,"Actual stock only")
 		check(store.capacity()==8 and game.shop.room == room and not game.shop.targets.has("rack1"),
 			"Live floor and reach untouched")
-		if key == "link":
-			check(first.targets.has("link") and first.targets.has("demo"),"Show both cabinets")
+		if key == "booth":
+			check(first.targets.has("booth") and first.targets.has("demo"),"Show both cabinets")
 			for size in [Vector2i(390,844),Vector2i(1100,680)]:
 				root.size = size
 				game.resize()
 				await process_frame
 				check(first.camera.current and d == snapshot,"Resize keeps preview and shop")
-				var locked: Button = game.hud.overlay.find_child("upgrade_link",true,false)
+				var locked: Button = game.hud.overlay.find_child("upgrade_booth",true,false)
 				check(locked.disabled,"Missing prerequisites disable purchase")
 				click(locked)
-				check(preview.id == "link","Disabled purchase stays in preview")
+				check(preview.id == "booth","Disabled purchase stays in preview")
 			check(store.save_to(game.save_path),"Checkpoint during preview")
 			var copy := Store.new()
 			check(copy.load_from(game.save_path) and copy.data == snapshot,

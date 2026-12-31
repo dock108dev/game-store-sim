@@ -142,9 +142,9 @@ func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false):
 	if "demo" in upgrades:
 		obstacles.append(Rect2(3.21,-.72,1.3,1.44))
 		targets.demo = [Vector3(2.44,EYE,0),Interior.DEMO+Vector3.UP*1.42]
-	if "link" in upgrades:
-		obstacles.append(Rect2(3.21,Interior.LINK.z-.72,1.3,1.44))
-		targets.link = [Vector3(2.44,EYE,Interior.LINK.z),Interior.LINK+Vector3.UP*1.42]
+	if "booth" in upgrades:
+		obstacles.append(Rect2(3.21,Interior.SECOND_BOOTH.z-.72,1.3,1.44))
+		targets.booth = [Vector3(2.44,EYE,Interior.SECOND_BOOTH.z),Interior.SECOND_BOOTH+Vector3.UP*1.42]
 	_rebuild_routes()
 
 
@@ -159,10 +159,18 @@ func _rebuild_routes():
 	nav.cell_size = Vector2(.1,.1)
 	nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	nav.update()
-	for x in range(-42,43):
-		for y in range(-64,46):
-			var id = Vector2i(x,y)
+	_refresh_cells(nav.region)
+	_check_camera()
+
+
+func _refresh_cells(area: Rect2i):
+	for x in range(area.position.x,area.end.x):
+		for y in range(area.position.y,area.end.y):
+			var id := Vector2i(x,y)
 			nav.set_point_solid(id,not clear(nav.get_point_position(id)))
+
+
+func _check_camera():
 	if not clear(Vector2(camera.position.x,camera.position.z)):
 		camera.position = HOME
 		camera.rotation = initial_angle
@@ -180,9 +188,9 @@ func clear(point: Vector2) -> bool:
 	return true
 
 
-func show_league(attendance: int, linked: bool, cup: bool, booked := 0):
+func show_league(attendance: int, two_booths: bool, cup: bool, booked := 0):
 	# Exactly one set of screens per paid booking, including cold resumes.
-	var details := [maxi(booked,attendance), linked, cup]
+	var details := [maxi(booked,attendance), two_booths, cup]
 	var was_live := is_instance_valid(league)
 	if _booking != details:
 		if _reserved:
@@ -194,12 +202,13 @@ func show_league(attendance: int, linked: bool, cup: bool, booked := 0):
 			_reserved = preload("res://first_person/league.gd").new()
 			add_child(_reserved)
 			_reserved.reduced_motion = reduced_motion
-			_reserved.build(details[0],linked,cup)
+			_reserved.build(details[0],two_booths,cup)
 	if _reserved: _reserved.reduced_motion = reduced_motion
 	if (attendance and league == _reserved) or (not attendance and not was_live):
 		return
 	path.clear()
-	guests.clear()
+	var departing := guests
+	guests = []
 	# Dimming the diffuser still renders its shadow map for every spectator.
 	# Switch off the ceiling circuit entirely during the CRT light show.
 	for lamp in overheads:
@@ -214,10 +223,16 @@ func show_league(attendance: int, linked: bool, cup: bool, booked := 0):
 		for point in league.positions:
 			guests.append(Rect2(point.x-.32,point.z-.32,.64,.64))
 		camera.position = Vector3(.83,EYE,-.55)
-		camera.look_at(Vector3(4.04,1.85,-1.5 if linked else -.78))
+		camera.look_at(Vector3(4.04,1.85,-1.5 if two_booths else -.78))
 	else:
 		league = null
-	_rebuild_routes()
+	# Furniture stays put. Include boundary cells, then use the same metre-space
+	# test as walking so overlapping guests and fixtures still block the aisle.
+	for footprint: Rect2 in departing + guests:
+		var first := Vector2i((footprint.position / nav.cell_size).floor())
+		var last := Vector2i((footprint.end / nav.cell_size).ceil())
+		_refresh_cells(Rect2i(first,last-first+Vector2i.ONE).intersection(nav.region))
+	_check_camera()
 
 
 func travel(key: String):
@@ -322,7 +337,7 @@ func sync(data: Dictionary):
 	if data.get("demo",[]):
 		art.install_demo(data.items[data.demo[1]],Interior.DEMO)
 		if data.demo.size()==4:
-			art.install_demo(data.items[data.demo[3]],Interior.LINK)
+			art.install_demo(data.items[data.demo[3]],Interior.SECOND_BOOTH)
 		art.at()
 	if data.get("cups",0)>0:
 		art.trophy(data.cups)

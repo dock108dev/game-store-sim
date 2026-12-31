@@ -58,9 +58,9 @@ static func close_day(store, repeats: Array) -> void:
 	w.closing = d.cash
 	w.sales += d.revenue
 	w.cost += d.revenue - d.margin + d.service.exchange_basis
-	w.tickets += d.event_income + store.toast_income(d)
+	w.tickets += d.event_income + d.bonus_tickets
 	w.fees += fees
-	w.events += int(d.event_done) + int(d.handheld.round > 0)
+	w.events += int(d.event_done) + int(d.bonus_tickets > 0)
 	w.rent += d.rent
 	w.wages += wage
 	w.investment += d.invested
@@ -126,9 +126,9 @@ const RELEASES = {"gx":"GX", "zip":"ZIP POCKET", "arc":"ARC DISC", "vector":"VEC
 const DATES = [
 	"Grand opening", "Two offers, one till", "Friday shipment", "First Saturday",
 	"Sunday rush", "After school", "First rent", "Collector visit", "Skate night",
-	"Handheld launch", "Two-player test", "Space weekend", "Late bus", "Second rent",
+	"Handheld launch", "Kit’s shopping list", "Space weekend", "Late bus", "Second rent",
 	"Arc arrival", "Cable mix-up", "Gift list", "Wheel trial", "RPG weekend",
-	"Time trials", "Third rent", "League night", "Slow Thursday", "Linked play",
+	"Time trials", "Third rent", "League night", "Slow Thursday", "Comet Kitchen",
 	"Trade weekend", "Returns desk", "Last launch", "Lease review"
 ]
 
@@ -146,7 +146,7 @@ static func appointment(day: int) -> String:
 static func invitation(day: int) -> String:
 	if day < 29:
 		return ""
-	return ["qualifier", "lan", "cup"][floori((day - 29) * 0.5) % 3]
+	return ["qualifier", "league", "cup"][floori((day - 29) * 0.5) % 3]
 
 
 static func poster(store) -> String:
@@ -154,12 +154,12 @@ static func poster(store) -> String:
 	if day >= 29:
 		var booked: String = store.data.event
 		var event := booked if booked else invitation(day)
-		var title: String = {"qualifier":"TIME TRIAL", "lan":"LAN LEAGUE", "cup":"MALL CUP"}[event]
+		var title: String = {"qualifier":"TIME TRIAL", "league":"JO’S LEAGUE", "cup":"MALL CUP"}[event]
 		return title + ("\nBOOKED" if booked else "\nASK JO")
 	if day in [19,20]:
 		return "TURBO FINCH\nJAN 20"
 	if day in [23,24]:
-		return "TOAST PATROL\nJAN 24"
+		return "COMET KITCHEN\nJAN 24"
 	for key in RELEASES:
 		var release: int = store.catalog[key].release
 		if day <= release and day >= release - 2:

@@ -62,7 +62,7 @@ static func valid(plan: Dictionary, owned: Array) -> bool:
 		var eye := center + front*1.1
 		if absf(eye.x)>4.05 or eye.z<(-6.2 if "expand" in owned else -3.1): return false
 		if eye.x>3.14 and eye.z>-.82: return false
-		# Keep the demo entrance and both linked-race queue lanes free.
+		# Keep the demo entrance and both race queue lanes free.
 		if bounds.grow(.29).has_point(Vector3(2.44,1,0)): return false
 		if bounds.grow(.29).has_point(Vector3(2.44,1,-3.45)): return false
 		if bounds.grow(.29).has_point(Vector3(.83,1,-.55)): return false

@@ -46,7 +46,7 @@ func catalog() -> void:
 		"GX standard box and footprint")
 	check("pad" in store.catalog.gx.accessories and "apad" not in store.catalog.gx.accessories
 		and "apad" in store.catalog.arc.accessories and "pad" not in store.catalog.arc.accessories
-		and "link" in store.catalog.zip.accessories, "Model compatibility")
+		and "stand" in store.catalog.zip.accessories, "Model compatibility")
 	check(not store.trade_value("cells", "good", 0) and not store.trade_value("cloth", "good", 0)
 		and not store.trade_value("guide", "good", 0), "Nontradeable supplies and print")
 	var products := []
@@ -249,7 +249,7 @@ func january() -> void:
 	check(not store.order("worm",1) and not store.order("arc",1), "Reject premature releases")
 	check(store.order("zip",1) and store.receive(), "Zip pocket launch")
 	store.data.day = 11
-	check(store.order("worm",2) and store.order("link",1) and store.receive(), "Two games and a lead")
+	check(store.order("worm",2) and store.order("stand",1) and store.receive(), "Two games and a stand")
 	display("8",2700,0)
 	display("10",1100,1)
 	var kit = Regulars.roster(store)[0]
@@ -260,11 +260,11 @@ func january() -> void:
 	check(store.data.queue == ["day11-00"], "Reach the till")
 	var buyer := "day11-00"
 	check(store.data.customers[buyer].basket == ["8","9","10"], "Three distinct IDs")
-	check(store.scan(buyer) and store.scan(buyer) and not store.sale(buyer), "Wait for the link lead")
+	check(store.scan(buyer) and store.scan(buyer) and not store.sale(buyer), "Wait for the stand")
 	check(not store._parse(JSON.stringify(store.data)).is_empty(), "Resume at the last item")
 	check(store.scan(buyer) and store.sale(buyer) and not store.sale(buyer), "One $65 sale")
 	check(store.data.revenue == 6500 and store.data.margin == 3400 and store.data.receipts[0].lines.size() == 3, "Kit receipt")
-	check(not store._parse(JSON.stringify(store.data)).is_empty(), "Save linked receipt")
+	check(not store._parse(JSON.stringify(store.data)).is_empty(), "Save three-line receipt")
 
 	store = Store.new()
 	store.data.day = 9
@@ -314,7 +314,7 @@ func second_choice() -> void:
 	for day in [29,31,33,35]:
 		store.data.day = day
 		invitations.append(Store.Campaign.poster(store))
-	check(invitations==["TIME TRIAL\nASK JO","LAN LEAGUE\nASK JO","MALL CUP\nASK JO","TIME TRIAL\nASK JO"] and not store.data.event, "Rotate invitations without booking")
+	check(invitations==["TIME TRIAL\nASK JO","JO’S LEAGUE\nASK JO","MALL CUP\nASK JO","TIME TRIAL\nASK JO"] and not store.data.event, "Rotate invitations without booking")
 
 
 func _initialize() -> void:

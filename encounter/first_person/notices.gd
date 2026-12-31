@@ -10,7 +10,6 @@ static func show(hud, which: String):
 		if OS.has_feature("web"):
 			hud.note(list,"Use the same site and browser profile to resume. Clearing this site’s data removes your progress and may also clear other data on this site.")
 		else:
-			hud.note(list,"Optional Toast Patrol and GX Team Rally connect two players on trusted Wi-Fi. The devices share network addresses, a temporary code, game inputs and scores without encryption. Only the host records the result. No voice or chat transmission.")
 			hud.note(list,"The shop keeps recovery copies alongside its save. Deleting app data can erase all of them. Your operating system may keep separate backups.")
 		hud.button(list,"Godot license","page","Godot license")
 		hud.button(list,"Components and credits","page","Components")

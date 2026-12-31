@@ -1,6 +1,16 @@
 extends RefCounted
 ## The five shared games retain their illustrated-game IDs and prices.
 const Week = preload("res://week_content.gd")
+# Decode old shop keys here. The district also reads the original catalogue
+# identity from a seed. Changing that input redraws unrelated walk-in demand.
+const PREVIOUS_IDS := {"toast":"comet", "link":"stand"}
+
+
+static func seed_id(product: String) -> String:
+	var previous = PREVIOUS_IDS.find_key(product)
+	return product if previous == null else previous
+
+
 # ID, title, form, system, January launch, wholesale and suggested cents
 const RANGE = [
 	["fury", "Fury Strike", "Game", "GX", 2, 1400, 2900],
@@ -24,9 +34,9 @@ const RANGE = [
 	["pearl", "Pearl Coast", "Game", "Zip", 13, 1800, 3200],
 	["camp", "Night Camp", "Game", "Zip", 16, 1200, 2400],
 	["turbo", "Turbo Finch", "Game", "Zip", 20, 1300, 2500],
-	["toast", "Toast Patrol", "Game", "Zip", 24, 1000, 2000],
+	["comet", "Comet Kitchen", "Game", "Zip", 24, 1000, 2000],
 	["case", "Zip Carry Case", "Accessory", "Zip", 10, 300, 900],
-	["link", "Zip Link Lead", "Accessory", "Zip", 11, 300, 900],
+	["stand", "Zip Stand", "Accessory", "Zip", 11, 300, 900],
 	["light", "Zip Clip Light", "Accessory", "Zip", 13, 400, 1200],
 	["cells", "AA Pair", "Accessory", "Zip", 10, 100, 300],
 	["arc", "Arc Disc", "Console", "Arc", 15, 5700, 9500],
@@ -59,7 +69,7 @@ static func products() -> Dictionary:
 		p.type = p.get("type", "Game")
 		p.platform = p.get("platform", "GX")
 		p.model = {"gx":"GX-1","pad":"GX-P","zip":"ZP-1","arc":"AD-1","apad":"AD-P",
-			"av":"GX-V","aav":"AD-V","card":"GX-M8","acard":"AD-M4","link":"ZP-L"}.get(id, "")
+			"av":"GX-V","aav":"AD-V","card":"GX-M8","acard":"AD-M4","stand":"ZP-S"}.get(id, "")
 		p.active = true # All January lines have a customer path. Store enforces dates.
 		p.width = 2 if id in ["gx","arc"] else 1
 		p.contents = ["pad","power","av"] if id == "gx" else ["apad","power supply","aav"] if id == "arc" else ["cells"] if id == "zip" else []

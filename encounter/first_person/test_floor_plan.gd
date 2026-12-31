@@ -62,7 +62,7 @@ func run():
 	ex.data.cash = 180000
 	ex.data.opening_cash = ex.data.cash
 	ex.data.day = 5
-	for id in ["rack","expand","hooks","cabinet","printer","bin","remodel","demo","link"]:
+	for id in ["rack","expand","hooks","cabinet","printer","bin","remodel","demo","booth"]:
 		check(ex.upgrade(id),"Buy "+id+" "+ex.error)
 	check(ex.capacity()==54 and ex.data.plaque,"54 case widths and plaque")
 	check(ex.order("gx",1) and ex.order("pad",1) and ex.receive(),"Two orders")

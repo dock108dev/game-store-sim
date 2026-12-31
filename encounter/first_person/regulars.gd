@@ -3,14 +3,14 @@ extends RefCounted
 ## customers but cannot redraw the people already planning to visit.
 
 const PROFILES = {
-	"Alex": [0, 2000, "Fast turns or local play?", "Fast. Can I beat my brother's lap?"],
+	"Alex": [0, 2000, "Fast turns or long laps?", "Fast. Can I beat my brother's lap?"],
 	"Blair": [1, 1600, "Need the manual?", "No, just a tested racer. Sixteen is my limit."],
 	"Casey": [2, 13000, "Do you own a game?", "We have Orbit. Two kids, so two pads. $130 tops."],
 	"Dee": [3, 3200, "Hints or no spoilers?", "No spoilers! All I know is there's a lighthouse."],
 	"Ellis": [4, 4500, "Does the booklet matter?", "Yes. I collect complete copies."],
 	"Fran": [5, 3600, "How long is your bus ride?", "Half an hour. I want a short game for my Zip."],
 	"Sam": [6, 0, "Cash or credit?", "Cash. Can you test it while I wait?"],
-	"Kit": [4, 6500, "Two Zips already?", "Yes. Can we race each other?"],
+	"Kit": [4, 6500, "Shopping for a gift?", "One copy for my cousin and one for me."],
 	"Morgan": [5, 1200, "Which socket?", "GX to the yellow jack on my TV."],
 	"Jo": [4, 5000, "Got a second pad?", "One works. If you have a spare, I can spend $50 for both."],
 	"Rae": [5, 2500, "Which system is at home?", "Arc. My niece wants a pet game."],
@@ -70,16 +70,16 @@ const JOBS = {
 	"card": ["Casey", "We need somewhere to save both kids’ Orbit games."],
 	"av": ["Morgan", "GX to the yellow jack. Just the video lead."],
 	"power": ["Robin", "I left my GX power brick at the hotel."],
-	"tap": ["River", "Four of us brought GX pads for Street Five."],
+	"tap": ["River", "I collect GX gear. I’m missing the Four Tap."],
 	"stick": ["River", "I play Fury at the arcade. A stick feels right."],
 	"wheel": ["Alex", "The GX pad is fine. I want to steer through those turns."],
 	"zip": ["Sunny", "I need a handheld with batteries for the bus ride."],
 	"case": ["Fran", "My Zip screen scratches in my bag."],
-	"link": ["Kit", "Two Zips, two games. We just need a link lead."],
+	"stand": ["Kit", "I need a stand to prop up my Zip."],
 	"light": ["Fran", "It gets dark on the bus. Will this fit my Zip?"],
 	"cells": ["Sunny", "My Zip just ran flat."],
 	"arc": ["Dale", "An Arc with video, power and a pad should do."],
-	"apad": ["Dale", "We play Gridline split screen on Arc."],
+	"apad": ["Dale", "I wore out my Arc Pad playing Gridline."],
 	"acard": ["Rae", "My niece needs an Arc save card for Cloud Kennel."],
 	"remote": ["Dale", "We play movies on the Arc."],
 	"aav": ["Morgan", "Arc this time. The GX plug won’t fit."],
@@ -103,7 +103,7 @@ static func conversation(store, c: Dictionary) -> Dictionary:
 			"Gus":"I sell at the flea market. There has to be room for my cut.",
 			"Mari":"I’ve been following this one in Joystick Monthly.",
 			"Belle":"It’s for a birthday. I check Big Box for the price of a new copy.",
-			"Max":"Can I keep playing with friends after I finish it?"
+			"Max":"Is there much to do after the credits?"
 		}
 		reason = store.catalog[c.product].name+"? "+interest[c.name]
 	elif c.name == "Rory":
@@ -114,7 +114,7 @@ static func conversation(store, c: Dictionary) -> Dictionary:
 			reason = "Sam said you know the good ones! Got another Curb with the original booklet?"
 	elif c.name in store.Campaign.CLUB and store.data.day > 29 and not store.data.hold:
 		reason = {
-			"Pip":"We need another Orbit for the club’s co-op night.",
+			"Pip":"We need another Orbit for the club’s high score contest.",
 			"Em":"Someone in our map club still needs Tidebound.",
 			"Jax":"Curb is the prize at our next race night.",
 			"Nico":"I’m picking up Rally for a new driver in the club."
@@ -124,19 +124,19 @@ static func conversation(store, c: Dictionary) -> Dictionary:
 	elif c.name == "Quinn":
 		reason = "I’ve got $90 for an Arc. A used GX in good shape works too. I only need one pad."
 	elif c.name == "Charlie":
-		reason = "We play Orbit together at a friend’s. We need a GX with two pads at home."
+		reason = "We take turns on Orbit at a friend’s. We need a GX with two pads at home."
 	elif c.name == "Kit" and c.product == "turbo":
 		reason = "I hit %d rings this morning! Got a copy for my Zip? I want to practice on the bus." % store.data.handheld.rival
 	elif c.name == "Kit" and c.product == "worm":
-		reason = "Two Zips at home. I need two copies and a lead." if c.addon else "Only one Zip. One solo copy is plenty."
+		reason = "One for me, one for my cousin. And a stand for my Zip." if c.addon else "Just a copy for me today."
 	elif c.product in JOBS and not c.addon:
 		reason = JOBS[c.product][1]
 	elif c.name == "Casey" and c.product == "gx" and store.data.day > 3:
-		reason = "Still looking for the two-player GX kit. We have Orbit."
+		reason = "Still looking for the GX kit with a spare pad. We have Orbit."
 	elif c.name == "Harper":
 		reason = "I have a GX. If Rally is too pricey, Curb will do."
 	elif c.name == "Dale" and c.addon:
-		reason = "Two players on Arc. We need an Arc Pad with the set."
+		reason = "I need a spare Arc Pad with the set."
 	elif c.name not in PROFILES:
 		reason = "I’m shopping for %s on %s." % [store.catalog[c.product].name, store.catalog[c.product].platform]
 	if reason:
@@ -169,7 +169,7 @@ static func _appointments(store, rows: Array) -> void:
 			if not owns_gx and d.history.get("Casey") in ["unavailable","decline","cancelled","declined"]:
 				rows.append(_regular("Casey", "gx", false, "pad"))
 		10: rows.append(job(store, "zip"))
-		11: rows.append(_regular("Kit", "worm", false, "link"))
+		11: rows.append(_regular("Kit", "worm", false, "stand"))
 		13: rows.append(_regular("Fran", "kite", false, "light"))
 		15: rows.append(_buyer("Dale", "arc", 11500, 4, false, "apad"))
 		16: rows.append(job(store, "aav"))
@@ -269,10 +269,10 @@ static func forecast(store) -> String:
 		return "Opening day • Curb, Tidebound and Orbit"
 	var traffic := "3–5 weekend walk-ins" if day % 7 in [4, 5] else "2–4 walk-ins"
 	var interest: String = {
-		2:"Fury launch", 3:"two-player sets", 4:"puzzles", 5:"used racing",
+		2:"Fury launch", 3:"extra pads", 4:"puzzles", 5:"used racing",
 		6:"Rally launch", 7:"Street Five launch",
-		9:"GX sets and budget racers", 10:"Zip handhelds", 11:"link races on two Zips",
-		13:"Zip travel games", 15:"two-player Arc sets", 16:"Arc repairs", 17:"gifts",
+		9:"GX sets and budget racers", 10:"Zip handhelds", 11:"Zip gifts and stands",
+		13:"Zip travel games", 15:"Arc sets with a spare pad", 16:"Arc repairs", 17:"gifts",
 		18:"racing wheels", 27:"Vector collectors"
 	}.get(day, "games and spares")
 	var summary := "%s • %s%s" % [traffic, interest, " • Used sign up" if advertised(store) else ""]
