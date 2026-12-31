@@ -226,6 +226,7 @@ if [[ ${1:-} == gameplay ]]; then
     fi
     week_trial original-reload 'PASS Day 8'
     week_trial reload 'PASS Day 8'
+    python3 "$scripts/week_result.py" week.log original-reload.log reload.log || failed=1
     week_trial refusal 'PASS Alex declined'
     week_trial singles 'PASS controls singles'
     week_trial tray 'PASS controls tray'

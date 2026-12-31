@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 
+from week_result import compare_records
 from check_web_startup import KEY, OBSERVE, READY, launch_flags
 from check_web_upgrade import frames, interact, require, saved, serve
 
@@ -15,13 +16,7 @@ from check_web_upgrade import frames, interact, require, saved, serve
 def compare_week(data, reference):
     # Only compare derived records and the two primary business checkpoints.
     # Rendering timestamps and the previous rotating backup can differ.
-    for tag, count in (("TAP ", 142), ("AUDIO ", 41), ("REPORT ", 7), ("RECEIPT ", 15)):
-        def records(source):
-            return [line for line in source["entries"] if line.startswith(tag)]
-        current = records(data)
-        require(len(current) == count, f"Expected {count} {tag.strip()} entries, got {len(current)}")
-        if reference:
-            require(current == records(reference), f"{tag.strip()} differs from reference")
+    compare_records(data["entries"], reference["entries"] if reference else None)
     if reference:
         for day in ("7", "8"):
             require(data["checkpoints"][day][KEY] == reference["checkpoints"][day][KEY],

@@ -14,6 +14,7 @@ on:
       - 'encounter/scripts/export_diagnostic.py'
       - 'encounter/scripts/export_week.py'
       - 'encounter/scripts/week_web.gd'
+      - 'encounter/scripts/week_result.py'
       - 'encounter/scripts/simulate_display.gd'
       - 'encounter/scripts/profile_web.*'
       - 'encounter/scripts/profile_entry.gd'
