@@ -13,6 +13,8 @@ jobs:
   chromium:
     if: contains(github.event.pull_request.body, '[browser-profile]')
     runs-on: macos-26
+    env:
+      REPLAY_BASELINE: ${{ github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '1' || '0' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -53,7 +55,9 @@ jobs:
           echo "00553513ed4936dec54713788d8ecdde5a2a711e91dafb08ef92a3874cbc7151  $fixture" | shasum -a 256 -c -
           cp encounter/scripts/{profile_web.py,profile_web.gd,export_diagnostic.py,profile_entry.gd,profile_shop.gd} previous/encounter/scripts/
           failed=0
-          for version in previous current; do
+          versions=(previous current)
+          if [[ $REPLAY_BASELINE == 1 ]]; then versions=(previous); fi
+          for version in "${versions[@]}"; do
             directory=encounter/scripts
             comparison=()
             if [[ $version == previous ]]; then

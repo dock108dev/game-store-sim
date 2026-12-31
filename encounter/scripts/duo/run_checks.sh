@@ -179,7 +179,12 @@ HTML
 fi
 
 if [[ ${1:-} == timing ]]; then
-    for version in previous current; do
+    versions=(previous current)
+    if [[ ${REPLAY_BASELINE:-0} == 1 ]]; then
+        echo "Baseline only. This run cannot qualify the candidate."
+        versions=(previous)
+    fi
+    for version in "${versions[@]}"; do
         directory="$scripts"
         if [[ $version == previous ]]; then
             directory="$GITHUB_WORKSPACE/previous/encounter/scripts"

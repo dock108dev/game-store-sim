@@ -156,7 +156,13 @@ import WebKit
     }
 
     static func visible(_ shop: WKWebView) {
+        // Called only on a fresh non-flat snapshot in the foreground scene.
+        let key = shop.window?.isKeyWindow == true && shop.isUserInteractionEnabled
         shop.evaluateJavaScript("""
+            window.replayKeyWindow = \(key);
+            if (!window.replayKeyWindow && window.profileProbe?.active) {
+                window.profileProbe.fault ||= "lost native key window";
+            }
             if (!window.replayWeekReady) {
                 window.replayWeekReady = true;
                 const gl = canvas.getContext("webgl2");

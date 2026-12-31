@@ -33,10 +33,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","gameplay","timing"]' || '["functional","gameplay"]') }}
+        suite: ${{ fromJSON(github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '["timing"]' || contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","gameplay","timing"]' || '["functional","gameplay"]') }}
     # Keep baseline and candidate on one host even when the ARM pool is full.
     runs-on: ${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'macos-15-intel' || 'macos-26' }}
     env:
+      REPLAY_BASELINE: ${{ github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '1' || '0' }}
       SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS: ${{ contains(github.event.pull_request.body, '[simulator-uniforms]') && '1' || '0' }}
       SIMCTL_CHILD_REPLAY_STANDARD_DENSITY: ${{ contains(github.event.pull_request.body, '[simulator-1x]') && '1' || '0' }}
     timeout-minutes: 90

@@ -23,7 +23,7 @@ OBSERVER = """
                 lost: !gl || gl.isContextLost() || !!window.replayDisplayLost,
                 held: !!window.replayHoldInput, hidden: document.hidden,
                 ready: !window.replaySimulator || !!window.replayWeekReady,
-                focus: document.hasFocus(), canvasFocus: document.activeElement === canvas,
+                focus: document.hasFocus(), keyWindow: window.replayKeyWindow, canvasFocus: document.activeElement === canvas,
                 events, glCalls: probe.calls
             });
         },
@@ -32,7 +32,11 @@ OBSERVER = """
             if (!canvas || document.hidden || window.replayDisplayLost || window.replayHoldInput ||
                 (window.replaySimulator && !window.replayWeekReady)) return false;
             if (document.activeElement !== canvas) canvas.focus();
-            return document.hasFocus() && document.activeElement === canvas;
+            // A foreground WKWebView can have an active canvas while
+            // document.hasFocus() remains false. Require the visible native
+            // key window there. Godot must independently report focus.
+            const foreground = window.replaySimulator ? window.replayKeyWindow : document.hasFocus();
+            return !!foreground && document.activeElement === canvas;
         }
     };
     function record(e) {
