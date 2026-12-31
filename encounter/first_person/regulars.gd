@@ -70,7 +70,7 @@ const JOBS = {
 	"card": ["Casey", "We need somewhere to save both kids’ Orbit games."],
 	"av": ["Morgan", "GX to the yellow jack. Just the video lead."],
 	"power": ["Robin", "I left my GX power brick at the hotel."],
-	"tap": ["River", "Four of us brought GX pads for Street Five."],
+	"tap": ["River", "I collect GX gear. I’m missing the Four Tap."],
 	"stick": ["River", "I play Fury at the arcade. A stick feels right."],
 	"wheel": ["Alex", "The GX pad is fine. I want to steer through those turns."],
 	"zip": ["Sunny", "I need a handheld with batteries for the bus ride."],
@@ -79,7 +79,7 @@ const JOBS = {
 	"light": ["Fran", "It gets dark on the bus. Will this fit my Zip?"],
 	"cells": ["Sunny", "My Zip just ran flat."],
 	"arc": ["Dale", "An Arc with video, power and a pad should do."],
-	"apad": ["Dale", "We play Gridline split screen on Arc."],
+	"apad": ["Dale", "I wore out my Arc Pad playing Gridline."],
 	"acard": ["Rae", "My niece needs an Arc save card for Cloud Kennel."],
 	"remote": ["Dale", "We play movies on the Arc."],
 	"aav": ["Morgan", "Arc this time. The GX plug won’t fit."],
@@ -103,7 +103,7 @@ static func conversation(store, c: Dictionary) -> Dictionary:
 			"Gus":"I sell at the flea market. There has to be room for my cut.",
 			"Mari":"I’ve been following this one in Joystick Monthly.",
 			"Belle":"It’s for a birthday. I check Big Box for the price of a new copy.",
-			"Max":"Can I keep playing with friends after I finish it?"
+			"Max":"Is there much to do after the credits?"
 		}
 		reason = store.catalog[c.product].name+"? "+interest[c.name]
 	elif c.name == "Rory":
@@ -114,7 +114,7 @@ static func conversation(store, c: Dictionary) -> Dictionary:
 			reason = "Sam said you know the good ones! Got another Curb with the original booklet?"
 	elif c.name in store.Campaign.CLUB and store.data.day > 29 and not store.data.hold:
 		reason = {
-			"Pip":"We need another Orbit for the club’s co-op night.",
+			"Pip":"We need another Orbit for the club’s high score contest.",
 			"Em":"Someone in our map club still needs Tidebound.",
 			"Jax":"Curb is the prize at our next race night.",
 			"Nico":"I’m picking up Rally for a new driver in the club."
@@ -124,7 +124,7 @@ static func conversation(store, c: Dictionary) -> Dictionary:
 	elif c.name == "Quinn":
 		reason = "I’ve got $90 for an Arc. A used GX in good shape works too. I only need one pad."
 	elif c.name == "Charlie":
-		reason = "We play Orbit together at a friend’s. We need a GX with two pads at home."
+		reason = "We take turns on Orbit at a friend’s. We need a GX with two pads at home."
 	elif c.name == "Kit" and c.product == "turbo":
 		reason = "I hit %d rings this morning! Got a copy for my Zip? I want to practice on the bus." % store.data.handheld.rival
 	elif c.name == "Kit" and c.product == "worm":

@@ -16,7 +16,7 @@ const PACK_REGIONS = {
 }
 const TAGLINES = {
 	"curb":"RUN THE CITY", "tide":"CHART A NEW SEA", "orbit":"INTO ORBIT",
-	"fury":"VERSUS MODE", "gx":"ONE PAD + POWER + AV", "card":"8 MB MEMORY",
+	"fury":"FIGHT TO THE TOP", "gx":"ONE PAD + POWER + AV", "card":"8 MB MEMORY",
 	"pad":"SPARE PAD", "signal":"LIGHT THE WAY", "rally":"BEAT THE CLOCK",
 }
 const RELEASES = preload("res://first_person/releases.res")

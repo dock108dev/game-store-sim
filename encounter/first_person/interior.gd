@@ -915,7 +915,7 @@ func kiosk(origin: Vector3):
 		box(Vector3(0,y,.316),Vector3(.824,.026,.012),YELLOW)
 	sign_text(Vector3(0,.48,.317),"GX",.26,WHITE,true)
 	box(Vector3(0,.84,.554),Vector3(.86,.1,.027),BLUE)
-	sign_text(Vector3(0,.84,.57),"PLAYER ONE" if origin == DEMO else "PLAYER TWO",.055,WHITE,true)
+	sign_text(Vector3(0,.84,.57),"BOOTH A" if origin == DEMO else "BOOTH B",.055,WHITE,true)
 	for x in [-.315,.315]:
 		for i in 6:
 			box(Vector3(x,1.028+i*.011,.31),Vector3(.155,.005,.01),SHELF)

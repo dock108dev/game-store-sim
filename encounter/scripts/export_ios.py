@@ -79,12 +79,13 @@ def check_manifest(path):
 
 
 def check_permissions(settings):
-    if (settings.get('UIBackgroundModes') or settings.get('UIFileSharingEnabled') or
-            'NSBonjourServices' in settings):
-        raise ValueError('Review new capabilities before exporting')
-    # Also reject platform- and device-specific variants and empty purpose strings.
-    if any('UsageDescription' in key for key in settings):
-        raise ValueError('Review permissions and purpose strings before exporting')
+    for key, value in settings.items():
+        # iOS can prefer a device or platform override to the unqualified key.
+        base = re.split('[-~]', key, maxsplit=1)[0]
+        if base == 'NSBonjourServices' or (base in ('UIBackgroundModes', 'UIFileSharingEnabled') and value):
+            raise ValueError('Review new capabilities before exporting')
+        if 'UsageDescription' in key:
+            raise ValueError('Review permissions and purpose strings before exporting')
 
 
 def check_privacy(output, project):

@@ -110,7 +110,7 @@ static func clue(d: Dictionary, item: Dictionary) -> String:
 	if item.product == "turbo" and v.get("edition") == "Promo":
 		return "Replay Junction exclusive. Kit wants practice time, even if it means breaking the wrap."
 	if item.product == "tap":
-		return "The Four Tap is out of production. Dee needs one for four-player nights." if d.day > 365 else "Distributor circular • Last Four Tap orders day 365. Four-player clubs are a small market."
+		return "The Four Tap is out of production. Dee needs one for the club." if d.day > 365 else "Distributor circular • Last Four Tap orders day 365. Only a few clubs still buy them."
 	if item.product == "signal":
 		return "Dee’s lighthouse club swaps endings. A small run, but few want a second play."
 	if item.product == "glass":

@@ -831,7 +831,7 @@ func customer_page():
 		else:
 			button(list,"Offer a GX pad from the shelf","offer_extra",id)
 	elif c.name=="Casey" and c.addon:
-		note(list,"One pad in the box, one for player two.")
+		note(list,"One pad in the box, one spare.")
 	for unit in c.basket:
 		var item = d.items[unit]
 		note(list,"%s · %s · %s"%[store.catalog[item.product].name,item.condition.capitalize(),money(item.price)])
