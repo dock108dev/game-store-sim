@@ -52,8 +52,8 @@
             canvas.dispatchEvent(new KeyboardEvent(type, {key, code, bubbles: true}));
         }
     }
-    // The portrait HUD is 390 logical units wide. Desk and supplier panels
-    // are centered, while the primary action row tracks the bottom edge.
+    // The portrait HUD is 390 logical units wide. Desk is centered, the
+    // catalog starts at the top and the payment row tracks the bottom edge.
     async function tap(x, y) {
         await visible();
         const rect = canvas.getBoundingClientRect();
@@ -100,7 +100,10 @@
               start.next_id === 17 && !Object.keys(start.items).length, 'Expected earned morning');
         await press('Escape');
         await tap(275, height / 2 - 157);
-        await tap(308, height / 2 - 98);
+        await tap(341, 258);
+        await visible();
+        check(snapshot(data()) === snapshot(start), 'Review changed the shop before payment');
+        await tap(322, height - 31);
         await waitFor(d => d.cash === 16100 && d.items['17']?.product === 'glass', 'Glasswing order');
         await press('Escape');
         await press('Escape');

@@ -126,7 +126,9 @@ def continue_week(page, output, previous):
 
     tap(349, 34, "desk")
     tap(275, 265, "supplier")
-    tap(308, 324, "order")
+    tap(341, 258, "review")
+    require(saved(page) == previous, "Review changed the shop before payment")
+    tap(322, 813, "order")
     wait("d.cash===16100 && d.items['17']?.product==='glass'")
     for _ in range(2):
         page.keyboard.press("Escape")
