@@ -492,7 +492,7 @@ func invoice(lines: Dictionary) -> Dictionary:
 			cost += wholesale(id)*qty
 			if not blocker: blocker = order_blocker(id,qty)
 	if count+data.items.size()>MAX_COPIES: blocker = "Not enough storage."
-	if cost>data.cash: blocker = "Short by %s." % _money(cost-data.cash)
+	if cost>data.cash: blocker = "Short by $%.2f for this cart." % ((cost-data.cash)*.01)
 	return {"cost":cost,"blocker":blocker}
 
 

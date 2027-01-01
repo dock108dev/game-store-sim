@@ -4,6 +4,7 @@ var lines := {}
 var reviewing := false
 var offset := 0
 var preview := "hardware"
+var paid := ""
 
 
 func reset():
@@ -11,6 +12,7 @@ func reset():
 	reviewing = false
 	offset = 0
 	preview = "hardware"
+	paid = ""
 
 
 func show_catalog(h):
@@ -25,6 +27,7 @@ func edit(h, cmd: String, id: String):
 		"bundle":
 			if id in h.store.CARTS:
 				preview = id
+				paid = ""
 				h.show_page("Supplier")
 		"order","invest","review":
 			if cmd=="invest":
@@ -49,6 +52,19 @@ func edit(h, cmd: String, id: String):
 			show_catalog(h)
 
 
+func confirmed(h):
+	var receipt := []
+	for id in lines:
+		if id=="rack":
+			receipt.append("Wire cart installed")
+		else:
+			var p = h.store.catalog[id]
+			receipt.append("%d × %s %s"%[lines[id],p.name,"today" if p.release==h.store.data.day else "tomorrow"])
+	paid = "Paid  •  "+", ".join(receipt)
+	lines.clear()
+	show_catalog(h)
+
+
 func build(h):
 	var s = h.store
 	var d = s.data
@@ -58,7 +74,7 @@ func build(h):
 	frame.size = h.size
 	var layout = h.row(frame,true,7)
 	var header = h.row(layout)
-	if wide: ui.title(h,header,"  Replay Junction  »▶   │",20,Color("ffbb61"))
+	if wide: ui.title(h,header,"  Replay Junction  »   /",20,Color("ffbb61"))
 	var title = "Review order" if reviewing else "Supplier Catalog"
 	ui.title(h,header,title,27 if wide else 17,h.WHITE).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui.title(h,header,"%s  •  Day %d"%[h.money(d.cash),d.day],18 if wide else 14,ui.ICE)
@@ -80,10 +96,13 @@ func build(h):
 		h.note(h.list,"Pay once for all deliveries. Today’s stock goes to receiving. Tomorrow’s stock is prepaid.",h.SKY)
 	else:
 		if h.supplier_filter=="All" and d.day==2:
-			bundles(h,wide)
+			if paid:
+				h.note(h.list,paid,h.MINT,18)
+				ui.chrome(h,h.list,"Compare another bundle","bundle","small")
+			else: bundles(h,wide)
 		if h.supplier_filter=="All": h.supplier_news()
 		h.supplier_page()
-	var comparing = not lines and h.supplier_filter=="All" and d.day==2
+	var comparing = not lines and not paid and h.supplier_filter=="All" and d.day==2
 	var shown = s.cart_lines(preview) if comparing else lines
 	var quote = s.invoice(shown)
 	var actions = layout
@@ -92,8 +111,9 @@ func build(h):
 		side.size_flags_horizontal = Control.SIZE_FILL
 		side.custom_minimum_size.x = minf(340,h.size.x*.35)
 		actions = ui.scroll_column(h,side)
-		ui.title(h,actions,"Order preview",23,h.WHITE)
-		ui.title(h,actions,"Pay now   "+h.money(quote.cost),21,h.GOLD)
+		ui.title(h,actions,"Order confirmed" if paid and not shown else "Order preview",23,h.WHITE)
+		if shown: ui.title(h,actions,"Pay now   "+h.money(quote.cost),21,h.GOLD)
+		elif paid: h.note(actions,paid,h.MINT,18)
 		var today = 0
 		var tomorrow = 0
 		for id in shown:
@@ -105,8 +125,8 @@ func build(h):
 			h.note(actions,"%d today   •   %d tomorrow"%[today,tomorrow],h.MINT)
 		else:
 			h.note(actions,"Add a product to compare cost and delivery before paying.",h.WHITE)
-		var paid = h.count_at("transit")
-		if paid: h.note(actions,"%d prepaid units in transit"%paid,h.SKY)
+		var transit = h.count_at("transit")
+		if transit: h.note(actions,"%d prepaid in transit"%transit,h.SKY)
 		if d.hold: h.note(actions,"Pickup day %d • %s needs %s"%[d.hold.day,d.hold.name,s.catalog[d.hold.product].name],h.GOLD)
 	if not wide and reviewing and d.hold: h.note(h.list,"Pickup day %d • %s needs %s"%[d.hold.day,d.hold.name,s.catalog[d.hold.product].name],h.GOLD)
 	if lines and quote.blocker: h.note(actions,quote.blocker,h.RED)
@@ -175,6 +195,7 @@ func product(h, id: String, wide: bool):
 	var extra = "Launch day %d"%p.release
 	if available: extra += "  •  %d stocked"%available
 	if boxed or transit: extra += "  •  Prepaid %d here, %d due tomorrow"%[boxed,transit]
+	if p.type=="Console" and d.day<=p.release: extra += "  •  Limit 1 at launch"
 	if p.width==2: extra += "  •  Two adjacent spaces"
 	if id=="tap" and d.day>=336: extra += "  •  Last orders day 365"
 	ui.body(h,info,extra,13)
@@ -189,7 +210,7 @@ func product(h, id: String, wide: bool):
 		more.accessibility_name = "Add one "+p.name
 		more.disabled = s.order_blocker(id,qty+1)!=""
 	else:
-		var action = ui.chrome(h,line,"Add 1\n"+h.money(cost),"order",id)
+		var action = ui.chrome(h,line,("Cost" if blocker else "Add 1")+"\n"+h.money(cost),"order",id)
 		action.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		action.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		action.disabled = blocker!=""

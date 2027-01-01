@@ -59,5 +59,37 @@ func _initialize():
 	check(d.items==units and d.design.finishes["1"]=="jade" and d.plan==layout and s.capacity()==32,"Preserve identities and layout")
 	check(d.lease_day==14 and s.rent_due(d)==15000 and s.rent_due({"day":8,"lease_day":14})==18500,"Delayed rent")
 	check(s.save_to(path) and cold.load_from(path) and cold.data==d,"Reload expanded business")
+	interrupt_lease(path+"-lease")
 	print("Store design failures ",failures)
 	quit(int(failures!=0))
+
+
+func interrupt_lease(path: String):
+	var s := Store.new()
+	var d := s.data
+	d.rep = 50
+	d.cash = 42000
+	d.opening_cash = d.cash
+	d.seed = 7
+	var first := d.duplicate(true)
+	check(s.save_to(path),"Protected opening")
+	check(s.upgrade("rack") and s.receive() and s.pick("1") and s.price(1900) and s.stock(9),"Stock second bay")
+	check(s.open() and s.close() and s.finalize() and s.advance(),"Advance to Thursday")
+	check(s.pin("Casey") and s.invest("hardware") and d.hold.unit=="8","Reserve prepaid console")
+	var style: Dictionary = d.design.duplicate(true)
+	style.finishes["1"] = "plum"
+	check(s.install("",{"1":[-1,0,0]},style) and s.save_to(path),"Save before lease")
+	var before := d.duplicate(true)
+	check(s.upgrade("expand") and d.lease_day==14,"Expand with transit")
+	check(DirAccess.make_dir_absolute(path+".tmp")==OK and not s.save_to(path),"Fail staged write")
+	var cold := Store.new()
+	check(cold.load_from(path) and cold.data==before,"Failed write leaves old primary intact")
+	DirAccess.remove_absolute(path+".tmp")
+	check(s.save_to(path) and not s.upgrade("expand") and cold.load_from(path),"Retry save, never lease twice")
+	check(cold.data==d and d.items==before.items and d.design==before.design and d.plan==before.plan and d.hold==before.hold and d.cash==before.cash-21000,"Exact identities on resume")
+	for day in range(2,8):
+		if day<=3: check(s.receive(),"Unpack split delivery")
+		check(s.open() and s.close() and s.finalize() and s.save_to(path),"Close day %d "%day+s.error)
+		if day<7: check(s.advance(),"Next prep")
+	check(d.phase=="bankrupt" and d.rent==15000 and s.offer_replay(path),"Insufficient funds in lease week")
+	check(s.retry_week(path) and cold.load_from(path) and cold.data==first,"Weekly restore includes design and lease")

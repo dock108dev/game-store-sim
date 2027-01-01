@@ -118,7 +118,7 @@ func build(h):
 	var layout = h.row(frame,true,7)
 	var header = h.row(h.card(layout,5,NAVY))
 	if h.size.x>860:
-		title(h,header,"  Replay Junction  ▶▶   │",20,Color("ffbb61"))
+		title(h,header,"  Replay Junction  »   /",20,Color("ffbb61"))
 	var headline = "Furniture Catalog" if catalog else "Store Designer"
 	var label = title(h,header,headline,17 if compact else (23 if h.tight else 30),h.WHITE)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -353,7 +353,7 @@ func designer(h, layout):
 		body(h,col,"Install today · "+h.money(cost),15,BLUE)
 	var footer = h.row(h.card(layout,5,NAVY),true,3)
 	var status = blocked if blocked else reason
-	body(h,footer,("✕  "+status) if status else ("✓  Ready to place" if edit or rack else "✓  Ready to install"),15,h.RED if status else h.MINT)
+	body(h,footer,("×  "+status) if status else ("✓  Ready to place" if edit or rack else "✓  Ready to install"),15,h.RED if status else h.MINT)
 	body(h,footer,h.store.budget_text(cost),15,h.WHITE)
 	var actions = h.row(footer,false,5)
 	chrome(h,actions,"Cancel","back")

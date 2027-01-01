@@ -924,8 +924,7 @@ func dispatch(cmd: String, arg: String):
 				if "rack" in hud.supplier.lines:
 					rebuild_floor()
 					apply_owner()
-				hud.supplier.lines.clear()
-				hud.supplier.show_catalog(hud)
+				hud.supplier.confirmed(hud)
 				msg = "Order confirmed · "+HUD.money(d.cash)+" left"
 		"order":
 			if hud.page!="Review delivery" or arg!=hud.allocation: return
