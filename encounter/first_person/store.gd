@@ -28,9 +28,18 @@ const EVENTS = {
 		"description":"Twelve local challengers race for the mall title at $7 each."},
 }
 
+# Model is cosmetic. Keep the entitlement, addresses and used-stock rules on "rack".
+const RACKS = {
+	"wire":{"name":"Wire cart","total":5500},
+	"blueberry":{"name":"Blueberry","total":9500},
+	"halo":{"name":"Halo tower","total":16500},
+}
+const DESIGN = {"model":"wire","finishes":{},"window":"gx","walls":"cream","floor":"blue","lights":"warm"}
+
+
 var catalog: Dictionary = Catalog.products()
 var upgrades := {
-	"rack": {"name": "Second rack", "cost": 5500, "rep": 4,
+	"rack": {"name": "Second rack", "cost": RACKS.wire.total, "rep": 4,
 		"description": "Eight more spaces. Display used games here to draw bargain hunters and a second seller."},
 	"posters": {"name": "Game posters", "cost": 800, "rep": 1,
 		"description": "Hang a collection of cover art on the walls."},
@@ -51,6 +60,7 @@ var error := ""
 var data: Dictionary
 
 const NEW_DAY = {
+	"design":DESIGN,
 	"archive":{}, "market":{},
 	"bonus_tickets":0, "handheld":{"best":0, "rival":6, "rematch":0},
 	"service":Service.EMPTY, "plan":{}, "walnut":false, "plaque":false,
@@ -136,6 +146,100 @@ func display_slots() -> Array:
 		for col in 8:
 			if rack!=4 or col%4!=3: slots.append(rack*8+col)
 	return slots
+
+
+static func _money(cents: int) -> String:
+	return "$%d" % (cents/100) if cents%100==0 else "$%.2f" % (cents*.01)
+
+
+static func rent_day(day: int) -> int:
+	return day + (7-day%7)%7
+
+
+func budget(cost: int) -> Dictionary:
+	var left: int = data.cash-cost
+	var rent := rent_due(data)
+	return {"left":left, "due":rent_day(data.day), "rent":rent,
+		"gap":maxi(0,rent-left), "shortfall":maxi(0,-left)}
+
+
+func budget_text(cost: int) -> String:
+	var b := budget(cost)
+	var balance := "%s short" % _money(b.shortfall) if b.shortfall else "%s left" % _money(b.left)
+	var risk := "need "+_money(b.gap) if b.gap else "covered"
+	return "%s  •  Day %d rent %s  •  %s" % [balance,b.due,_money(b.rent),risk]
+
+
+func rack_quote(model: String) -> Dictionary:
+	if model not in RACKS:
+		return {"name":"","cost":0,"total":0,"blocker":"Unknown model."}
+	var q: Dictionary = RACKS[model].duplicate()
+	var credit: int = RACKS[data.design.model].total if "rack" in data.upgrades else 0
+	q.cost = maxi(0,q.total-credit)
+	q.blocker = ""
+	if data.phase!="prep":
+		q.blocker = "Change displays before opening."
+	elif q.total<=credit:
+		q.blocker = "Installed" if q.total==credit else "Higher tier installed."
+	elif data.rep<upgrades.rack.rep:
+		q.blocker = "Requires %d reputation." % upgrades.rack.rep
+	elif q.cost>data.cash:
+		q.blocker = "Short by %s." % _money(q.cost-data.cash)
+	return q
+
+
+func _valid_design(draft: Dictionary, owned: Array) -> bool:
+	if not _fields(draft,DESIGN) or not draft.model in RACKS or not draft.window in ["gx","zip"]:
+		return false
+	if draft.model!="wire" and "rack" not in owned:
+		return false
+	for key in draft.finishes:
+		if key not in ["0","1","2","3"] or int(key)*8>=_capacity(owned):
+			return false
+		if draft.finishes[key] not in ["cobalt","jade","plum","orange"]:
+			return false
+	if draft.walls not in ["cream","cobalt"] or draft.floor not in ["blue","charcoal"] or draft.lights not in ["warm","cool"]:
+		return false
+	for key in ["walls","floor","lights"]:
+		if draft[key]!=DESIGN[key] and "remodel" not in owned:
+			return false
+	return true
+
+
+func design_blocker(id: String, plan: Dictionary, design: Dictionary) -> String:
+	if data.phase!="prep": return "Change displays before opening."
+	var owned: Array = data.upgrades.duplicate()
+	if id and id not in owned: owned.append(id)
+	if not _valid_design(design,owned): return "Choose a compatible finish or unlock the remodel."
+	if id=="rack":
+		var quote := rack_quote(design.model)
+		if quote.blocker: return quote.blocker
+	elif design.model!=data.design.model:
+		return "Choose the new rack in Displays first."
+	elif id:
+		var blocker := _upgrade_reason(id)
+		if blocker: return blocker
+	return Plan.problem(plan,owned)
+
+
+# No save, signal or yield between validation and publishing the finished room.
+func install(id: String, plan: Dictionary, design: Dictionary) -> bool:
+	error = design_blocker(id,plan,design)
+	if error: return false
+	if id:
+		var cost: int = rack_quote(design.model).cost if id=="rack" else upgrades[id].cost
+		_pay(cost)
+		data.invested += cost
+		if id not in data.upgrades:
+			data.upgrades.append(id)
+		if id=="expand":
+			data.lease_day = rent_day(data.day)+7
+		if id=="remodel":
+			data.rep = mini(100, data.rep+8)
+			if data.rep==100: data.plaque = true
+	data.plan = plan.duplicate(true)
+	data.design = design.duplicate(true)
+	return true
 
 
 func arrange(plan: Dictionary) -> bool:
@@ -309,27 +413,34 @@ func supply_status(product: String) -> String:
 	return "Sold out • orders reopen day %d" % day if day else ""
 
 
-func order(product: String, qty: int) -> bool:
-	error = ""
+func order_blocker(product: String, qty: int) -> String:
 	if data.phase != "prep" or not catalog.has(product) or not catalog[product].active:
-		return _fail("Order active titles before opening.")
+		return ("Order active titles before opening.")
 	var title: Dictionary = catalog[product]
 	var advance: bool = product in ["gx","zip","arc"] and data.day == title.release - 1
 	if advance or (product in ["zip","arc"] and data.day == title.release):
 		if qty != 1 or data.items.values().any(func(i): return i.product == product):
-			return _fail("Only one launch allocation. Reorder the day after launch.")
+			return ("Only one launch allocation. Reorder the day after launch.")
 	elif title.release > data.day or (product == "gx" and data.day == 3):
-		return _fail("Next delivery window starts day %d." % (4 if product == "gx" else title.release))
+		return ("Next delivery window starts day %d." % (4 if product == "gx" else title.release))
 	if qty < 1 or qty > MAX_COPIES - data.items.size():
-		return _fail("Check the order size and storage.")
+		return ("Check the order size and storage.")
 	var cost := wholesale(product)
 	if not cost:
-		return _fail("Discontinued. Look for a trade instead.")
+		return ("Discontinued. Look for a trade instead.")
 	var unavailable := supply_status(product)
 	if unavailable:
-		return _fail(unavailable)
+		return (unavailable)
 	if qty * cost > data.cash:
-		return _fail("Short by $%.2f. Remove an item or wait." % ((qty * cost - data.cash) * .01))
+		return ("Short by $%.2f. Remove an item or wait." % ((qty * cost - data.cash) * .01))
+	return ""
+
+
+func order(product: String, qty: int) -> bool:
+	error = order_blocker(product,qty)
+	if error: return false
+	var title: Dictionary = catalog[product]
+	var cost := wholesale(product)
 	_pay(qty * cost)
 	if data.reorder == product:
 		data.reorder = ""
@@ -347,38 +458,76 @@ func order(product: String, qty: int) -> bool:
 
 
 const CARTS = {
+	"small":["fury"],
 	"hardware":["fury", "gx", "pad"],
 	"used":["rack", "fury"],
 	"both":["rack", "fury", "gx"],
 }
 
 
+func cart_lines(route: String) -> Dictionary:
+	var lines := {}
+	for id in CARTS.get(route,[]): lines[id] = 1
+	return lines
+
+
 func cart_cost(route: String) -> int:
+	return invoice(cart_lines(route)).cost
+
+
+func invoice(lines: Dictionary) -> Dictionary:
 	var cost := 0
-	for id in CARTS[route]:
-		cost += upgrades[id].cost if upgrades.has(id) else catalog[id].cost
-	return cost
+	var count := 0
+	var blocker := "" if lines else "Choose a product."
+	for id in lines:
+		var qty = lines[id]
+		if not qty is int or qty<1 or qty>MAX_COPIES or (id not in catalog and id!="rack"):
+			return {"cost":0,"blocker":"Invalid order."}
+		if id=="rack":
+			cost += upgrades.rack.cost
+			if qty!=1 or data.day!=2: blocker = "Wire bundle only available on Day 2."
+			elif not blocker: blocker = upgrade_blocker(id)
+		else:
+			count += qty
+			cost += wholesale(id)*qty
+			if not blocker: blocker = order_blocker(id,qty)
+	if count+data.items.size()>MAX_COPIES: blocker = "Not enough storage."
+	if cost>data.cash: blocker = "Short by %s." % _money(cost-data.cash)
+	return {"cost":cost,"blocker":blocker}
 
 
 func invest(route: String) -> bool:
 	if not CARTS.has(route) or data.phase != "prep" or data.day != 2:
 		return _fail("Choose a Thursday order before opening.")
-	var shortfall: int = cart_cost(route) - data.cash
-	if shortfall > 0:
-		return _fail("Short by $%.2f for this cart." % (shortfall * .01))
-	# Stage the cart away from live references until every line passes.
+	return place_order(cart_lines(route))
+
+
+func place_order(lines: Dictionary) -> bool:
+	error = invoice(lines).blocker
+	if error: return false
+	# Stage away from live references. A blocked allocation cannot leave a
+	# partial debit, reserve a copy or install one piece of a bundle.
 	var live := data
 	data = live.duplicate(true)
-	for id in CARTS[route]:
-		if not (upgrade(id) if upgrades.has(id) else order(id, 1)):
+	for id in lines:
+		if not (upgrade(id) if id=="rack" else order(id,lines[id])):
 			data = live
 			return false
-	live.merge(data, true)
+	live.merge(data,true)
 	data = live
 	return true
 
 
 func upgrade_blocker(id: String) -> String:
+	if not upgrades.has(id): return "This improvement is unavailable."
+	if id=="rack" and "rack" in data.upgrades: return "Installed"
+	var reason := design_blocker(id,data.plan,data.design)
+	if id in ["rack","expand","hooks","cabinet","bin"] and id not in data.upgrades and not Plan.valid(data.plan,data.upgrades+[id]):
+		return "Move a bay to clear this display first."
+	return reason
+
+
+func _upgrade_reason(id: String) -> String:
 	if data.phase != "prep" or not upgrades.has(id) or id in data.upgrades:
 		return "This improvement is unavailable."
 	var option: Dictionary = upgrades[id]
@@ -386,8 +535,6 @@ func upgrade_blocker(id: String) -> String:
 		return "Buy the second rack first."
 	if id == "booth" and ("expand" not in data.upgrades or "demo" not in data.upgrades):
 		return "Install a demo booth and open the next unit first."
-	if id in ["rack","expand","hooks","cabinet","bin"] and not Plan.valid(data.plan,data.upgrades+[id]):
-		return "Move a bay to clear this display first."
 	if data.rep < option.rep:
 		return "Requires %d reputation." % option.rep
 	if data.cash < option.cost:
@@ -400,22 +547,13 @@ func can_upgrade(id: String) -> bool:
 
 
 func upgrade(id: String) -> bool:
-	error = upgrade_blocker(id)
-	if error: return false
-	var option: Dictionary = upgrades[id]
-	_pay(option.cost)
-	data.invested += option.cost
-	data.upgrades.append(id)
-	if id == "expand":
-		data.lease_day = data.day + (7 - data.day % 7) % 7 + 7
-	if id == "remodel":
-		data.rep = mini(100, data.rep + 8)
-		if data.rep == 100: data.plaque = true
-	return true
+	if not upgrades.has(id) or id in data.upgrades:
+		return _fail("This improvement is unavailable.")
+	return install(id,data.plan,data.design)
 
 
 func rent_due(d: Dictionary) -> int:
-	var next_close: int = d.day + (7 - d.day % 7) % 7
+	var next_close := rent_day(d.day)
 	return RENT + (3500 if d.lease_day and next_close >= d.lease_day else 0)
 
 
@@ -1613,7 +1751,7 @@ func _valid_visits(d: Dictionary) -> bool:
 func _valid(d) -> bool:
 	if not _fields(d, NEW_DAY) or d.version != NEW_DAY.version or d.day < 1 or d.rep > 100:
 		return false
-	if not Plan.valid(d.plan,d.upgrades) or (d.walnut and "remodel" not in d.upgrades):
+	if not _valid_design(d.design,d.upgrades) or not Plan.valid(d.plan,d.upgrades) or (d.walnut and "remodel" not in d.upgrades):
 		return false
 	if not Campaign.valid(self, d):
 		return false
@@ -1991,6 +2129,8 @@ func _parse(encoded: String) -> Dictionary:
 			for key in TERMS:
 				if not quote.has(key): return {}
 			_freeze(quote)
+	if not json.data.has("design"):
+		json.data.design = DESIGN.duplicate(true)
 	if json.data.version != 2 or not _read_previous_shop(json.data):
 		return {}
 	if early_lease and json.data.get("event") is String and EVENTS.has(json.data.event):
