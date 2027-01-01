@@ -36,13 +36,14 @@ func check_web_files() -> bool:
 		"shop.tscn.remap", "shop_icon.svg", "glazing.gdshader", "vinyl.gdshader",
 		"covers.res", "releases.res", "surfaces.res",
 	])
-	for image in ["bay.svg", "concourse.png", "january.svg", "mural.png", "packs.svg", "shop_icon.svg", "supplies.svg"]:
+	for image in ["boxes_counter.png", "boxes_gear.png", "boxes_gx.png", "boxes_zip_arc.png",
+			"furniture.svg", "bay.svg", "concourse.png", "january.svg", "mural.png", "packs.svg", "shop_icon.svg", "supplies.svg"]:
 		expected.append(image + ".import")
 		if not ResourceLoader.exists("res://first_person/" + image):
 			return false
 	for script in [
 		"aftercare", "campaign", "catalog", "collection", "crowd", "demo", "finance",
-		"fixtures", "floor", "floor_plan", "hand", "hud", "interior", "league", "market",
+		"furniture", "retail", "supplier", "fixtures", "floor", "floor_plan", "hand", "hud", "interior", "league", "market",
 		"notices", "preview", "props", "provenance", "register", "regulars", "shop",
 		"shop_audio", "shopper", "shopper_part", "store", "turbo_finch", "visitors", "workbench",
 	]:

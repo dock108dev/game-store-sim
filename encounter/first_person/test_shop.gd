@@ -318,6 +318,8 @@ func run():
 	await frames(5)
 	await click("advance_")
 	await click("page_Upgrades")
+	await click("preview_rack")
+	check(d.cash==12700 and s.store.capacity()==8,"Preview is free")
 	await click("upgrade_rack")
 	check(d.day==2 and d.cash==7200 and s.store.capacity()==16,"Day two expansion")
 	var saved = s.Store.new()

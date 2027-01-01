@@ -157,7 +157,7 @@ var plan := {}
 var bays := []
 
 
-func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false):
+func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false, design := {}):
 	plan = layout.duplicate(true)
 	bays = Plan.fixtures(upgrades)
 	if room:
@@ -165,7 +165,7 @@ func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false):
 	room = Node3D.new()
 	add_child(room)
 	var interior = Interior.new(room)
-	interior.build(upgrades,plan,wood,plaque)
+	interior.build(upgrades,plan,wood,plaque,design)
 	_vinyl = interior.polish
 	var props = preload("res://first_person/props.gd").new()
 	room.add_child(props)
@@ -191,7 +191,8 @@ func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false):
 			lamp = fill
 		lamp.position = p
 		lamp.light_color = Color("fff2dd") if p.z>1 else Color("e1efff")
-		if wood: lamp.light_color = Color("ffcb89")
+		if design.get("lights")=="cool": lamp.light_color = Color("c4eaff")
+		elif wood: lamp.light_color = Color("ffcb89")
 		lamp.light_energy = .75 if p.z>=0 else (.52 if "posters" in upgrades else .24)
 		lamp.visible = not is_instance_valid(league)
 		room.add_child(lamp)
@@ -202,8 +203,11 @@ func rebuild(upgrades: Array, layout := {}, wood := false, plaque := false):
 	sign_board = interior.sign
 	lights.light_color = Color("cbecff") if "remodel" in upgrades else Color("fff3de")
 	var far_z = -6.35 if "expand" in upgrades else -3.18
-	bounds = Rect2(-4.16,far_z,8.32,4.51-far_z)
+	bounds = Rect2(-4.16,far_z,8.32,10.31-far_z)
 	obstacles = [Rect2(-3.29,-1.06,1.54,4.31),Rect2(.51,.46,2.04,1.4)]
+	# Endcaps and glass project into the mall. Keep the central doorway open.
+	obstacles.append(Rect2(-4.5,4.51,3.62,1.39))
+	obstacles.append(Rect2(.88,4.51,3.62,1.39))
 	if "plants" in upgrades:
 		for x in [-3.84,3.84]:
 			obstacles.append(Rect2(x-.5,far_z-.2,1.0,1.05))
@@ -235,7 +239,7 @@ func register_feedback(scanned: bool, paid: bool):
 func _rebuild_routes():
 	# Share a collision map between walking and optional tap-to-travel.
 	nav = AStarGrid2D.new()
-	nav.region = Rect2i(-42,-64,85,110)
+	nav.region = Rect2i(-42,-64,85,169)
 	nav.cell_size = Vector2(.1,.1)
 	nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	nav.update()
@@ -557,7 +561,7 @@ func handling(left: bool, slow: bool):
 
 func owner(name_tag: String, color: Color, shop_name: String):
 	badge.text = name_tag
-	sign_board.text = shop_name
+	Interior.name_shop(sign_board,shop_name)
 	if color != sleeve:
 		sleeve = color
 		if held:

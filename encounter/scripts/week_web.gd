@@ -417,11 +417,13 @@ func controls(tray: bool):
 	await tap("filter_Gear")
 	var cash = d.cash
 	await tap("order_pad")
+	await tap("pay_order_")
 	await need(s.hud.scroll.scroll_vertical>0 and d.cash==cash-800,"one scrolled accessory")
 	# The accidental-double-tap guard uses wall time, independent of game speed.
 	while Time.get_ticks_msec()<=s.hud.repeat_until:
 		await process_frame
 	await tap("order_pad")
+	await tap("pay_order_")
 	await need(d.items["9"].product=="pad" and d.items["10"].product=="pad"
 		and d.cash==cash-1600,"intentional repeat")
 	await leave()
@@ -429,6 +431,9 @@ func controls(tray: bool):
 	for id in ["rack","expand","remodel"]:
 		await tap("page_Desk")
 		await tap("page_Upgrades")
+		if id!="rack": await tap("furniture_Expansion")
+		if id=="remodel": await tap("furniture_remodel")
+		await tap("preview_"+id)
 		await tap("upgrade_"+id)
 		await need(id in d.upgrades and st.capacity()==(16 if id=="rack" else 32)
 			and d.items==stock,"preserve stock through "+id)

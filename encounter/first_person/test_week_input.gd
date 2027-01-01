@@ -52,6 +52,7 @@ func order(items: Array):
 	for id in items:
 		var previous = s.store.data.cash
 		await tap("invest_hardware" if id=="hardware" else "order_"+id)
+		await tap("pay_order_")
 		await need(s.store.data.cash<previous,"purchase "+id)
 	await leave()
 

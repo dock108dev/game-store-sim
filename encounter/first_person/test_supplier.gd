@@ -60,15 +60,22 @@ func run():
 	hud.scroll.scroll_vertical = 0
 	await frames()
 	await click("order_zip")
+	check(d==original and hud.supplier.reviewing,"Review before paying")
+	await click("discard_")
+	check(d==original,"Cancel without paying")
+	await click("order_zip")
+	await click("pay_order_")
 	check(d.cash == 15700 and d.items["7"].product == "zip","First Zip paid")
 	check(hud.repeat_until > 0, "Arm the order guard")
 	# Keep the immediate repeat deterministic even under slow software rendering.
 	hud.repeat_until = Time.get_ticks_msec() + 400
-	await click("order_zip")
+	s.act("pay_order","")
 	check(d.cash == 15700 and d.items.size() == 7,"Prevent follow-through")
 	hud.repeat_until = 0
 	await click("order_zip")
+	await click("continue_")
 	await click("order_stand")
+	await click("pay_order_")
 	check(d.cash == 11100 and d.items["8"].product == "zip" and d.items["9"].product == "stand","Second Zip and stand")
 	await click("filter_Gear")
 	var pad = button(hud,"order_pad")
@@ -77,6 +84,7 @@ func run():
 	var offset = hud.scroll.scroll_vertical
 	check(offset>0,"Find a scrolled accessory")
 	await click("order_pad")
+	await click("pay_order_")
 	check(d.cash==10300 and d.items["10"].product=="pad","Scrolled order paid once")
 	check(hud.supplier_filter=="Gear" and hud.scroll.scroll_vertical==offset,"Keep the ordering context")
 	await click("filter_All")

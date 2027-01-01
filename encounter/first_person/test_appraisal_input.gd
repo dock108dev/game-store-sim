@@ -179,6 +179,7 @@ func shop_floor():
 	await tap("page_Supplier")
 	var cash: int = d.cash
 	await tap("order_" + pick)
+	await tap("pay_order_")
 	await need(d.cash == cash - quote.wholesale and d.items["7"].location == "transit"
 		and d.items["7"].available_day == 30, "normal delivery prepayment")
 	await capture("restock")
