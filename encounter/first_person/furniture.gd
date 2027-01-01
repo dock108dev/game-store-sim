@@ -57,6 +57,21 @@ func title(h, node, value: String, pts: int, ink: Color) -> Label:
 	return l
 
 
+# The Web fallback font lacks a checkmark. Keep the selection visible
+# without relying on a platform font or a change of color.
+func checkmark(node: Control, tint: Color):
+	var mark := Control.new()
+	mark.custom_minimum_size = Vector2(18,18)
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	node.add_child(mark)
+	mark.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	mark.draw.connect(func():
+		var points := PackedVector2Array([Vector2(2,9),Vector2(7,14),Vector2(16,4)])
+		mark.draw_polyline(points,INK,5,true)
+		mark.draw_polyline(points,tint,3,true)
+	)
+
+
 func skin(index: int, inset: int) -> StyleBoxTexture:
 	var box = StyleBoxTexture.new()
 	box.texture = preload("res://first_person/furniture.svg")
@@ -325,8 +340,9 @@ func designer(h, layout):
 		body(h,col,"Finish · "+finish.capitalize()+"     /     40 cm per step",14,BLUE)
 		var colors = h.row(col)
 		for key in FINISH:
-			var chip = chrome(h,colors,"✓" if key==finish else "","plan",key)
-			chip.accessibility_name = key.capitalize()+" finish"
+			var chip = chrome(h,colors,"","plan",key)
+			if key==finish: checkmark(chip,Color.WHITE)
+			chip.accessibility_name = key.capitalize()+" finish"+(" selected" if key==finish else "")
 			chip.tooltip_text = chip.accessibility_name
 			var color = Color(FINISH[key])
 			chip.add_theme_stylebox_override("normal",h.style(color,22,Color.WHITE,6))
@@ -353,7 +369,12 @@ func designer(h, layout):
 		body(h,col,"Install today · "+h.money(cost),15,BLUE)
 	var footer = h.row(h.card(layout,5,NAVY),true,3)
 	var status = blocked if blocked else reason
-	body(h,footer,("×  "+status) if status else ("✓  Ready to place" if edit or rack else "✓  Ready to install"),15,h.RED if status else h.MINT)
+	if status:
+		body(h,footer,"×  "+status,15,h.RED)
+	else:
+		var feedback = h.row(footer,false,6)
+		checkmark(feedback,h.MINT)
+		body(h,feedback,"Ready to place" if edit or rack else "Ready to install",15,h.MINT)
 	body(h,footer,h.store.budget_text(cost),15,h.WHITE)
 	var actions = h.row(footer,false,5)
 	chrome(h,actions,"Cancel","back")

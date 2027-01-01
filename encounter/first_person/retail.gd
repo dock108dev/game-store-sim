@@ -369,6 +369,7 @@ func window_promo(x: float, kind: String, premium: bool, luminous: bool):
 	var base := Vector3(x,0,0)
 	# Paper distributor cutouts have no unit, price sticker or focus target.
 	for side in [-1,1]:
+		if not (premium or luminous) and side!=signf(x): continue
 		var poster := base+Vector3(side*.664,1.682,.102)
 		box(poster,Vector3(.881,1.221,.029),NAVY)
 		decal(poster+Vector3.BACK*.016,game if side<0 else second,Vector2(.841,1.181))
@@ -397,12 +398,19 @@ func window_promo(x: float, kind: String, premium: bool, luminous: bool):
 	# Platforms face the concourse. The dominant system trades places when
 	# the owner changes the window. GX games never accompany Zip hardware.
 	for i in 3:
+		if not (premium or luminous) and i==2: continue
 		var unit := base+Vector3((i-1)*.815,.673,.333)
 		var cover_id := hardware if i!=1 else ("turbo" if zip else "fury")
 		var size := Vector2(.406,.533) if i==1 else Vector2(.709,.502)
 		box(unit,Vector3(size.x,size.y,.192),tint)
 		decal(unit+Vector3.BACK*.097,cover_id,size)
-	if zip:
+	if not (premium or luminous):
+		# Distributor flats on the original shelf. No demo gear until
+		# the player invests in window fittings.
+		var placard := base+Vector3(-signf(x)*.58,1.358,.31)
+		box(placard,Vector3(1.067,.749,.037),WHITE)
+		decal(placard+Vector3.BACK*.021,hardware,Vector2(1.018,.701))
+	elif zip:
 		for i in 3:
 			var shell: Color = [Color("cf59a3"),tint,Color("39b8e4")][i]
 			var pos := base+Vector3(.66*(i-1),1.133,.344)
@@ -441,10 +449,20 @@ func window_promo(x: float, kind: String, premium: bool, luminous: bool):
 			face(lit(),local*(base+Vector3(dx,1.424,.562)),local.basis.x*.016,Vector3.UP*2.044,warm)
 
 
-func frontage(signed: bool, luminous: bool) -> Label3D:
+func frontage(signed: bool, luminous: bool, expanded: bool) -> Label3D:
 	var light := Color("ffeccb")
 	for side in [-1,1]:
 		window_promo(side*2.84,"zip" if (side>0)==(design.get("window","gx")=="gx") else "gx",signed,luminous)
+		if expanded:
+			# The lease includes new overhead window rails. Keep the
+			# lettering on the outside of the lintel, clear of the doorway.
+			var zip: bool = (side>0)==(design.get("window","gx")=="gx")
+			var rail := Vector3(side*2.84,2.54,.631)
+			var paint := Color("2c803f") if zip else Color("472482")
+			lacquer(rail,2.57,.31,paint,.21 if luminous else .055)
+			sign_text(rail+Vector3.BACK*.009,"Zip Pocket" if zip else "GX Console",.214,light,true).double_sided = false
+			for end in [-1,1]:
+				box(rail+Vector3(1.24*end,0,.008),Vector3(.031,.307,.01),TANGERINE)
 		for j in [1.246,4.389]:
 			var post := Vector3(side*j,1.33,.289)
 			box(post,Vector3(.138,2.66,.59),INK)

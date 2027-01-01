@@ -47,7 +47,7 @@ func build(upgrades: Array, layout := {}, wood := false, plaque := false, style 
 	at(Vector3(4.5,0,0),-PI/2)
 	side_wall(back,false,"demo" in upgrades)
 	if not design.get("cutaway",false):
-		mall(back)
+		mall(back,deep)
 	else:
 		sign = wordmarks[0]
 		sign.set_meta("wordmarks",wordmarks)
@@ -413,7 +413,7 @@ func side_wall(back: float, left: bool, booth := false):
 				decal(pos+Vector3.BACK*.019,product,Vector2(.419,.586))
 
 
-func mall(back: float):
+func mall(back: float, expanded: bool):
 	at(Vector3(0,0,FRONT),PI)
 	# An inset transom runs into the side bulkheads. Leave the economy
 	# version visible behind the taped sign until the owner buys signage.
@@ -467,7 +467,7 @@ func mall(back: float):
 	box(Vector3(0,.003,0),Vector3(2.44,.012,.065),METAL)
 	concourse()
 	at(Vector3(0,0,FRONT))
-	sign = frontage(signs,remodeled)
+	sign = frontage(signs,remodeled,expanded)
 
 
 func concourse():
