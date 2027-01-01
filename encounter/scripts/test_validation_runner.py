@@ -56,7 +56,7 @@ class ValidationRunnerTests(unittest.TestCase):
         self.assertEqual(names.pop(3), 'first-person-adaptive')
         self.assertEqual(names, ['import', 'week-state', 'week-regressions', 'ssot',
                                  'security', 'storage', 'first-person-league',
-                                 'first-person-growth', 'first-person-preview', 'price-request',
+                                 'first-person-growth', 'first-person-design', 'first-person-package_delivery', 'first-person-preview', 'price-request',
                                  'presentation-headless', 'restart-flow',
                                  'first-person-visitors', 'first-person-shop',
                                  'first-person-bay', 'first-person-commerce', 'first-person-recovery'])

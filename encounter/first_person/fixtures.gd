@@ -587,8 +587,8 @@ static func make_case(product: String, tag := "", used := false, condition := "g
 		art.sign_text(Vector3(-.045,-.074,.003),"USED",.011,WHITE)
 	elif used:
 		var mark := Vector3(-.072,.084,.001) if wide else Vector3(-.034,-.042,.001)
-		art.box(mark,Vector3(.089,.018,.001),RED)
-		art.sign_text(mark+Vector3.BACK*.001,"USED / "+condition.to_upper(),.011)
+		art.box(mark,Vector3(.089,.018,.001) if wide else Vector3(.052,.028,.001),RED)
+		art.sign_text(mark+Vector3.BACK*.001,("USED / " if wide else "USED\n")+condition.to_upper(),.011 if wide else .009)
 	if used:
 		for i in {"good":2,"fair":4,"worn":8}.get(condition,2):
 			var scuff := Vector3(-half+.013+(i%2)*.005,-.086+i*.005,0)

@@ -337,7 +337,7 @@ func prep(col: BoxContainer):
 	var occupied = store.occupied_spaces()
 	if d.hold and d.hold.unit and d.carried!=d.hold.unit:
 		var unit = d.items[d.hold.unit]
-		var cue = "Ready" if unit.location=="shelf" else "Unpack" if unit.location=="box" else "Due day %d"%unit.available_day if unit.available_day>d.day else "Display"
+		var cue = "Ready" if unit.location=="shelf" else "Unpack" if unit.location=="box" else "Incoming" if unit.available_day>d.day else "Display"
 		note(col,"%s • %s %s for day %d"%[d.hold.name,cue,store.catalog[unit.product].name,d.hold.day],GOLD)
 	if d.carried!="":
 		var item = d.items[d.carried]

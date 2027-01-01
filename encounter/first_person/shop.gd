@@ -599,6 +599,8 @@ func act(cmd: String, arg: String):
 				if (cmd=="arrange" and preview.id=="layout") or (cmd=="upgrade" and preview.id==arg and arg!="layout"):
 					dispatch("install","" if cmd=="arrange" else arg)
 		return
+	# Ignore a delayed confirmation once its designer has closed.
+	if cmd=="upgrade" and (hud.page or arg=="rack"): return
 	if cmd=="furniture" and hud.page=="Upgrades":
 		hud.furniture.select(hud,arg)
 		return

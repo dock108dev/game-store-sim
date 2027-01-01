@@ -6,8 +6,9 @@ const NAVY = Color("101d50")
 const COBALT = Color("183dc5")
 const TANGERINE = Color("ff721c")
 const STEEL = Color("c7c7d4")
-const FINISHES = {"cobalt":COBALT,"jade":Color("039460"),"plum":Color("8539c4"),"orange":TANGERINE}
+const FINISHES = {"cobalt":COBALT,"jade":Color("03c275"),"plum":Color("8539c4"),"orange":TANGERINE}
 var design := {}
+var wordmarks := []
 var metal := Parts.new()
 static var _alloy: StandardMaterial3D
 static var _lit: StandardMaterial3D
@@ -76,7 +77,7 @@ func fascia(p: Vector3, width: float, height: float, bend: float, color: Color, 
 		for i in 12:
 			var a := Vector3.BACK.rotated(Vector3.UP,side*PI*i/24.)*bend
 			var b := Vector3.BACK.rotated(Vector3.UP,side*PI*(i+1)/24.)*bend
-			var tint := color.lerp(WHITE,.29*pow(sin(PI*i/9.),6)).darkened(.24*pow(sin(PI*i/6.),2))
+			var tint := color.lerp(WHITE,.29*pow(absf(sin(PI*i/9.)),6)).darkened(.24*pow(absf(sin(PI*i/6.)),2))
 			face(tool,local*(center+(a+b)*.5),local.basis*((b-a)*side),up,tint)
 	face(tool,local*p,local.basis.x*flat*2,up,color)
 
@@ -86,14 +87,40 @@ func decal(p: Vector3, product: String, size: Vector2):
 	print_face(p,size,panel[0],panel[1])
 
 
-func arrows(p: Vector3, size: float):
-	var tool := lit()
-	tool.set_color(TANGERINE)
-	tool.set_normal(local.basis.z)
+func triangle(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, tint: Color):
+	tool.set_normal(local.basis*((c-a).cross(b-a)).normalized())
+	tool.set_color(tint)
 	tool.set_uv(Vector2.ZERO)
+	tool.add_vertex(local*a)
+	tool.set_uv(Vector2.RIGHT)
+	tool.add_vertex(local*b)
+	tool.set_uv(Vector2.UP)
+	tool.add_vertex(local*c)
+
+
+# Sweep a smooth closed ring around the carry handle or illuminated badge.
+func bezel(p: Vector3, width: float, height: float, thickness: float, col: Color):
+	var start := metal.vertices.size()
+	for i in 40:
+		var t := TAU*i/40.
+		var center := p+Vector3(width*cos(t),height*sin(t),0)
+		var out := Vector3(height*cos(t),width*sin(t),0).normalized()
+		for j in 8:
+			var a := j*PI*.25
+			var n := out*cos(a)+Vector3.BACK*sin(a)
+			metal.vertices.append(local*(center+n*thickness))
+			metal.normals.append(local.basis*n)
+			metal.colors.append(col)
+			var current := start+8*i
+			var next := start+8*((i+1)%40)
+			var k := (j+1)%8
+			metal.indices.append_array([current+j,current+k,next+j,current+k,next+k,next+j])
+
+
+func arrows(p: Vector3, size: float):
 	for i in 2:
-		for offset in [Vector3.UP*.5,Vector3.RIGHT*.62,Vector3.DOWN*.5]:
-			tool.add_vertex(local*(p+(offset+Vector3.RIGHT*.55*i)*size))
+		var center := p+Vector3.RIGHT*.62*size*i
+		triangle(lit(),center+Vector3.UP*.5*size,center+Vector3.RIGHT*.62*size,center+Vector3.DOWN*.5*size,TANGERINE)
 
 
 func roller(p: Vector3):
@@ -199,6 +226,9 @@ func cases(model: String, col: Color):
 			var paint: Color = col.lerp(WHITE,.35*pow(t,4))
 			face(resin() if molded else surface(null),local*mid,-local.basis.z*span*side,Vector3.UP*(y-previous.y+.0004),paint)
 			tube(previous,current,.022,paint if molded else STEEL)
+			if molded:
+				var rib := Vector3(-side*.01,0,.019)
+				tube(previous+rib,current+rib,.0036,paint.lerp(WHITE,.72))
 			tube(rear,back,.019,STEEL)
 			previous = current
 			rear = back
@@ -210,17 +240,25 @@ func cases(model: String, col: Color):
 			face(surface(null),local*Vector3(.358*side,.59,.03),
 				-local.basis.z*.44*side+Vector3.UP*.16*side,Vector3.UP*.07,TANGERINE)
 	box(Vector3(0,.438,-.094),Vector3(.691,.656,.04),col.darkened(.35))
+	if molded:
+		millwork(.132,.719,.399,.07,.073,STEEL,true)
+		millwork(.176,.719,.399,.02,.073,TANGERINE)
+		for i in range(3):
+			var x := (i-1)*.146
+			face(resin(),local*Vector3(x,.406,.188),local.basis.x*.141,Vector3.UP*.451,col)
+		for side in [-1,1]:
+			tube(Vector3(.274*side,.166,.145),Vector3(.274*side,.688,.145),.019,col)
+			tube(Vector3(.245*side,.166,.145),Vector3(.245*side,.688,.145),.004,STEEL)
+	else:
+		var center := Vector3(0,.407,-.071)
+		arrows(center+Vector3.LEFT*.1,.179)
 	box(Vector3(0,.791,.063),Vector3(.71,.053,.413),STEEL)
 	fascia(Vector3(0,.715,.263),.729,.119,.068,col)
 	for i in range(-16,17):
 		face(surface(null),local*Vector3(i*.017,.712,.265),local.basis.x*.006,Vector3.UP*.045,INK)
 	if molded:
 		# Open carry handle, silver bezel and exposed screws.
-		for i in 36:
-			var a := TAU*i/36.
-			var b := TAU*(i+1)/36.
-			tube(Vector3(.245*cos(a),1.456+.073*sin(a),.027),
-				Vector3(.245*cos(b),1.456+.073*sin(b),.027),.031)
+		bezel(Vector3(0,1.456,.027),.245,.073,.034,STEEL)
 		for side in [-1,1]:
 			tube(Vector3(side*.231,1.455,.027),Vector3(side*.345,1.352,.027),.038)
 			cap(Vector3(side*.302,1.392,.06),Vector3(.011,.011,.005),INK)
@@ -232,28 +270,31 @@ func halo_tower(col: Color):
 	box(Vector3(0,.385,-.018),Vector3(.537,.738,.221),STEEL)
 	box(Vector3(0,.42,.099),Vector3(.408,.72,.02),col)
 	for side in [-1,1]:
-		var x: float = side*.348
-		for i in 14:
-			var t := i/14.
-			var offset := .064*maxf(0.,sin(PI*t*1.39))
-			var base := Vector3(x-side*offset,.055+t*1.54,.012)
-			var tint := STEEL.darkened(.28*offset/.086)
-			box(base,Vector3(.059,.111,.397),tint,Basis(Vector3.BACK,side*.16*cos(t*PI)))
-			face(lit(),local*(base+Vector3.BACK*.199),local.basis.x*.011,Vector3.UP*.111,Color("89f5ff"))
+		# A tapered fin, curved in two axes, clears the outermost game.
+		var last := Vector3(side*.351,.018,.271)
+		for i in range(1,25):
+			var t := float(i)/24.
+			var inset := .074*sin(t*PI/.54) if t<.54 else 0.
+			var bow := .096*sin(t*PI)
+			var point := Vector3((.351-inset)*side,.018+t*1.561,.271-bow)
+			var center := (point+last)*.5
+			var across := local.basis.x
+			var delta := local.basis*(point-last)
+			var tint := STEEL.darkened(.24*sin(PI*t))
+			for edge in [-1,1]:
+				var sidewall := center+Vector3(.023*edge,0,-(center.z+.176)*.5)
+				face(surface(null),local*sidewall,-local.basis.z*edge*(center.z+.176),delta,tint)
+				face(surface(null),local*(center+Vector3(.015*edge,0,0)),across*.019,delta,STEEL if edge==1 else WHITE)
+			face(lit(),local*center,across*.013,delta,Color("79ffff"))
+			tube(last+Vector3(.013*side,0,0),point+Vector3(.013*side,0,0),.007,col)
+			last = point
 		for gap in [0,.032]:
 			face(lit(),local*Vector3((.12+gap)*side,.43,.111),local.basis.x*.008,Vector3.UP*.602,Color("87edff"))
-	box(Vector3(0,.049,0),Vector3(.738,.093,.421),INK)
+	millwork(.049,.738,.421,.093,.038,INK,true)
 	box(Vector3(0,1.465,.015),Vector3(.669,.178,.167),STEEL)
 	cap(Vector3(0,1.461,.106),Vector3(.226,.124,.038),col)
 	sign_text(Vector3(0,1.461,.146),"RJ",.19,WHITE,true)
-	for i in 40:
-		var a := TAU*i/40.
-		var b := TAU*(i+1)/40.
-		tube(Vector3(.217*cos(a),1.461+.115*sin(a),.122),
-			Vector3(.217*cos(b),1.461+.115*sin(b),.122),.006,WHITE)
-
-
-var wordmarks := []
+	bezel(Vector3(0,1.461,.122),.217,.115,.008,WHITE)
 
 
 # The fascia, backing plate and rear wall share the actual owner name.
@@ -263,9 +304,24 @@ static func name_shop(board: Label3D, shop_name: String):
 	for label in board.get_meta("wordmarks",[board]):
 		var width: float = label.get_meta("span",6.)
 		var font_height: float = label.get_meta("height",.48)
-		var size: Vector2 = label.font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,label.font_size)
+		var display := caption
+		if caption.length()>30:
+			var middle := caption.length()/2
+			# Keep ordinary words together where possible. Very long unbroken
+			# names still fit on two centered lines.
+			var split := middle
+			for j in range(1+middle/3):
+				if caption[middle-j]==" ":
+					split = middle-j
+					break
+				if caption[middle+j]==" ":
+					split = middle+j
+					break
+			display = caption.left(split).strip_edges()+"\n"+caption.substr(split).strip_edges()
+			font_height *= .42
+		var size: Vector2 = label.font.get_multiline_string_size(display,HORIZONTAL_ALIGNMENT_LEFT,-1,label.font_size)
 		label.pixel_size = minf(font_height/label.font_size,width/maxf(size.x,1.))
-		label.text = caption
+		label.text = display
 
 
 func wordmark(p: Vector3, height: float, width: float, color: Color) -> Label3D:
@@ -286,8 +342,25 @@ func orbits(p: Vector3, radius: float, tint: Color):
 		face(paper,local*(p+radius*offset),local.basis*(b-a)*radius*1.1,local.basis*(-offset)*.008,tint)
 
 
+# Bake the specular streaks into the polished sign and the kick plates.
+# This costs one strip of vertices, independent of the WebGL light limit.
+func lacquer(p: Vector3, width: float, height: float, paint: Color, gloss: float):
+	var tool := lit()
+	tool.set_normal(local.basis.z)
+	var strips := ceili(width*12)
+	for i in strips:
+		for uv in [Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.ONE,Vector2.DOWN,Vector2.ZERO]:
+			var u: float = (i+uv.x)/strips
+			var x := (u-.5)*width
+			var sheen := pow(absf(sin(x*3.31)),12)+.52*pow(absf(cos(x*4.62)),18)
+			var tint := paint.darkened(.26*uv.y+.19*pow(sin(x*5.1),2))
+			tool.set_color(tint.lerp(WHITE,gloss*sheen))
+			tool.set_uv(uv)
+			tool.add_vertex(local*(p+Vector3(x,(.5-uv.y)*height,0)))
+
+
 func window_promo(x: float, kind: String, premium: bool, luminous: bool):
-	var warm := Color("ffdca6")
+	var warm := Color("ffdeb3")
 	var zip := kind=="zip"
 	var hardware := "zip" if zip else "gx"
 	var game := "kite" if zip else "tide"
@@ -309,6 +382,15 @@ func window_promo(x: float, kind: String, premium: bool, luminous: bool):
 	fascia(base+Vector3(0,.109,.598),3.04,.054,.293,INK)
 	fascia(base+Vector3(0,.33,.598),3.04,.035,.293,TANGERINE)
 	fascia(base+Vector3(0,2.56,.593),3.04,.224,.293,STEEL)
+	if premium or luminous:
+		lacquer(base+Vector3(0,.224,.596),2.454,.173,STEEL,.26)
+		lacquer(base+Vector3(0,2.56,.596),2.454,.224,STEEL,.27)
+		for i in range(-27,28):
+			for j in [-1,0,1]:
+				face(surface(null),local*(base+Vector3(i*.043,2.56+.036*j,.601)),local.basis.x*.016,Vector3.UP*.014,INK)
+	if luminous:
+		for y in [.362,2.451]:
+			fascia(base+Vector3(0,y,.617),3.04,.023,.293,warm,lit())
 	for h in [.38,.98]:
 		box(base+Vector3(0,h,.295),Vector3(2.82,.041,.513),COBALT if premium else INK)
 		fascia(base+Vector3(0,h,.574),2.851,.017,.149,warm if luminous else STEEL,lit() if luminous else null)
@@ -350,6 +432,13 @@ func window_promo(x: float, kind: String, premium: bool, luminous: bool):
 			cap(base+Vector3(j*.828,2.45,.364),Vector3(.087,.041,.086),INK)
 			face(lit(),local*(base+Vector3(j*.828,2.407,.364)),local.basis.x*.126,local.basis.z*.127,warm)
 	face(resin(),local*(base+Vector3(0,1.424,.561)),local.basis.x*2.916,Vector3.UP*2.043,Color("c3d9fc",.22))
+	for streak in [-.925,.827]:
+		for shift in [.0,.137]:
+			face(resin(),local*(base+Vector3(streak+shift,1.424,.565)),local.basis.x*(.11 if shift==0 else .034),
+				Vector3.UP*2.036+local.basis.x*.583,Color("fff9f2",.32))
+	if luminous:
+		for dx in [-1.34,1.34]:
+			face(lit(),local*(base+Vector3(dx,1.424,.562)),local.basis.x*.016,Vector3.UP*2.044,warm)
 
 
 func frontage(signed: bool, luminous: bool) -> Label3D:
@@ -371,10 +460,12 @@ func frontage(signed: bool, luminous: bool) -> Label3D:
 	var mark: Label3D
 	if signed:
 		var p := Vector3(-.161,3.065,.77)
+		lacquer(Vector3(0,3.054,.682),7.967,.574,Color("192fba") if luminous else Color("132780"),.13 if luminous else .055)
 		orbits(Vector3(-3.522,3.055,.685),.265,Color("6e87ee"))
 		orbits(Vector3(-3.319,3.149,.685),.119,Color("6e87ee"))
-		wordmark(p+Vector3(.027,-.019,-.067),.495,5.99,INK)
-		mark = wordmark(p,.495,5.99,light)
+		wordmark(p+Vector3(.023,-.018,-.043),.495,4.35,INK)
+		wordmark(p+Vector3(.011,-.009,-.017),.495,4.35,Color("fe9536") if luminous else Color("706687"))
+		mark = wordmark(p,.495,4.35,light if luminous else WHITE)
 		arrows(Vector3(2.144,3.08,.756),.409)
 	else:
 		box(Vector3(0,3.066,.707),Vector3(4.772,.492,.022),WHITE)
@@ -385,7 +476,8 @@ func frontage(signed: bool, luminous: bool) -> Label3D:
 					Color("d8b57c"),Basis(Vector3.BACK,side*edge*.61))
 	if luminous:
 		for i in range(-4,5):
-			face(lit(),local*Vector3(i*.904,2.644,.444),local.basis.x*.141,local.basis.z*.127,light)
+			cap(Vector3(i*.896,2.658,.548),Vector3(.083,.062,.089),light)
+			face(lit(),local*Vector3(i*.896,2.626,.615),local.basis.x*.087,Vector3.UP*.047,light)
 		fascia(Vector3(0,3.324,.686),8.91,.025,.466,Color("83bcff"),lit())
 	mark.set_meta("wordmarks",wordmarks)
 	name_shop(mark,"Replay Junction")
@@ -408,15 +500,16 @@ func millwork(y: float, width: float, depth: float, height: float, radius: float
 		for end in [-1,1]:
 			var corner := center+Vector3(side*across,0,end*length)
 			for i in 8:
-				var a  : Vector3 = Vector3.BACK.rotated(Vector3.UP,side*end*PI*i/16.)*radius*end
-				var b  : Vector3 = Vector3.BACK.rotated(Vector3.UP,side*end*PI*(i+1)/16.)*radius*end
-				var shine := color.lerp(WHITE,.38*pow(sin(i*PI/6.),6))
+				var a: Vector3 = Vector3.BACK.rotated(Vector3.UP,side*end*PI*i/16.)*radius*end
+				var b: Vector3 = Vector3.BACK.rotated(Vector3.UP,side*end*PI*(i+1)/16.)*radius*end
+				var shine := color.lerp(WHITE,.38*pow(absf(sin(i*PI/6.)),6))
 				face(tool,local*(corner+(a+b)*.5),local.basis*(b-a)*side*end,rise,shine)
 				if top:
-					tool.set_color(color)
-					tool.set_normal(Vector3.UP)
-					for vertex in [Vector3.ZERO,a,b] if side*end>0 else [Vector3.ZERO,b,a]:
-						tool.add_vertex(local*(corner+rise*.5+vertex))
+					var point := corner+rise*.5
+					if side*end>0:
+						triangle(tool,point,point+b,point+a,color)
+					else:
+						triangle(tool,point,point+a,point+b,color)
 	if top:
 		face(tool,local*(center+rise*.5),local.basis.x*width,-local.basis.z*length*2,color)
 

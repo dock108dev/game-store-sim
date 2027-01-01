@@ -15,7 +15,7 @@ func invest_surplus():
 	var free: int = d.cash - store.rent_due(d)
 	if strategy=="defer": return
 	if not days.has("rack"):
-		var model := "wire" if strategy=="step" else strategy
+		var model := "wire" if strategy in ["step","late","small"] else strategy
 		var q := store.rack_quote(model)
 		if q.blocker or free<q.cost: return
 		var design: Dictionary = d.design.duplicate(true)
@@ -23,7 +23,11 @@ func invest_surplus():
 		check(store.install("rack",d.plan,design),"initial model")
 		days.rack = d.day-1
 		free -= q.cost
-	if strategy=="step":
+	if strategy=="small": return
+	# Allow one console and spare pad worth of working capital before styling.
+	if strategy=="late" and "expand" in d.upgrades:
+		free -= store.wholesale("gx")+store.wholesale("pad")
+	if strategy=="step" or (strategy=="late" and "expand" in d.upgrades):
 		for model in ["blueberry","halo"]:
 			if days.has(model): continue
 			var q := store.rack_quote(model)
@@ -42,8 +46,10 @@ func invest_surplus():
 
 
 func _initialize():
+	var strategies = ["defer","wire","blueberry","halo","step"]
+	if "--alternatives" in OS.get_cmdline_user_args(): strategies = ["small","late"]
 	for n in range(1,31):
-		for mode in ["defer","wire","blueberry","halo","step"]:
+		for mode in strategies:
 			strategy = mode
 			days = {}
 			store = Store.new()

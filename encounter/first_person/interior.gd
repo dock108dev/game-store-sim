@@ -47,7 +47,7 @@ func build(upgrades: Array, layout := {}, wood := false, plaque := false, style 
 	at(Vector3(4.5,0,0),-PI/2)
 	side_wall(back,false,"demo" in upgrades)
 	if not design.get("cutaway",false):
-		mall("demo" in upgrades,back)
+		mall(back)
 	else:
 		sign = wordmarks[0]
 		sign.set_meta("wordmarks",wordmarks)
@@ -413,7 +413,7 @@ func side_wall(back: float, left: bool, booth := false):
 				decal(pos+Vector3.BACK*.019,product,Vector2(.419,.586))
 
 
-func mall(booth: bool, back: float):
+func mall(back: float):
 	at(Vector3(0,0,FRONT),PI)
 	# An inset transom runs into the side bulkheads. Leave the economy
 	# version visible behind the taped sign until the owner buys signage.
@@ -422,12 +422,12 @@ func mall(booth: bool, back: float):
 	box(Vector3(0,3.335,.118),Vector3(9,.019,.069),TRIM)
 	box(Vector3(0,2.712,.1),Vector3(9,.078,.091),INK)
 	for side in [-1,1]:
-		var fascia := Vector3(3.12*side,3,.083)
+		var bar := Vector3(3.12*side,3,.083)
 		for n in 3:
-			box(fascia+Vector3.UP*(n-.5)*.064,Vector3(2.74,.039,.021),
+			box(bar+Vector3.UP*(n-.5)*.064,Vector3(2.74,.039,.021),
 				[TEAL,Color("ed8b35"),Color("ffce76")][n])
-		box(fascia+Vector3(0,-.283,.011),Vector3(2.72,.093,.189),SHELF)
-		face(diffusers,local*(fascia+Vector3(0,-.332,.064)),local.basis.x*2.57,
+		box(bar+Vector3(0,-.283,.011),Vector3(2.72,.093,.189),SHELF)
+		face(diffusers,local*(bar+Vector3(0,-.332,.064)),local.basis.x*2.57,
 			local.basis.z*.072,Color("fff2ce"))
 	box(Vector3(0,3.063,.101),Vector3(4.685,.458,.044),NAVY)
 	wordmark(Vector3(0,3.063,.13),.321,4.191,WHITE)

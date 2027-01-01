@@ -28,7 +28,6 @@ const BLUE = Color("163ca5")
 const NAVY = Color("07175b")
 const INK = Color("09194b")
 const ICE = Color("ddebff")
-const ORANGE = Color("ff9b16")
 const FINISH = {"cobalt":"153ee5","jade":"007a51","plum":"822a9d","orange":"e85c06"}
 var preview
 var group = "Displays"
@@ -132,7 +131,7 @@ func build(h):
 
 func catalog_page(h, layout):
 	var d = h.store.data
-	var narrow = h.size.x < 740
+	var narrow = h.size.x < 590
 	var tabs = h.row(layout,false,4)
 	for key in GROUPS:
 		chrome(h,tabs,key,"furniture",key,key==group)
@@ -140,7 +139,8 @@ func catalog_page(h, layout):
 	var u = h.store.upgrades[id]
 	var q = h.store.rack_quote(selected) if id=="rack" else {}
 	var cost = q.cost if q else u.cost
-	var owned = id in d.upgrades and (not q or q.total<=h.store.rack_quote(d.design.model).total)
+	var owned = id in d.upgrades and (not q or d.design.model==selected)
+	var replaced = q and "rack" in d.upgrades and q.total<h.store.rack_quote(d.design.model).total
 	var blocker = q.blocker if q else ("Installed" if owned else h.store.upgrade_blocker(id))
 	var split = h.row(layout,narrow,9)
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -159,9 +159,11 @@ func catalog_page(h, layout):
 		var price = h.money(model.total if rack else model.cost)
 		if (rack and "rack" in d.upgrades and d.design.model==option) or option in d.upgrades:
 			price = "Owned"
+		elif model.get("rep",h.store.upgrades.rack.rep)>d.rep:
+			price += " · Rep %d"%model.get("rep",h.store.upgrades.rack.rep)
 		var active = option==selected
 		var b = h.button(grid,"","furniture",option)
-		b.accessibility_name = model.name+"  "+price
+		b.accessibility_name = model.name+"  "+price+(" · selected" if active else "")
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.y = clampf((h.size.y-196)*.53/ceilf(float(GROUPS[group].size())/rows),115,250) if narrow else minf(255,area)
 		for key in ["normal","hover","pressed"]:
@@ -180,7 +182,7 @@ func catalog_page(h, layout):
 	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.size_flags_stretch_ratio = .78
 	var col = h.row(right,true,5)
-	if not narrow and h.size.y>510:
+	if not narrow and h.size.x>730 and h.size.y>510:
 		var stage = sheet(h,col,4,Color("9dc2fa"))
 		stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		stage.size_flags_stretch_ratio = 1.1
@@ -189,16 +191,17 @@ func catalog_page(h, layout):
 	h.list = info
 	h.scroll = info.get_parent()
 	var line = h.row(info)
-	title(h,line,q.name if q else u.name,18 if narrow else 22,INK)
-	var amount = title(h,line,h.money(cost) if not owned else "Owned",18,BLUE)
-	amount.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var product = title(h,line,q.name if q else u.name,18 if h.size.x<870 else 22,INK)
+	product.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	product.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var amount = title(h,line,h.money(q.total if replaced else cost) if not owned else "Owned",18,BLUE)
 	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	body(h,info,PLACE[id]+"  •  Rep %d"%u.rep,15,BLUE)
-	if q and q.total>cost and not owned:
+	if q and q.total>cost and not owned and not replaced:
 		body(h,info,"%s less %s trade credit · keeps all 8 slots"%[h.money(q.total),h.money(q.total-cost)])
-	body(h,info,u.description,15)
+	body(h,info,u.description if not q or "rack" not in d.upgrades else "Used games stay available. The model changes the look only.",15)
 	if blocker: body(h,info,blocker,15,Color("97280d") if not owned else BLUE)
-	if not owned and not h.tight:
+	if not owned and not replaced and not h.tight:
 		var budget = h.store.budget(cost)
 		var caption = "Shortfall" if budget.shortfall else "Cash after purchase"
 		var value = budget.shortfall if budget.shortfall else budget.left
@@ -225,7 +228,9 @@ func catalog_page(h, layout):
 	var actions = h.row(layout,false,5)
 	chrome(h,actions,"Back","back")
 	chrome(h,actions,"Designer" if narrow else "Store Designer","page","Floor plan").disabled = d.phase!="prep"
-	chrome(h,actions,"Preview" if narrow else "Preview in shop   ▶▶","preview",id,true).disabled = owned or d.phase!="prep"
+	var review = id in ["mat","bench","printer"]
+	var caption = "Review" if review else ("Preview" if narrow else "Preview in shop   ▶▶")
+	chrome(h,actions,caption,"preview",id,true).disabled = owned or replaced or d.phase!="prep"
 
 
 # Render each visible display once. The large view shares its tile texture.
@@ -333,10 +338,18 @@ func designer(h, layout):
 			body(h,col,"Walls, floor & lights · Remodel "+h.money(h.store.upgrades.remodel.cost)+" · Rep %d"%h.store.upgrades.remodel.rep,14)
 	if edit or id=="signs":
 		chrome(h,col,"Window · "+("GX" if preview.design.window=="gx" else "Zip Pocket"),"plan","window")
-		body(h,col,"Promo only · no stock used",14)
+		body(h,col,"Free promo · no stock used",14)
+	if edit:
+		for key in ["signs","expand"]:
+			var u = h.store.upgrades[key]
+			var status = "Installed" if key in d.upgrades else "%s · Rep %d"%[h.money(u.cost),u.rep]
+			body(h,col,u.name+" · "+status,14)
 	chrome(h,col,"Floor view" if preview.close else "Eye level","plan","view")
 	if id:
-		body(h,col,h.store.upgrades[id].description,15)
+		if rack and "rack" in d.upgrades:
+			body(h,col,"Replaces the installed model. Keeps the same eight spaces and all stock.")
+		else:
+			body(h,col,h.store.upgrades[id].description,15)
 		body(h,col,"Install today · "+h.money(cost),15,BLUE)
 	var footer = h.row(h.card(layout,5,NAVY),true,3)
 	var status = blocked if blocked else reason
