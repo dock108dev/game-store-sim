@@ -1,8 +1,8 @@
-name: Shop browser performance
+name: Shop browser
 on:
   pull_request:
     paths:
-      - '.github/workflows/browser.yml'
+      - '.github/workflows/**'
       - 'encounter/**'
 permissions:
   contents: read
@@ -11,11 +11,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   chromium:
-    if: contains(github.event.pull_request.body, '[browser-profile]')
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(contains(github.event.pull_request.body, '[browser-gameplay]') && '["timing","gameplay"]' || '["timing"]') }}
+        suite: ${{ fromJSON(format('["smoke"{0}{1}]', contains(github.event.pull_request.body, '[browser-gameplay]') && ',"gameplay"' || '', contains(github.event.pull_request.body, '[browser-profile]') && ',"timing"' || '')) }}
     runs-on: ${{ contains(github.event.pull_request.body, '[browser-macos-15]') && 'macos-15' || 'macos-26' }}
     env:
       REPLAY_BASELINE: ${{ github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '1' || '0' }}
@@ -48,7 +47,19 @@ jobs:
           dest="$HOME/Library/Application Support/Godot/export_templates/4.6.2.stable"
           mkdir -p "$dest"
           unzip -j templates.tpz templates/version.txt templates/web_nothreads_release.zip -d "$dest"
+      - name: Play a clean opening through the first paid restart
+        if: matrix.suite == 'smoke'
+        run: |
+          engine="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
+          out="$RUNNER_TEMP/browser"
+          mkdir -p "$out/web"
+          echo "Tested $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$engine" --headless --path encounter --editor --import --quit
+          "$engine" --headless --path encounter --export-release "Shop Web" "$out/web/index.html"
+          python -u encounter/scripts/check_opening.py "$out/web" "$out/smoke" --headed --record | tee "$out/smoke.log"
+        shell: bash
       - name: Prepare matched Day 66 shop
+        if: matrix.suite != 'smoke'
         run: |
           engine="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
           chrome=$(python -c 'from playwright.sync_api import sync_playwright; print(sync_playwright().start().chromium.executable_path)')
@@ -56,7 +67,7 @@ jobs:
           "$engine" --headless --path previous/encounter --editor --import --quit
           "$engine" --headless --path previous/encounter --script res://first_person/test_growth.gd > "$RUNNER_TEMP/growth.log"
           fixture="$(sed -n 's/^Output //p' "$RUNNER_TEMP/growth.log")/pre-cup.json"
-          echo "00553513ed4936dec54713788d8ecdde5a2a711e91dafb08ef92a3874cbc7151  $fixture" | shasum -a 256 -c -
+          echo "21d1fae80a48c9bd0f50d79ca959f9932ffe4d4cbcb27df79eda4c51e40c1c7b  $fixture" | shasum -a 256 -c -
           echo "engine=$engine" >> "$GITHUB_ENV"
           echo "chrome=$chrome" >> "$GITHUB_ENV"
           echo "fixture=$fixture" >> "$GITHUB_ENV"
@@ -110,14 +121,16 @@ jobs:
           python -u encounter/scripts/check_web_recovery.py "$out/web" "$out/recovery" --godot "$engine" "${flags[@]}" || failed=1
           exit "$failed"
       - name: Retain rendered browser evidence without profiles or business files
-        if: always() && matrix.suite == 'gameplay'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: browser-gameplay
+          name: browser-${{ matrix.suite }}
           retention-days: 7
           path: |
             ${{ runner.temp }}/browser/*/*.png
-            ${{ runner.temp }}/browser/week/*.webm
+            ${{ runner.temp }}/browser/*/*.webm
+            ${{ runner.temp }}/browser/*.log
+            ${{ runner.temp }}/browser/*/*.result
       - name: Run the graphical source regressions on the isolated Mac display
         if: "!cancelled() && matrix.suite == 'gameplay' && env.engine != ''"
         run: |

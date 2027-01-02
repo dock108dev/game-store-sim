@@ -17,6 +17,8 @@ import WebKit
         }
         if let shop = message.webView {
             switch line {
+            case let stage where stage.range(of: "^RJ visual [a-z0-9-]{1,40}$", options: .regularExpression) != nil:
+                capture(shop, String(stage.dropFirst(10)))
             case "RJ CUP running": capture(shop, "race")
             case "RJ CUP progress": capture(shop, "progress")
             case "RJ CUP Kit unpaid $27, #184": capture(shop, "scanned")
@@ -123,14 +125,14 @@ import WebKit
             const canvas = document.getElementById("canvas");
             if (!canvas) return;
             const size = new MutationObserver(() => {
-                report("first resize " + JSON.stringify({css: [innerWidth, innerHeight],
+                report("first resize " + JSON.stringify({wall_ms: Date.now(), css: [innerWidth, innerHeight],
                     scale: devicePixelRatio, drawable: [canvas.width, canvas.height]}));
                 size.disconnect();
             });
             size.observe(canvas, {attributes: true, attributeFilter: ["width", "height"]});
         });
         window.addEventListener("webglcontextlost", e => {
-            report("context lost " + JSON.stringify({ms: performance.now(),
+            report("context lost " + JSON.stringify({wall_ms: Date.now(), ms: performance.now(),
                 drawable: [e.target.width, e.target.height], scale: devicePixelRatio,
                 hidden: document.hidden, message: e.statusMessage}));
         }, true);
@@ -145,10 +147,11 @@ import WebKit
                 proto[name] = function(...args) {
                     const n = ++count;
                     const start = performance.now();
-                    if (n <= 2 || (n & (n - 1)) === 0) report("GL " + name + " #" + n + " at " + start);
+                    if (!window.replayWeekReady && (n <= 2 || (n & (n - 1)) === 0))
+                        report("GL " + name + " #" + n + " wall_ms " + Date.now());
                     const result = call.apply(this, args);
                     const elapsed = performance.now() - start;
-                    if (elapsed > 100) report("GL " + name + " #" + n + " took " + elapsed);
+                    if (elapsed > 100) report("GL " + name + " #" + n + " took " + elapsed + " wall_ms " + Date.now());
                     return result;
                 };
             }
@@ -193,7 +196,7 @@ import WebKit
             if (!window.replayWeekReady) {
                 window.replayWeekReady = true;
                 const gl = canvas.getContext("webgl2");
-                report(JSON.stringify({ready_ms: performance.now(), audio: outputs.map(c => [c.state,c.currentTime]),
+                report(JSON.stringify({wall_ms: Date.now(), ready_ms: performance.now(), audio: outputs.map(c => [c.state,c.currentTime]),
                     width: innerWidth, height: innerHeight, scale: devicePixelRatio,
                     canvas: [canvas.width,canvas.height],
                     buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],

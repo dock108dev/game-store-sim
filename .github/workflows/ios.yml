@@ -2,27 +2,8 @@ name: Shop iOS build
 on:
   pull_request:
     paths:
-      - '.github/workflows/ios.yml'
-      - 'encounter/scripts/export_ios.py'
-      - 'encounter/scripts/check_ios_pack.gd'
-      - 'encounter/scripts/test_ios_preflight.py'
-      - 'encounter/scripts/duo/**'
-      - 'encounter/scripts/simulator_smoke.sh'
-      - 'encounter/scripts/build_ios_simulator.sh'
-      - 'encounter/scripts/check_simulator_package.py'
-      - 'encounter/scripts/simulator_upgrade.py'
-      - 'encounter/scripts/export_diagnostic.py'
-      - 'encounter/scripts/export_week.py'
-      - 'encounter/scripts/week_web.gd'
-      - 'encounter/scripts/week_result.py'
-      - 'encounter/scripts/simulate_display.gd'
-      - 'encounter/scripts/profile_web.*'
-      - 'encounter/scripts/profile_entry.gd'
-      - 'encounter/scripts/profile_shop.gd'
-      - 'encounter/scripts/profile_result.py'
-      - 'encounter/first_person/**'
-      - 'encounter/export_presets.cfg'
-      - 'encounter/project.godot'
+      - '.github/workflows/**'
+      - 'encounter/**'
 permissions:
   contents: read
 jobs:
@@ -34,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '["timing"]' || contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","gameplay","timing"]' || '["functional","gameplay"]') }}
+        suite: ${{ fromJSON(github.event.pull_request.draft && contains(github.event.pull_request.body, '[isolate-week]') && '["gameplay"]' || github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '["timing"]' || contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","gameplay","timing"]' || '["functional","gameplay"]') }}
     # Keep baseline and candidate on one host even when the ARM pool is full.
     runs-on: ${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'macos-15-intel' || contains(github.event.pull_request.body, '[macos-15]') && 'macos-15' || 'macos-26' }}
     env:
@@ -158,10 +139,13 @@ jobs:
         run: bash encounter/scripts/duo/run_checks.sh "${{ matrix.suite }}"
 
       - name: Retain synthetic Simulator checkpoints
-        if: always() && matrix.suite != 'timing'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simulator-${{ matrix.suite }}-frames
-          path: ${{ runner.temp }}/Simulator/frames/*.png
+          path: |
+            ${{ runner.temp }}/Simulator/frames/*.png
+            ${{ runner.temp }}/Simulator/frames/*.mp4
+            ${{ runner.temp }}/Simulator/evidence/**
           if-no-files-found: warn
           retention-days: 7

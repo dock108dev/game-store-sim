@@ -9,6 +9,8 @@ TAPS = 142 + len(PAYMENTS)
 
 
 def compare_records(lines, reference=None):
+    if not any(line.startswith("TAP ") for line in lines):
+        raise ValueError("No player actions. Check renderer startup and the first visible frame")
     payments = [line for line in lines if line.startswith("TAP ") and " pay_order_ " in line]
     if payments != [f"TAP {day} pay_order_ Pay ${price}" for day, price in PAYMENTS]:
         raise ValueError("Unexpected supplier payment sequence")
@@ -23,16 +25,31 @@ def compare_records(lines, reference=None):
 
 
 def simulator_lines(path):
-    return [line[3:] for line in path.read_text(errors="replace").splitlines() if line.startswith("RJ ")]
+    if not path.is_file():
+        raise ValueError(f"{path.name}: missing launch log")
+    raw = path.read_text(errors="replace").splitlines()
+    lines = [line[3:] for line in raw if line.startswith("RJ ")]
+    for line in raw:
+        if any(mark in line for mark in ("gpuProcessExited", "Replay Junction stopped:", "RJ FAIL ",
+                                        "RJ STOP ", "RJ ERROR ", "RJ context lost ")):
+            raise ValueError(f"{path.name}: {line}")
+    if not any(line.startswith("READY ") for line in lines):
+        raise ValueError(f"{path.name}: no visible shop at startup")
+    if not any(line.startswith("PASS Day 8 $185, receipts 15 ") for line in lines):
+        raise ValueError(f"{path.name}: missing Day 8 completion")
+    return lines
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("continuous", type=Path)
-    parser.add_argument("variants", type=Path, nargs="+")
+    parser.add_argument("variants", type=Path, nargs=2)
     args = parser.parse_args()
     base = simulator_lines(args.continuous)
     compare_records(base)
-    for variant in args.variants:
-        compare_records(simulator_lines(variant), base)
+    for variant, option in zip([args.continuous, *args.variants], ("[]", '["--original-reload"]', '["--reload"]')):
+        lines = simulator_lines(variant)
+        if [line.split()[-1] for line in lines if line.startswith("RUN ")] != [option]:
+            raise ValueError(f"{variant.name}: expected exactly one launch with {option}")
+        compare_records(lines, base)
         print(f"PASS {variant.name} matched {TAPS} actions, 41 cues, 7 reports and 15 receipts")
