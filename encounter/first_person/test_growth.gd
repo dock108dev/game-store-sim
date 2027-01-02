@@ -59,13 +59,7 @@ func prepare_growth():
 			var reserve := int("demo" in d.upgrades) + int("booth" in d.upgrades) if part == "gx" else 0
 			if d.items.values().filter(func(x): return x.product == part).size() <= reserve:
 				check(store.order(part, 1), "Sunday console set")
-	for id in ["rack", "demo", "expand", "booth", "remodel", "posters", "plants", "signs"]:
-		if id in d.upgrades:
-			continue
-		var reserve := 24000 if d.day % 7 in [0, 6] else 16000
-		if d.cash - store.upgrades[id].cost >= reserve and store.can_upgrade(id):
-			check(store.upgrade(id), "buy " + id)
-			if id == "expand": expanded_on = d.day
+	buy_upgrades()
 	for p in store.catalog:
 		var title: Dictionary = store.catalog[p]
 		if not title.active or title.release > d.day or title.type != "Game":
@@ -87,6 +81,17 @@ func prepare_growth():
 	var consoles: int = d.items.values().filter(func(x): return x.product == "gx").size()
 	if "demo" in d.upgrades and d.cash >= (store.rent_due(d)+6800 if d.day % 7 in [0,6] else 17500) and consoles < (2 if "expand" in d.upgrades else 1):
 		check(store.order("gx", 1), "order GX")
+
+
+func buy_upgrades():
+	var d := store.data
+	for id in ["rack", "demo", "expand", "booth", "remodel", "posters", "plants", "signs"]:
+		if id in d.upgrades:
+			continue
+		var reserve := 24000 if d.day % 7 in [0, 6] else 16000
+		if d.cash - store.upgrades[id].cost >= reserve and store.can_upgrade(id):
+			check(store.upgrade(id), "buy " + id)
+			if id == "expand": expanded_on = d.day
 
 
 func stock_and_book():

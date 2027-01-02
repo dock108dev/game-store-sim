@@ -241,7 +241,8 @@ if [[ ${1:-} == gameplay ]]; then
     # Use the same installed app and persistent data store on both launches.
     "$godot" --headless --path "$scripts/.." --script res://first_person/test_growth.gd > "$out/cup-growth.log"
     fixture="$(sed -n 's/^Output //p' "$out/cup-growth.log")/pre-cup.json"
-    echo "00553513ed4936dec54713788d8ecdde5a2a711e91dafb08ef92a3874cbc7151  $fixture" | shasum -a 256 -c -
+    # Current save includes default finishes. The paired timing run still uses the previous build’s fixture.
+    echo "21d1fae80a48c9bd0f50d79ca959f9932ffe4d4cbcb27df79eda4c51e40c1c7b  $fixture" | shasum -a 256 -c -
     python3 - "$scripts/duo/cup.js" "$fixture" "$out/cup.js" <<'PYCUP'
 import json
 from pathlib import Path

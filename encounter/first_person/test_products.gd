@@ -1,9 +1,12 @@
 extends SceneTree
 ## Renderable packaging is independent from release and supplier eligibility.
 const Art = preload("res://first_person/fixtures.gd")
+const Interior = preload("res://first_person/interior.gd")
 
 func _initialize():
 	var models := []
+	var prints := []
+	var categories := {}
 	for product in Art.products:
 		var p: Dictionary = Art.products[product]
 		var model := Art.make_case(product,"$9.00",p.trade,"worn")
@@ -17,6 +20,15 @@ func _initialize():
 		var art := Art.package_art(product)
 		assert(art[0] is Texture2D and art[0].get_width()>0)
 		assert(art[1].has_area() and Rect2(0,0,1,1).encloses(art[1]))
+		assert(product in Art.PANELS and art not in prints,"Unique print for "+product)
+		prints.append(art)
+		categories[p.type] = categories.get(p.type,0)+1
+		var skin: MeshInstance3D = model.find_children("*","MeshInstance3D",false,false).front()
+		assert(matches_panel(skin.mesh,art),"Front matches the supplier panel for "+product)
+		var slot: AABB = Interior.slot_bounds(0,p.width)
+		var bounds := skin.get_aabb()
+		bounds.position += Interior.slot_position(0,p.width)
+		assert(slot.encloses(bounds),"Shelf clearance for "+product)
 		if p.type=="Game":
 			assert(Rect2(0,0,1,1).encloses(Art.region(product)))
 			assert(Art.sleeve(product).get_width()>0)
@@ -25,6 +37,7 @@ func _initialize():
 	for model in models: root.add_child(model)
 	await process_frame # Label3D shapes glyphs on a deferred update.
 	assert(models.size()==48)
+	assert(categories=={"Game":24,"Accessory":15,"Console":3,"Print":4,"Care":2})
 	for model in models:
 		model.update_print(Vector3.BACK)
 		assert(model.back.size()==5 and model.back.all(func(label): return not label.visible))
@@ -41,9 +54,24 @@ func _initialize():
 		root.remove_child(model)
 		assert(model.back.all(func(label): return label.visible))
 		model.free()
-	check_print_runs()
+	await check_print_runs()
 	print("Product shapes, platforms and covers passed: ",models.size())
 	quit()
+
+
+# Read the actual forward-facing triangles. A correct panel on the reverse
+# alone must not mask a mix-up between two fronts on the same atlas.
+func matches_panel(mesh: Mesh, panel: Array) -> bool:
+	for surface in mesh.get_surface_count():
+		if mesh.surface_get_material(surface).albedo_texture != panel[0]: continue
+		var arrays = mesh.surface_get_arrays(surface)
+		var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		var corners := []
+		for index in uv.size():
+			if arrays[Mesh.ARRAY_NORMAL][index].z > .99:
+				corners.append(uv[index])
+		return panel[1].position in corners and panel[1].end in corners
+	return false
 
 
 func check_print_runs():
@@ -75,6 +103,11 @@ func check_print_runs():
 	data.items.erase("0")
 	data.items["1"].price = 1875
 	room.sync(data)
+	assert(room.display_models["1"].get_node("Price").text=="$18.75")
+	assert(room.display_models["2"].get_node("Price").visible)
+	# Verify the new price and visibility again after the deferred glyph
+	# updates and retirement of the previous shelf's shared meshes.
+	await process_frame
 	assert(room.display_models["1"].get_node("Price").text=="$18.75")
 	assert(room.display_models["2"].get_node("Price").visible)
 	room.free()

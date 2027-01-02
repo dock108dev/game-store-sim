@@ -9,6 +9,12 @@
 - A pickup reserves one specific copy when available. A queued basket claims up to three IDs in `customer` and retains their shelf addresses for cancellation. The clerk cannot take the held copy. Demo equipment leaves the selling floor until the report.
 - Only the settled front shopper can check out. A scan records unpaid progress. Payment checks the entire basket, removes those IDs from live stock and records the prices, costs and sources on today's receipt. Buyer state, shortage reasons, recommendation, prior outcomes and promises persist. Advancing clears today's receipts and visitors.
 
+## Furniture and supplier drafts
+
+Older v2 saves without a `design` record start with the Wire model and the original palette. The existing `rack` purchase controls the second bay and its eight spaces. Changing the model costs the difference once and keeps the bay identifier. Finishes are keyed by bay. Promotional window samples never enter the inventory. Incomplete or invalid design records fail validation.
+
+The shopping cart and layout preview live in the open menu. Neither changes the saved shop. Confirming rechecks the quote, available cash and placement or delivery constraints. If writing fails, retry the save to persist the committed shop. Keep the original checkpoint and its recovery files together before changing builds.
+
 ## Trades and returns
 
 A seller's inspected condition, boot result, parts cost, counteroffer and accepted cash bid survive reopening. An accepted bid alone transfers nothing. Paying creates a used copy for tomorrow. The completed trade names its own ID even if the shop later acquires other copies.

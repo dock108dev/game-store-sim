@@ -36,7 +36,9 @@ print(str(uuid.UUID(clone)).upper())
 PY
 }
 
-python3 "$scripts/simulator_upgrade.py" "$out/upgrade.js" --godot "$godot"
+# The first launch uses the previous app. Its strict reader rejects fields
+# added by a newer writer, so start from that same revision's unpaid queue.
+python3 "$GITHUB_WORKSPACE/previous/encounter/scripts/simulator_upgrade.py" "$out/upgrade.js" --godot "$godot"
 build_probe upgrade "$RUNNER_TEMP/baseline-web" "$out/upgrade.js" \
     "$GITHUB_WORKSPACE/previous/encounter/scripts/duo/uniforms.js"
 # The candidate build reuses the Xcode product path. Keep the exact old

@@ -49,6 +49,7 @@ func _ready():
 	add_child(crowd)
 	add_child(layer)
 	layer.add_child(hud)
+	hud.furniture.preview = preview
 	add_child(sounds)
 	hud.action.connect(act)
 	failed_save = not await store.open_profile(save_path)
@@ -111,7 +112,7 @@ func restore_shop():
 
 func rebuild_floor():
 	var d = store.data
-	shop.rebuild(d.upgrades,d.plan,d.walnut,d.plaque)
+	shop.rebuild(d.upgrades,d.plan,d.walnut,d.plaque,d.design)
 	crowd.configure(shop)
 	placed.clear()
 	aimed = -1
@@ -587,20 +588,36 @@ func act(cmd: String, arg: String):
 			hud.show_page("Load shop")
 		return
 	if preview.id:
-		if cmd=="upgrade" and arg!=preview.id: return
-		if cmd not in ["back","upgrade"]: return
-		preview.cancel(self)
-		hud.show_page("Upgrades")
-		refresh_hud()
-		if cmd=="back": return
-	if cmd=="preview":
-		if not demo and not paused and not pending and preview.start(self,arg):
+		match cmd:
+			"plan":
+				preview.edit(self,arg)
+				hud.show_page(hud.page,true)
+			"back":
+				preview.cancel(self)
+				hud.show_page("Upgrades")
+			"upgrade","arrange":
+				if (cmd=="arrange" and preview.id=="layout") or (cmd=="upgrade" and preview.id==arg and arg!="layout"):
+					dispatch("install","" if cmd=="arrange" else arg)
+		return
+	# Ignore a delayed confirmation once its designer has closed.
+	if cmd=="upgrade" and (hud.page or arg=="rack"): return
+	if cmd=="furniture" and hud.page=="Upgrades":
+		hud.furniture.select(hud,arg)
+		return
+	if cmd=="preview" or (cmd=="page" and arg=="Floor plan"):
+		var option = "layout" if cmd=="page" else arg
+		var tier = hud.furniture.selected if option=="rack" and hud.furniture.selected in hud.furniture.MODELS else ""
+		if not demo and not paused and not pending and preview.start(self,option,tier):
 			cancel_drag()
-			hud.preview_id = arg
-			hud.show_page("Preview")
+			hud.show_page("Floor plan" if option=="layout" else "Preview")
 		return
 	var d = store.data
 	if demo or paused: return
+	if hud.page=="Supplier":
+		if cmd=="back" and hud.supplier.reviewing: cmd = "discard"
+		if cmd in ["bundle","order","invest","review","more","less","continue","discard"]:
+			hud.supplier.edit(hud,cmd,arg)
+			return
 	if cmd=="bill" and hud.page=="Tabletop":
 		hud.cash_note = mini(999900,hud.cash_note+int(arg)*100) if arg!="0" else 0
 		hud.show_page("Tabletop",true)
@@ -632,9 +649,6 @@ func act(cmd: String, arg: String):
 	if cmd=="stop":
 		cancel_walk()
 		return
-	if cmd=="plan" and hud.page=="Floor plan":
-		hud.edit_plan(arg)
-		return
 	if cmd == "research" and arg in store.catalog:
 		hud.research_id = arg
 		hud.show_page("Market notes")
@@ -642,11 +656,6 @@ func act(cmd: String, arg: String):
 		return
 	if cmd=="page":
 		hud.research_id = ""
-		if arg=="Floor plan":
-			if d.phase!="prep": return
-			hud.arrangement = d.plan.duplicate(true)
-			hud.previous.clear()
-			hud.rack_id = 0
 		if pending: cancel_walk()
 		cancel_drag()
 		hud.show_page(arg)
@@ -658,8 +667,6 @@ func act(cmd: String, arg: String):
 			hud.show_page("Report")
 		elif hud.page=="Bundles":
 			hud.show_page("Supplier")
-		elif hud.page=="Floor plan":
-			hud.show_page("Upgrades")
 		elif hud.page=="Break the seal?":
 			hud.show_page("Trade-in")
 		elif hud.page in ["Desk","Report","Close","Trade-in","Open","Walk","Case","Pocket","Tabletop"]:
@@ -909,26 +916,31 @@ func dispatch(cmd: String, arg: String):
 				apply_owner()
 				restore_scan()
 				placed.clear()
-		"invest":
-			ok = store.invest(arg)
+		"pay_order":
+			if hud.page!="Supplier" or not hud.supplier.reviewing: return
+			ok = store.place_order(hud.supplier.lines)
 			keep = true
 			if ok:
-				rebuild_floor()
-				apply_owner()
+				if "rack" in hud.supplier.lines:
+					rebuild_floor()
+					apply_owner()
+				hud.supplier.confirmed(hud)
 				msg = "Order confirmed · "+HUD.money(d.cash)+" left"
 		"order":
+			if hud.page!="Review delivery" or arg!=hud.allocation: return
 			ok = store.order(arg,1)
 			keep = true
 			if ok:
-				if hud.page=="Review delivery": hud.show_page("Calendar")
-				var arrival = "At receiving" if store.catalog[arg].release == d.day else "Arrives tomorrow"
-				msg = arrival+"  ·  "+HUD.money(d.cash)+" left"
-		"arrange":
-			ok = hud.page=="Floor plan" and store.arrange(hud.arrangement)
+				hud.show_page("Calendar")
+				msg = "Arrives tomorrow · "+HUD.money(d.cash)+" left"
+		"install":
+			if not preview.id: return
+			ok = store.install(arg,preview.plan,preview.design)
 			if ok:
+				preview.cancel(self)
 				rebuild_floor()
 				apply_owner()
-				msg = "Floor plan saved · Prices and holds kept"
+				msg = "Design saved · " + HUD.money(d.cash) + " left"
 		"labels":
 			ok = store.print_labels()
 			msg = "New games labelled at guide"
