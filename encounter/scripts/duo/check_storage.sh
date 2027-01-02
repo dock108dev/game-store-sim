@@ -44,6 +44,7 @@ build_probe upgrade "$RUNNER_TEMP/baseline-web" "$out/upgrade.js" \
 # The candidate build reuses the Xcode product path. Keep the exact old
 # binary and probe with the closed-device snapshot for a complete restore.
 ditto "$app" "$out/Prior.app"
+echo failed > evidence/09.result
 if trial prior 'PASS 1' 80; then
     check_upgrade_assets prior "$RUNNER_TEMP/baseline-web" || failed=1
     if ! rollback=$(clone_prior); then
@@ -82,6 +83,8 @@ if trial prior 'PASS 1' 80; then
 else
     failed=1
 fi
+
+if [[ $failed == 0 ]]; then echo passed > evidence/09.result; fi
 
 python3 "$scripts/simulator_upgrade.py" "$out/storage.js" --godot "$godot" --storage
 build_probe storage playable "$out/storage.js"

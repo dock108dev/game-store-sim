@@ -150,13 +150,14 @@ func build(attendance: int, two_booths: bool, final_round: bool):
 	build_us.other = Time.get_ticks_usec() - start - build_us.feeds
 
 
-# A race uses the same three opaque surfaces without the shop's shadow
+# A race uses the shop materials both with and without the shop's shadow
 # pass. Let the Web renderer specialize one at a time during booking. Keep
 # the active camera, overheads, both CRTs and the input path untouched.
 class BookingLights extends SubViewport:
 	var surfaces: Array[Material]
 	var sample := MeshInstance3D.new()
 	var frames := 0
+	var screen := OmniLight3D.new()
 
 	func _init(polish: ShaderMaterial):
 		size = Vector2i(8,8)
@@ -167,12 +168,16 @@ class BookingLights extends SubViewport:
 		camera.position.z = 2
 		add_child(camera)
 		add_child(DirectionalLight3D.new())
-		var screen := OmniLight3D.new()
 		screen.position.z = 1
 		add_child(screen)
 		sample.mesh = QuadMesh.new()
 		add_child(sample)
 		surfaces = [Art.sheet(null),Fan.surface_material(),polish]
+		if Interior._resin: surfaces.append(Interior._resin)
+		# The final two samples lack the booth light. Otherwise the first
+		# cup draw still compiles the unlit sign and distant surface variants.
+		surfaces.append(Art.sheet(null))
+		surfaces.append(null)
 
 	func _process(_delta):
 		# Keep scheduling local to the booking. A cancelled reservation
@@ -182,7 +187,13 @@ class BookingLights extends SubViewport:
 			return
 		frames += 1
 		if frames >= 8 and frames % 4 == 0:
+			if surfaces.size() == 2: screen.visible = false
 			sample.material_override = surfaces.pop_front()
+			if not sample.material_override:
+				sample.hide()
+				var label := Label3D.new()
+				label.text = "A"
+				add_child(label)
 			render_target_update_mode = UPDATE_ONCE
 
 

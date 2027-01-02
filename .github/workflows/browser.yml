@@ -1,8 +1,8 @@
-name: Shop browser performance
+name: Shop browser
 on:
   pull_request:
     paths:
-      - '.github/workflows/browser.yml'
+      - '.github/workflows/**'
       - 'encounter/**'
 permissions:
   contents: read
@@ -11,11 +11,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   chromium:
-    if: contains(github.event.pull_request.body, '[browser-profile]')
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(contains(github.event.pull_request.body, '[browser-gameplay]') && '["timing","gameplay"]' || '["timing"]') }}
+        suite: ${{ fromJSON(format('["smoke"{0}{1}]', contains(github.event.pull_request.body, '[browser-gameplay]') && ',"gameplay","commerce","services","visual","recovery","render"' || '', contains(github.event.pull_request.body, '[browser-profile]') && ',"timing"' || '')) }}
     runs-on: ${{ contains(github.event.pull_request.body, '[browser-macos-15]') && 'macos-15' || 'macos-26' }}
     env:
       REPLAY_BASELINE: ${{ github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '1' || '0' }}
@@ -25,7 +24,9 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: encounter
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+          fetch-depth: ${{ matrix.suite == 'recovery' && '0' || '1' }}
+      - if: contains(fromJSON('["gameplay","timing","recovery"]'), matrix.suite)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           sparse-checkout: encounter
@@ -48,20 +49,24 @@ jobs:
           dest="$HOME/Library/Application Support/Godot/export_templates/4.6.2.stable"
           mkdir -p "$dest"
           unzip -j templates.tpz templates/version.txt templates/web_nothreads_release.zip -d "$dest"
-      - name: Prepare matched Day 66 shop
+      - name: Identify the actual build and browser
         run: |
-          engine="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
-          chrome=$(python -c 'from playwright.sync_api import sync_playwright; print(sync_playwright().start().chromium.executable_path)')
+          mkdir -p "$RUNNER_TEMP/browser"
+          echo "Tested $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "engine=$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+          echo "chrome=$(python -c 'from playwright.sync_api import sync_playwright; print(sync_playwright().start().chromium.executable_path)')" >> "$GITHUB_ENV"
+      - name: Prepare matched Day 66 shop
+        if: matrix.suite == 'gameplay' || matrix.suite == 'timing'
+        run: |
           echo "Candidate $GITHUB_SHA, previous $(git -C previous rev-parse HEAD)"
           "$engine" --headless --path previous/encounter --editor --import --quit
           "$engine" --headless --path previous/encounter --script res://first_person/test_growth.gd > "$RUNNER_TEMP/growth.log"
           fixture="$(sed -n 's/^Output //p' "$RUNNER_TEMP/growth.log")/pre-cup.json"
-          echo "00553513ed4936dec54713788d8ecdde5a2a711e91dafb08ef92a3874cbc7151  $fixture" | shasum -a 256 -c -
-          echo "engine=$engine" >> "$GITHUB_ENV"
-          echo "chrome=$chrome" >> "$GITHUB_ENV"
+          echo "21d1fae80a48c9bd0f50d79ca959f9932ffe4d4cbcb27df79eda4c51e40c1c7b  $fixture" | shasum -a 256 -c -
           echo "fixture=$fixture" >> "$GITHUB_ENV"
       - name: Compare earned entries and sustained rendering on the same host
         if: matrix.suite == 'timing'
+        shell: bash
         run: |
           cp encounter/scripts/{profile_web.py,profile_web.gd,export_diagnostic.py,profile_entry.gd,profile_shop.gd} previous/encounter/scripts/
           failed=0
@@ -77,53 +82,73 @@ jobs:
             for mode in earned busy; do
               out="$RUNNER_TEMP/$version-$mode"
               python "$directory/profile_web.py" "$fixture" "$out" --godot "$engine" --mode "$mode"
-              python -u encounter/scripts/check_web_profile.py "$out" --system-gpu --chromium "$chrome" "${comparison[@]}" || failed=1
+              python -u encounter/scripts/check_web_profile.py "$out" --system-gpu --chromium "$chrome" ${comparison[@]+"${comparison[@]}"} 2>&1 | tee "$RUNNER_TEMP/browser/$version-$mode.log" || failed=1
             done
           done
           exit "$failed"
 
-      - name: Check actual Chromium controls, week comparisons and ordinary continuation
-        if: matrix.suite == 'gameplay'
-        run: |
-          out="$RUNNER_TEMP/browser"
-          mkdir -p "$out/web"
-          "$engine" --headless --path encounter --editor --import --quit
-          "$engine" --headless --path encounter --export-release "Shop Web" "$out/web/index.html"
-          shasum -a 256 "$out"/web/index.*
-          python encounter/scripts/export_week.py "$out/variants" --matrix --godot "$engine"
-          flags=(--headed --chromium "$chrome")
-          failed=0
-          replay() {
-            python -u encounter/scripts/check_week_web.py "$out/variants/$1" "$out/$1" "${flags[@]}" "${@:2}"
-          }
-          if replay week --ordinary "$out/web" --motion; then
-            for variant in original-reload reload; do
-              replay "$variant" --compare "$out/week/week.json" || failed=1
-            done
-          else
-            failed=1
-          fi
-          for variant in refusal singles tray; do replay "$variant" || failed=1; done
-          python -u encounter/scripts/check_week_web.py "$out/variants/refusal" "$out/dpr" "${flags[@]}" --dpr 2 --viewport 382 644 || failed=1
-          python -u encounter/scripts/check_web_cup.py "$out/web" "$fixture" "$out/cup" "${flags[@]}" --capture || failed=1
-          python -u encounter/scripts/check_web_startup.py "$out/web" "${flags[@]}" || failed=1
-          python -u encounter/scripts/check_web_recovery.py "$out/web" "$out/recovery" --godot "$engine" "${flags[@]}" || failed=1
-          exit "$failed"
-      - name: Retain rendered browser evidence without profiles or business files
-        if: always() && matrix.suite == 'gameplay'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: browser-gameplay
-          retention-days: 7
-          path: |
-            ${{ runner.temp }}/browser/*/*.png
-            ${{ runner.temp }}/browser/week/*.webm
+      - name: Play the selected release and diagnostic journeys
+        if: matrix.suite != 'timing' && matrix.suite != 'render'
+        run: bash encounter/scripts/browser_suite.sh "${{ matrix.suite }}" "$RUNNER_TEMP/browser" "$engine" "$chrome" previous/encounter
       - name: Run the graphical source regressions on the isolated Mac display
-        if: "!cancelled() && matrix.suite == 'gameplay' && env.engine != ''"
+        if: "!cancelled() && matrix.suite == 'render' && env.engine != ''"
         run: |
           if ! command -v ffmpeg >/dev/null; then
             python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0
             ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/ffmpeg"
             export PATH="$RUNNER_TEMP:$PATH"
           fi
-          python encounter/scripts/validate.py --render --engine "$engine" --output "$RUNNER_TEMP/render"
+          python encounter/scripts/validate.py --render-only --engine "$engine" --output "$RUNNER_TEMP/render"
+      - name: Retain synthetic views, movies and logs
+        if: always()
+        id: evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-${{ matrix.suite }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/browser/*/*.png
+            ${{ runner.temp }}/browser/*/*.webm
+            ${{ runner.temp }}/browser/*.log
+            ${{ runner.temp }}/browser/*/*.log
+            ${{ runner.temp }}/browser/visual/evidence/**
+            ${{ runner.temp }}/render/*.log
+            ${{ runner.temp }}/render/*.jsonl
+            ${{ runner.temp }}/render/*-exit.json
+            ${{ runner.temp }}/render/*.mp4
+
+      - name: Bind observed outcomes to the tested revision
+        if: always()
+        run: |
+          python3 encounter/scripts/journeys.py chromium "$RUNNER_TEMP/browser" "$RUNNER_TEMP/part-${{ matrix.suite }}.json" \
+            --suite "${{ matrix.suite }}" --evidence "${{ steps.evidence.outputs.artifact-url }}"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: results-chromium-${{ matrix.suite }}
+          path: ${{ runner.temp }}/part-*.json
+          if-no-files-found: error
+          retention-days: 14
+  coverage:
+    if: always()
+    needs: chromium
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: encounter/scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-chromium-*
+          path: parts
+      - name: Reconcile all twenty outcomes
+        if: always()
+        run: python3 encounter/scripts/journeys.py chromium parts chromium.json ${{ contains(github.event.pull_request.body, '[browser-gameplay]') && '--require' || '' }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: coverage-chromium
+          path: chromium.json
+          retention-days: 14
+          if-no-files-found: error

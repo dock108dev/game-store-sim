@@ -1375,7 +1375,7 @@ func week_books():
 		if w.refunds or w.outstanding or w.issued or w.redeemed:
 			note(box,"Refunds %s • returned cost %s\nCredit issued %s • used %s • restored %s\nOutstanding %s"%[
 				money(w.refunds),money(w.returned_cost),money(w.issued),money(w.redeemed),money(w.restored),money(w.outstanding)])
-		note(box,"Stock & parts %s • investments %s\nCash %s → %s"%[
+		note(box,"Stock & parts %s • investments %s\nCash %s to %s"%[
 			money(w.purchases),money(w.investment),money(w.opening),money(w.closing)],WHITE)
 		note(box,"Used at profit %d • bundles %d\n%d pickups • %d events • %d sales from %d trials"%[
 			w.used,w.bundles,w.promises,w.events,w.conversions,w.trials])

@@ -39,6 +39,21 @@ def check(lines, mode, baseline=False):
             or not feeds or any(len(pair) != 2 for pair in feeds)
             or any(len(set(values)) < 2 for values in zip(*feeds))):
         raise ValueError("Missing store, active demo, interruption or movement on both race feeds")
+    checkout = summary.get("checkout", {})
+    actions = summary.get("checkout_actions", [])
+    for phase in (overall, checkout):
+        if (not phase.get("samples", 0) or not 0 <= phase.get("percent_within_33_3_ms", -1) <= 100
+                or not 0 <= phase["p50_ms"] <= phase["p95_ms"] <= phase["max_ms"] < math.inf):
+            raise ValueError("Invalid or absent phase measurements")
+    if ([a["command"] for a in actions] != ["close", "scan", "sale", "scan", "sale", "scan", "sale"]
+            or [a["receipts"] for a in actions] != [0,0,1,1,2,2,3]
+            or [a["copies"] for a in actions] != [40,40,39,39,38,38,37]
+            or any(not 0 < a["input_to_draw_us"] < math.inf for a in actions)):
+        raise ValueError("Missing checkout inputs, receipts or inventory")
+    print("Overall", overall, "Checkout", checkout)
+    print("Checkout dispatch to draw ms", [(a["command"], a["input_to_draw_us"]/1000) for a in actions])
+    if checkout["percent_within_33_3_ms"] < 95:
+        print("::warning::Checkout below the 95% phase target")
     if not baseline and percent < 95:
         raise ValueError(f"Only {percent:.3f}% of active frames met 33.3 ms, require 95%")
     print("Comparison only" if baseline else "Frame budget met. Review warm memory separately.")

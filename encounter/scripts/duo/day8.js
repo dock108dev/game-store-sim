@@ -84,7 +84,11 @@
         canvas = document.getElementById('canvas');
         await waitFor(() => window.rjOwner && !document.getElementById('status'), 'shop');
         const height = canvas.height * 390 / canvas.width;
-        check(height > 730, 'Expected compact portrait');
+        // The folded Duo's safe area exposes 382 × 644. Its centered
+        // Desk, full-screen catalog and bottom action rows fit at that size.
+        const folded = canvas.width === 382 && canvas.height === 644;
+        check(height > 730 || folded, 'Expected compact portrait or folded Duo');
+        report('Day 8 drawable ' + canvas.width + 'x' + canvas.height);
         if (expected) {
             check(data().day === 7 && data().phase === 'report', 'Report missing');
             await tap(195, height / 2 + 87);

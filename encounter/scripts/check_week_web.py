@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 
-from week_result import compare_records
+from week_result import compare_records, verify_variant
 from check_web_startup import KEY, OBSERVE, READY, launch_flags
 from check_web_upgrade import frames, interact, require, saved, serve
 
@@ -24,10 +24,9 @@ def compare_week(data, reference):
         print("PASS identical reports, receipts, actions, cues and Day 7/8 checkpoints")
 
 
-def run(page, url, output, reference):
+def run(page, url, output, reference, variant):
     page.add_init_script(OBSERVE.replace("DENY", "false"))
     page.on("console", lambda entry: print(entry.text, flush=True))
-    page.on("pageerror", lambda error: print("JS ERROR", error, flush=True))
     page.goto(url)
     try:
         page.wait_for_function("['passed', 'failed'].includes(window.replayWeek)", timeout=1800000)
@@ -47,6 +46,9 @@ def run(page, url, output, reference):
     if reference:
         require(reference["status"] == "passed" and reference.get("checkpoints") and data["checkpoints"],
                 "Compare two complete weeks")
+    if variant:
+        verify_variant(data["entries"], variant, "candidate")
+        require(data["checkpoints"], "No retained Day 7/8 checkpoints")
     if data["checkpoints"]:
         compare_week(data, reference)
         seven, eight = (data["checkpoints"][d] for d in ("7", "8"))
@@ -75,6 +77,10 @@ def open_build(chromium, args, profile, origin, prefix, day7=None):
         has_touch=True, device_scale_factor=1 if ordinary else args.dpr)
     try:
         page = context.pages[0]
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error"
+                or m.text.startswith(("SCRIPT ERROR:", "ERROR:")) else None)
         page.bring_to_front()
         page.set_default_timeout(90000)
         if ordinary:
@@ -88,6 +94,7 @@ def open_build(chromium, args, profile, origin, prefix, day7=None):
         yield page
         # Don't restore the diagnostic page over the next cold launch.
         page.goto("about:blank")
+        require(not errors, f"Export errors: {errors}")
     finally:
         context.close()
 
@@ -178,6 +185,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("web", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--variant", choices=("original-reload", "reload"))
     parser.add_argument("--compare", type=Path, help="Check against a complete continuous week.json")
     parser.add_argument("--ordinary", type=Path, help="Continue the paid week in this normal Web export")
     parser.add_argument("--chromium", default="/usr/bin/chromium")
@@ -190,14 +198,19 @@ def main():
         parser.error("Expected the test-only export from export_week.py")
     args.output.mkdir(parents=True)
     reference = json.loads(args.compare.read_text()) if args.compare else None
+    if bool(args.variant) != bool(reference):
+        parser.error("Supply both --compare and --variant for each reload")
+    variant = "[]" if args.ordinary else None
     if reference is not None:
+        verify_variant(reference["entries"], "[]", "continuous reference")
+        variant = json.dumps(["--" + args.variant])
         require(reference.get("status") == "passed" and reference.get("checkpoints"),
                 "A complete continuous reference is required before replay")
     builds = [args.web] + ([args.ordinary] if args.ordinary else [])
     with serve(*builds) as (origin, prefixes), sync_playwright() as pw, TemporaryDirectory() as temp:
         profile = Path(temp) / "earned"
         with open_build(pw.chromium, args, profile, origin, prefixes[0]) as page:
-            checkpoints = run(page, origin + prefixes[0] + "index.html", args.output, reference)
+            checkpoints = run(page, origin + prefixes[0] + "index.html", args.output, reference, variant)
         if args.ordinary:
             require("8" in checkpoints, "Use --ordinary only with a complete week")
             # First reopen the same profile. Only the independent Day 7 branch

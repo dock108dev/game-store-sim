@@ -14,6 +14,41 @@ cd "$out"
 cp "$scripts/duo/Probe.swift" Sources/
 mv web playable
 mkdir frames
+mkdir -p evidence
+# A single display needs no override. For a folded Duo set
+# REPLAY_SIM_DISPLAY=primary after checking simctl io <device> enumerate.
+display=${REPLAY_SIM_DISPLAY:-}
+
+# Preserve partial results even if an install, comparison or late check fails.
+# Raw WebKit stderr can contain local paths. Keep only synthetic trial events.
+retain_trace() {
+    local log
+    for log in "$out"/*.log; do
+        [[ -f "$log" ]] || continue
+        grep -E '^RJ |Duo\[[^]]+\] (RJ |Replay Junction )|gpuProcessExited' "$log" |
+            grep -vE '/Users/|/private/|file://|localStorage' > "evidence/${log##*/}" || true
+    done
+}
+trap retain_trace EXIT
+
+# The Simulator's own log, on the selected device only. Keep process/timestamp
+# and graphics events, never browser profiles, file paths or network payloads.
+observe_graphics() {
+    PYTHONPATH="$scripts/duo" python3 - "$device" "$1" <<'PYLOG'
+from simctl import run
+import sys
+
+predicate = ('process IN {"com.apple.WebKit.WebContent","com.apple.WebKit.GPU","Duo"} AND ('
+             + " OR ".join(f'eventMessage CONTAINS[c] "{key}"' for key in
+                           ("GPU", "WebGL", "Metal", "unresponsive", "GraphicsContext", "WebContent")) + ")")
+log = run("spawn", sys.argv[1], "log", "show", "--start", sys.argv[2], "--style", "compact",
+          "--info", "--predicate", predicate, timeout=45, capture=True)
+for line in log.splitlines():
+    if any(text in line.lower() for text in ("http", "file:", "/users/", "/private/", "/var/", "localstorage", "cookie", "credential")):
+        continue
+    print(line)
+PYLOG
+}
 
 build_probe() {
     # The display host and diagnostic driver stay fixed. The WebGL adapter
@@ -38,10 +73,58 @@ build_probe() {
 # A completed 3D probe must not keep running during another build. The
 # layout test alone needs to remain active for the foreground check below.
 trial() {
-    local result=0
+    local result=0 start
+    start=$(date '+%Y-%m-%d %H:%M:%S')
     observe_trial "$@" || result=$?
     if [[ $1 != layout ]]; then simctl terminate "$device" "$bundle" || result=1; fi
+    case "$1" in
+        isolated|week|original-reload|reload)
+            # Query the completed interval without scheduling any extra
+            # processes on the device during first paint.
+            observe_graphics "$start" > "evidence/$1.graphics.log" ||
+                echo "::warning::Graphics log unavailable for $1" ;;
+    esac
+    # Snapshotting and copying frames can take seconds after PASS.
+    # Fail on late script or renderer errors from the same launch.
+    if [[ $1 != layout && -f "$1.log" ]] && trial_fault "$1" "$1.log"; then
+        echo "::error::Fault recorded in $1.log"
+        result=1
+    fi
+    printf '%s %s status=%d\n' "$(date -u +%FT%TZ)" "$1" "$result" >> evidence/trials.log
     return "$result"
+}
+
+trial_fault() {
+    local label=$1 log=$2
+    local pattern='RJ (STOP |FAIL |PROFILE FAILED|ERROR )|Replay Junction stopped: (Display|Web process)'
+    # Recovery deliberately loses the unpaid renderer and verifies the
+    # resulting hold and retry. Only the audio probes expect the silent path.
+    if [[ $label != recovery ]]; then
+        pattern+='|gpuProcessExited|Replay Junction stopped: Renderer unavailable|RJ context lost '
+    fi
+    if [[ $label != denied-* ]]; then pattern+='|Replay Junction stopped: Audio unavailable'; fi
+    grep -qE "$pattern" "$log"
+}
+
+# Record only evidence walks and the ordinary Day 8 sale. Recording never
+# runs in a timed profile, and failures cannot be hidden by a valid movie.
+record_trial() {
+    local name=$1 recorder status=0
+    shift
+    local log="evidence/$name-recording.log" movie="$out/frames/$name.mp4"
+    echo "Trial $1 revision ${GITHUB_SHA:-local}" > "$log" || return 1
+    python3 -c 'import time; print("Recorder requested at", time.time_ns()//1000000)' >> "$log" || return 1
+    xcrun simctl io "$device" recordVideo ${display:+--display="$display"} --codec=h264 "$movie" 2> "$name.recorder" &
+    recorder=$!
+    trial "$@" || status=1
+    kill -INT "$recorder" || status=1
+    wait "$recorder" || status=1
+    grep '^Recording ' "$name.recorder" >> "$log" || status=1
+    if [[ ! -s "$movie" ]] || ! grep -q 'Recording started' "$log"; then
+        echo "::error::Missing recording for $name"
+        status=1
+    fi
+    return "$status"
 }
 
 observe_trial() {
@@ -52,6 +135,7 @@ observe_trial() {
         seconds=$((seconds + 60))
     fi
     echo "Running $label"
+    printf '%s %s launch\n' "$(date -u +%FT%TZ)" "$label" >> evidence/trials.log
     simctl launch --terminate-running-process --stderr="$log" "$device" "$bundle" "$@" || return 1
     local samples=0 observed
     for ((i=0; i<seconds; ++i)); do
@@ -65,12 +149,21 @@ observe_trial() {
                     /\/(Duo|com.apple.WebKit.WebContent|com.apple.WebKit.GPU)$/ {
                         n = split($0, parts, "/")
                         print "RSS KiB sample", sample, parts[n], "pid", $1, "KiB", $2
-                    }' || return 1
+                    }' | tee -a "evidence/$label.rss.log" || return 1
             fi
         fi
-        if grep -qE 'RJ (STOP |FAIL |PROFILE FAILED)|Replay Junction stopped: (Display|Web process)' "$log"; then break; fi
-        if [[ $label != recovery ]] && grep -q 'Replay Junction stopped: Renderer unavailable' "$log"; then break; fi
-        if grep -q 'RJ ERROR ' "$log"; then break; fi
+        if trial_fault "$label" "$log"; then
+            # Let the native watchdog record the lost context too. Never
+            # allow a late success or an automatic relaunch to erase a fault.
+            if grep -q 'gpuProcessExited' "$log"; then
+                local tick
+                for ((tick=0; tick<15; ++tick)); do
+                    if grep -q 'Replay Junction stopped:' "$log"; then break; fi
+                    sleep 1
+                done
+            fi
+            break
+        fi
         if grep -Fq "RJ $expected" "$log"; then
             grep -E 'RJ |Replay Junction|gpuProcessExited' "$log"
             case "$label" in
@@ -83,8 +176,8 @@ observe_trial() {
                     fi ;;
             esac
             case "$label" in
-                normal-1|morning|storage|cup-sale|week|sale|advance|original-reload|reload|singles|tray)
-                    simctl io "$device" screenshot "$out/frames/$label.png" || return 1 ;;
+                services-*|commerce-*|normal-1|morning|storage|cup-sale|week|sale|advance|original-reload|reload|singles|tray)
+                    simctl io "$device" screenshot ${display:+--display="$display"} "$out/frames/$label.png" || return 1 ;;
             esac
             if [[ $label == cup || $label == cup-sale || $label == sale || $label == layout ]]; then
                 local container stage stages
@@ -185,6 +278,12 @@ HTML
     fi
 fi
 
+case "${1:-}" in
+    commerce|services|visual)
+        source "$scripts/duo/$1.sh"
+        exit "$failed" ;;
+esac
+
 if [[ ${1:-} == timing ]]; then
     versions=(previous current)
     if [[ ${REPLAY_BASELINE:-0} == 1 ]]; then
@@ -201,7 +300,7 @@ if [[ ${1:-} == timing ]]; then
         if [[ $version == previous ]]; then
             "$godot" --headless --path "$directory/.." --script res://first_person/test_growth.gd > growth.log
             fixture="$(sed -n 's/^Output //p' growth.log)/pre-cup.json"
-            echo "00553513ed4936dec54713788d8ecdde5a2a711e91dafb08ef92a3874cbc7151  $fixture" | shasum -a 256 -c -
+            echo "21d1fae80a48c9bd0f50d79ca959f9932ffe4d4cbcb27df79eda4c51e40c1c7b  $fixture" | shasum -a 256 -c -
         fi
         for mode in earned busy; do
             name="$version-$mode"
@@ -221,19 +320,36 @@ if [[ ${1:-} == gameplay ]]; then
     # Export once. The six HTML launch arguments use byte-identical game
     # data, continuous rendering and independent Simulator identities.
     python3 "$scripts/export_week.py" "$out/variants" --godot "$godot" --matrix
+    # Same Web bytes and launcher flags, before the week and following
+    # the sale/advance pair. The isolated control stops at a visible shop
+    # and cannot count towards the three required, complete traces.
+    build_probe isolated "$out/variants/original-reload"
+    trial isolated 'READY ' 135 --display-trace --trace-gl || failed=1
     week_trial() {
         build_probe "$1" "$out/variants/$1"
-        trial "$1" "$2" 600 --display-trace || failed=1
+        trial "$1" "$2" 600 --display-trace --trace-gl || failed=1
     }
+    isolated_failed=$failed
+    failed=0
+    echo failed > evidence/03.result
+    echo failed > evidence/06.result
     week_trial week 'PASS Day 8'
+    if [[ $failed == 0 ]]; then
+        echo passed > evidence/03.result
+    fi
     if grep -q 'RJ PASS Day 8' week.log; then
         build_probe week playable "$scripts/duo/day8.js"
-        trial sale 'PASS Day 8 sale' 180 --display-trace || failed=1
-        trial advance 'PASS Day 7 advance' 120 --display-trace || failed=1
+        record_trial sale sale 'PASS Day 8 sale Ellis $44, till $205' 180 --display-trace || failed=1
+        trial advance 'PASS Day 7 advance to Day 8, till $185' 120 --display-trace || failed=1
+    else
+        failed=1
     fi
     week_trial original-reload 'PASS Day 8'
     week_trial reload 'PASS Day 8'
-    python3 "$scripts/week_result.py" week.log original-reload.log reload.log || failed=1
+    python3 "$scripts/week_result.py" week.log original-reload.log reload.log 2>&1 |
+        tee evidence/comparison.log || failed=1
+    if [[ $failed == 0 ]]; then echo passed > evidence/06.result; fi
+    if ((isolated_failed)); then failed=1; fi
     week_trial refusal 'PASS Alex declined'
     week_trial singles 'PASS controls singles'
     week_trial tray 'PASS controls tray'
@@ -241,7 +357,6 @@ if [[ ${1:-} == gameplay ]]; then
     # Use the same installed app and persistent data store on both launches.
     "$godot" --headless --path "$scripts/.." --script res://first_person/test_growth.gd > "$out/cup-growth.log"
     fixture="$(sed -n 's/^Output //p' "$out/cup-growth.log")/pre-cup.json"
-    # Current save includes default finishes. The paired timing run still uses the previous build’s fixture.
     echo "21d1fae80a48c9bd0f50d79ca959f9932ffe4d4cbcb27df79eda4c51e40c1c7b  $fixture" | shasum -a 256 -c -
     python3 - "$scripts/duo/cup.js" "$fixture" "$out/cup.js" <<'PYCUP'
 import json
@@ -254,8 +369,13 @@ if source.count('__CUP__') != 1:
 target.write_text(source.replace('__CUP__', json.dumps(fixture.read_text(encoding='utf-8'))), encoding='utf-8')
 PYCUP
     build_probe cup playable "$out/cup.js"
+    echo failed > evidence/18.result
     if trial cup 'PASS cup 12 racers' 300; then
-        trial cup-sale 'PASS cup sale Kit' 420 || failed=1
+        if trial cup-sale 'PASS cup sale Kit' 420; then
+            echo passed > evidence/18.result
+        else
+            failed=1
+        fi
     else
         failed=1
     fi
@@ -291,10 +411,16 @@ for n in 1 2 3 4 5; do
     trial "denied-$n" 'PASS fallback' 135 --fresh-start --deny-audio || failed=1
     grep -q 'Replay Junction stopped: Audio unavailable' "denied-$n.log" || failed=1
 done
+# Keep independent evidence for each journey even after an earlier failure.
+startup_failed=$failed
+failed=0
 source "$scripts/duo/check_storage.sh"
+storage_failed=$failed
+failed=0
 
 python3 "$scripts/simulator_upgrade.py" "$out/recovery.js" --godot "$godot" --recovery
 build_probe recovery playable "$out/recovery.js"
+echo failed > evidence/08.result
 if trial recovery 'PASS recovered charge' 210 --retry-loss; then
     grep -q 'RJ HELD display lost unpaid' recovery.log || failed=1
     grep -q 'Replay Junction stopped: Renderer unavailable' recovery.log || failed=1
@@ -306,6 +432,9 @@ if trial recovery 'PASS recovered charge' 210 --retry-loss; then
 else
     failed=1
 fi
+
+if [[ $failed == 0 ]]; then echo passed > evidence/08.result; fi
+if ((startup_failed || storage_failed)); then failed=1; fi
 
 python3 "$scripts/simulator_upgrade.py" "$out/layout.js" --godot "$godot" --layout
 build_probe layout playable "$out/layout.js"

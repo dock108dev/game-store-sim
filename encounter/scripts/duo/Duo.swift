@@ -267,6 +267,20 @@ final class Shop: UIViewController, WKNavigationDelegate {
                 const gl = document.getElementById("canvas")?.getContext("webgl2");
                 if (!gl) return "no-context";
                 if (gl.isContextLost()) return "lost-context";
+                // The Web export removes its splash before WebKit has
+                // composited the first shop frame. Do not ask the GPU to
+                // snapshot that surface during initial shader compilation.
+                // Leave the curtain, loss checks and deadline in force.
+                if (\(useUniforms) && !window.replayPresented) {
+                    if (!window.replayAwaitingPaint) {
+                        window.replayAwaitingPaint = true;
+                        requestAnimationFrame(() => requestAnimationFrame(() => {
+                            window.replayPresented = true;
+                            window.report?.("paint opportunity wall_ms " + Date.now());
+                        }));
+                    }
+                    return "starting";
+                }
                 if (window.replayHoldInput &&
                     (gl.drawingBufferWidth > gl.drawingBufferHeight) !== (innerWidth > innerHeight)) {
                     return "starting";

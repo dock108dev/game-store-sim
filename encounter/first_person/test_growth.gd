@@ -108,6 +108,8 @@ func stock_and_book():
 				if d.items[key].location=="backroom" and d.items[key].product==part:
 					check(store.pick(key) and store.price(store.catalog[part].reference) and store.stock(), "Display set")
 					break
+	if d.day == 66 and "--booking" in OS.get_cmdline_user_args():
+		check(store.save_to(output.path_join("before-booking.json")), "capture earned unassigned booths")
 	if "demo" in d.upgrades and store.assign_demo():
 		if d.day == 63:
 			check(d.cash == 19470 and store.rent_due(d) == 18500, "thirty cents short of the qualifier")
@@ -180,7 +182,8 @@ func race():
 
 
 func _initialize():
-	output = ProjectSettings.globalize_path("user://growth-%d-%d" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()])
+	var base = "res://.godot" if "--booking" in OS.get_cmdline_user_args() else "user://"
+	output = ProjectSettings.globalize_path(base.path_join("growth-%d-%d" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()]))
 	if not check(DirAccess.make_dir_absolute(output) == OK, "fresh directory"):
 		quit(1)
 		return

@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 
 
 ENGINE = '/Applications/Godot.app/Contents/MacOS/Godot'
@@ -54,6 +55,7 @@ def write_context(source, work, output):
 def run_check(work, output, name, options):
     # Keep the last check visible even if a runner disappears before upload.
     print(f'Running {name}', flush=True)
+    started = time.monotonic()
     log_path = output / f'{name}.log'
     with log_path.open('w') as log:
         try:
@@ -71,6 +73,8 @@ def run_check(work, output, name, options):
             }))
             raise
     (output / f'{name}-exit.json').write_text(json.dumps({'exit': result.returncode}))
+    with (output / 'timing.jsonl').open('a') as timing:
+        print(json.dumps({'name': name, 'seconds': time.monotonic()-started}), file=timing)
     log_text = log_path.read_text()
     # Godot can report script/engine errors despite returning a zero exit status.
     has_error = 'SCRIPT ERROR:' in log_text or any(
@@ -78,6 +82,10 @@ def run_check(work, output, name, options):
     )
     if result.returncode or has_error:
         raise RuntimeError(f'{name} failed: {output}')
+
+
+def presentation(work, output, mode):
+    run_check(work, output, 'presentation-' + mode, (['--headless'] if mode == 'headless' else []) + ['--fixed-fps', '30', '--script', 'res://scripts/test_presentation.gd'] + (['--', '--retina'] if mode == 'retina' else []))
 
 
 def run_basic_checks(work, output, render=False):
@@ -95,7 +103,7 @@ def run_basic_checks(work, output, render=False):
                   ['--headless', '--fixed-fps', '30', '--script', 'res://first_person/test_' + name + '.gd'])
     run_check(work, output, 'price-request', ['--headless', '--fixed-fps', '30', '--script', 'res://scripts/test_price_request.gd'])
     for mode in ['headless'] + (['normal', 'retina'] if render else []):
-        run_check(work, output, 'presentation-' + mode, (['--headless'] if mode == 'headless' else []) + ['--fixed-fps', '30', '--script', 'res://scripts/test_presentation.gd'] + (['--', '--retina'] if mode == 'retina' else []))
+        presentation(work, output, mode)
     run_check(work, output, 'restart-flow', ['--headless', '--fixed-fps', '30', '--script', 'res://scripts/test_restart_flow.gd'])
     for name in ['visitors', 'shop', 'bay', 'commerce', 'recovery']:
         run_check(work, output, 'first-person-' + name,
@@ -105,12 +113,15 @@ def run_basic_checks(work, output, render=False):
 def main():
     global ENGINE
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--render-only', action='store_true', help='Rendered complement after headless CI')
     parser.add_argument('--render', action='store_true', help='Add normal and Retina scene checks')
     parser.add_argument('--capture', action='store_true', help='Record the B6 integrated week and base-shop breadth (implies render)')
     parser.add_argument('--ci', action='store_true', help='Only basic headless source checks')
     parser.add_argument('--engine', type=Path, default=Path(ENGINE), help='Explicit Godot executable')
     parser.add_argument('--output', type=Path, help='New evidence directory (must not exist)')
     args = parser.parse_args()
+    if args.render_only:
+        args.render = True
     if args.ci and (args.render or args.capture):
         parser.error('--ci cannot be combined with rendered/capture checks')
     ENGINE = str(args.engine.resolve())
@@ -124,18 +135,26 @@ def main():
         raise RuntimeError('CI requires the qualified Godot 4.6.2 build')
 
     try:
-        run_basic_checks(work, output, render=args.render or args.capture)
+        run_selection(args, work, output)
     finally:
-        if args.ci:
-            shutil.copytree(work / 'evidence', output / 'results',
-                            ignore=shutil.ignore_patterns('frames'), dirs_exist_ok=True)
+        shutil.copytree(work / 'evidence', output / 'results',
+                        ignore=shutil.ignore_patterns('frames'), dirs_exist_ok=True)
+    print(output)
+
+
+def run_selection(args, work, output):
+    if args.render_only:
+        run_check(work, output, 'import', ['--headless', '--editor', '--import', '--quit'])
+        for mode in ['normal', 'retina']:
+            presentation(work, output, mode)
+    else:
+        run_basic_checks(work, output, render=args.render or args.capture)
     if args.ci:
         for name in ['service', 'lap', 'intent', 'tray', 'operations', 'products', 'shop_audio', 'aftercare', 'month', 'floor_plan', 'allocation',
                      'handheld', 'turbo_finch', 'supplier', 'market', 'appraisal', 'appraisal_input',
                      'provenance', 'collection', 'finance', 'market_replay', 'copy_marks', 'seller_memory', 'wrap_input', 'referral']:
             run_check(work, output, 'first-person-' + name,
                       ['--headless', '--fixed-fps', '30', '--script', 'res://first_person/test_' + name + '.gd'])
-        print(output)
         return
     for resume in [False, True]:
         run_check(work, output, 'exit-resume' if resume else 'exit-save', ['--fixed-fps', '30', '--script', 'res://scripts/test_exit.gd'] + (['--', '--resume'] if resume else []))
@@ -152,11 +171,6 @@ def main():
                             '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2:0:0',
                             '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p',
                             str(output / (name + '-interaction.mp4'))], check=True)
-    shutil.copytree(
-        work / 'evidence', output / 'results',
-        ignore=shutil.ignore_patterns('frames'), dirs_exist_ok=True,
-    )
-    print(output)
 
 
 if __name__ == '__main__':
