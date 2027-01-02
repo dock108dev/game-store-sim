@@ -2,9 +2,17 @@
 import argparse
 from pathlib import Path
 
+# The scripted week adds one explicit confirmation per supplier order,
+# including three separate purchases on Day 4.
+PAYMENTS = [(2, 90), (3, 2), (4, 16), (4, 4), (4, 8), (6, 10), (7, 18)]
+TAPS = 142 + len(PAYMENTS)
+
 
 def compare_records(lines, reference=None):
-    for tag, count in (("TAP ", 142), ("AUDIO ", 41), ("REPORT ", 7), ("RECEIPT ", 15)):
+    payments = [line for line in lines if line.startswith("TAP ") and " pay_order_ " in line]
+    if payments != [f"TAP {day} pay_order_ Pay ${price}" for day, price in PAYMENTS]:
+        raise ValueError("Unexpected supplier payment sequence")
+    for tag, count in (("TAP ", TAPS), ("AUDIO ", 41), ("REPORT ", 7), ("RECEIPT ", 15)):
         current = [line for line in lines if line.startswith(tag)]
         if len(current) != count:
             raise ValueError(f"Expected {count} {tag.strip()} entries, got {len(current)}")
@@ -27,4 +35,4 @@ if __name__ == "__main__":
     compare_records(base)
     for variant in args.variants:
         compare_records(simulator_lines(variant), base)
-        print(f"PASS {variant.name} matched 142 actions, 41 cues, 7 reports and 15 receipts")
+        print(f"PASS {variant.name} matched {TAPS} actions, 41 cues, 7 reports and 15 receipts")
