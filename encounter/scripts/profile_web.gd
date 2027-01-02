@@ -4,6 +4,9 @@ extends "res://scripts/profile_entry.gd"
 # and refresh, before the league is attached to the floor.
 class TimedShop extends "res://first_person/shop.gd":
 	var close_save_us := 0
+	var saving := 0
+	var refreshing := 0
+	var building_hud := 0
 	var close_refresh_us := 0
 	var close_hud_builds := 0
 	var hud_us := PackedInt64Array()
@@ -33,6 +36,7 @@ class TimedShop extends "res://first_person/shop.gd":
 		var closing: bool = store.event_active() and not shop.league
 		var begin := Time.get_ticks_usec()
 		super.save_progress()
+		saving += Time.get_ticks_usec()-begin
 		if closing:
 			close_save_us = Time.get_ticks_usec() - begin
 
@@ -41,6 +45,7 @@ class TimedShop extends "res://first_person/shop.gd":
 		var count := hud_us.size()
 		var begin := Time.get_ticks_usec()
 		super.refresh()
+		refreshing += Time.get_ticks_usec()-begin
 		if closing:
 			close_refresh_us = Time.get_ticks_usec() - begin
 			close_hud_builds = hud_us.size() - count
@@ -49,6 +54,7 @@ class TimedShop extends "res://first_person/shop.gd":
 		var begin := Time.get_ticks_usec()
 		super.refresh_hud()
 		hud_us.append(Time.get_ticks_usec() - begin)
+		building_hud += hud_us[-1]
 
 
 var probe
@@ -187,6 +193,9 @@ func sustained(seconds: int):
 	var demo_start := -1
 	var demo_end := -1
 	var checkout := -1
+	var till := []
+	var slowest := {}
+	var last_sale_draw := -1
 	var responses := PackedInt64Array()
 	var times := PackedInt64Array()
 	var gaps := PackedInt64Array()
@@ -229,6 +238,8 @@ func sustained(seconds: int):
 			interrupted = true
 			continue
 		var action := 0
+		var command := ""
+		var before := [session.saving,session.refreshing,session.building_hud]
 		# Drive a real kiosk lap while the three customers hold their
 		# baskets. Keep opening, steering, every demo draw and exit timed.
 		if demo_start < 0 and elapsed >= SECOND:
@@ -257,7 +268,8 @@ func sustained(seconds: int):
 			phase = "checkout"
 			checkout = times.size()
 			action = Time.get_ticks_usec()
-			session.dispatch("close","")
+			command = "close"
+			session.dispatch(command,"")
 		elif transition<0 and elapsed>=next_walk:
 			leg = stops[stop%stops.size()]
 			session.shop.travel(leg)
@@ -268,7 +280,9 @@ func sustained(seconds: int):
 			var buyer: Dictionary = d.customers[id]
 			if buyer.settled:
 				action = Time.get_ticks_usec()
-				session.dispatch("sale" if session.scan_ready() else "scan", id)
+				command = "sale" if session.scan_ready() else "scan"
+				session.dispatch(command, id)
+		var dispatched := Time.get_ticks_usec()
 		if session.failed_save: return fail("Action checkpoint failed")
 		if session.shop.league and split<0:
 			if d.receipts.size()!=3 or session.shop.league.positions.size()!=12 or session.shop.league._feeds.size()!=2:
@@ -299,6 +313,19 @@ func sustained(seconds: int):
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
 		if action: responses.append(now-action)
+		if checkout >= 0 and (split < 0 or command):
+			var detail := {"command":command,"elapsed_us":elapsed,"interval_us":now-previous,
+				"to_process_us":process_start-previous,"draw_us":now-pre_draw,
+				"save_us":session.saving-before[0],"refresh_us":session.refreshing-before[1],
+				"hud_us":session.building_hud-before[2],"queue":d.queue.size(),
+				"receipts":d.receipts.size(),"copies":d.items.size()}
+			if command:
+				detail.dispatch_us = dispatched-action
+				detail.input_to_draw_us = now-action
+				till.append(detail)
+				if command=="sale": last_sale_draw = times.size()
+			if split < 0 and now-previous > slowest.get("interval_us",0):
+				slowest = detail
 		times.append(now-previous)
 		# Include the approach, turns and arrival in each guided view.
 		if phase=="store":
@@ -319,6 +346,8 @@ func sustained(seconds: int):
 		views[target] = frames(views[target])
 	var summary := {"views":views,"to_process":distribution(gaps),"process_to_draw":distribution(updates),
 		"demo":frames(times.slice(demo_start,demo_end)),"store":frames(times.slice(0,split)), "cup":frames(times.slice(split)),
+		"checkout_through_sale":frames(times.slice(checkout,last_sale_draw+1)),
+		"checkout_actions":till,"checkout_slowest":slowest,
 		"checkout":frames(times.slice(checkout,split)), "shopping":frames(times.slice(0,checkout)),
 		"action_to_draw":distribution(responses), "draw":distribution(submit_us),
 		"overall":frames(times), "saves":distribution(saves), "hud":distribution(session.hud_us),

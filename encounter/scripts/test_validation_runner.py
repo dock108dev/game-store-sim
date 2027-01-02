@@ -53,14 +53,32 @@ class ValidationRunnerTests(unittest.TestCase):
         with patch.object(validate, 'run_check') as run:
             validate.run_basic_checks(Path('/synthetic/project'), Path('/synthetic/output'))
         names = [call.args[2] for call in run.call_args_list]
-        self.assertEqual(names.pop(3), 'first-person-adaptive')
-        self.assertEqual(names, ['import', 'week-state', 'week-regressions', 'ssot',
+        self.assertEqual(names.pop(0), 'import')
+        self.assertCountEqual(names, ['first-person-adaptive', 'week-state', 'week-regressions', 'ssot',
                                  'security', 'storage', 'first-person-league',
                                  'first-person-growth', 'first-person-design', 'first-person-package_delivery', 'first-person-preview', 'price-request',
                                  'presentation-headless', 'restart-flow',
                                  'first-person-visitors', 'first-person-shop',
                                  'first-person-bay', 'first-person-commerce', 'first-person-recovery'])
         self.assertTrue(all('--headless' in call.args[3] for call in run.call_args_list))
+
+    def test_late_failure_retains_results(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            work = root / 'work'
+            out = root / 'out'
+            (work / 'evidence').mkdir(parents=True)
+            def fake_run(project, output, name, options):
+                if name == 'first-person-referral':
+                    (project / 'evidence' / 'late.txt').write_text('referral failed')
+                    raise RuntimeError('referral')
+            with patch.object(validate, 'isolate_project', return_value=work), \
+                 patch.object(validate, 'write_context', return_value={'engine':'4.6.2.stable.official.71f334935'}), \
+                 patch.object(validate, 'run_check', side_effect=fake_run), \
+                 patch('sys.argv', ['validate', '--ci', '--output', str(out)]):
+                with self.assertRaisesRegex(RuntimeError, 'referral'):
+                    validate.main()
+            self.assertEqual((out / 'results/late.txt').read_text(), 'referral failed')
 
     def test_warning_alone_is_not_an_error(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -10,15 +10,16 @@ jobs:
   unsigned:
     concurrency:
       # Recheck each suite independently. Don't cancel an architecture comparison.
-      group: shop-ios-${{ contains(github.event.pull_request.body, '[simulator-uniforms]') }}-${{ github.event.pull_request.number }}-${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'intel' || 'arm' }}-${{ contains(github.event.pull_request.body, '[simulator-1x]') }}-${{ matrix.suite }}
+      group: shop-ios-${{ contains(github.event.pull_request.body, '[simulator-uniforms]') }}-${{ github.event.pull_request.number }}-${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'intel' || 'arm' }}-${{ contains(github.event.pull_request.body, '[simulator-1x]') }}-${{ matrix.suite }}-${{ contains(github.event.pull_request.body, '[isolate-week]') }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(github.event.pull_request.draft && contains(github.event.pull_request.body, '[isolate-week]') && '["gameplay"]' || github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '["timing"]' || contains(github.event.pull_request.body, '[simulator-profile]') && '["functional","gameplay","timing"]' || '["functional","gameplay"]') }}
+        suite: ${{ fromJSON(github.event.pull_request.draft && contains(github.event.pull_request.body, '[isolate-week]') && '["gameplay"]' || github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '["timing"]' || format('["functional","gameplay"{0}{1}]', contains(github.event.pull_request.body, '[simulator-gameplay]') && ',"commerce","services","visual"' || '', contains(github.event.pull_request.body, '[simulator-profile]') && ',"timing"' || '')) }}
     # Keep baseline and candidate on one host even when the ARM pool is full.
     runs-on: ${{ contains(github.event.pull_request.body, '[simulator-intel]') && 'macos-15-intel' || contains(github.event.pull_request.body, '[macos-15]') && 'macos-15' || 'macos-26' }}
     env:
+      REPLAY_ACCEPTANCE: ${{ contains(github.event.pull_request.body, '[simulator-gameplay]') && '1' || '0' }}
       REPLAY_BASELINE: ${{ github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '1' || '0' }}
       SIMCTL_CHILD_REPLAY_INLINE_UNIFORMS: ${{ contains(github.event.pull_request.body, '[simulator-uniforms]') && '1' || '0' }}
       SIMCTL_CHILD_REPLAY_STANDARD_DENSITY: ${{ contains(github.event.pull_request.body, '[simulator-1x]') && '1' || '0' }}
@@ -119,7 +120,7 @@ jobs:
           retention-days: 7
       - name: Prepare the previous Web pack for an isolated upgrade
         id: previous
-        if: "!cancelled() && matrix.suite != 'gameplay' && steps.simulator.outputs.installed == 'true'"
+        if: "!cancelled() && (matrix.suite == 'functional' || matrix.suite == 'timing') && steps.simulator.outputs.installed == 'true'"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -135,10 +136,11 @@ jobs:
           mkdir "$RUNNER_TEMP/baseline-web"
           "$engine" --headless --path previous/encounter --export-release "Shop Web" "$RUNNER_TEMP/baseline-web/index.html"
       - name: Exercise the selected WebKit suite
-        if: "!cancelled() && steps.simulator.outputs.installed == 'true' && (matrix.suite == 'gameplay' || steps.previous.outcome == 'success')"
+        if: "!cancelled() && steps.simulator.outputs.installed == 'true' && ((matrix.suite != 'functional' && matrix.suite != 'timing') || steps.previous.outcome == 'success')"
         run: bash encounter/scripts/duo/run_checks.sh "${{ matrix.suite }}"
 
       - name: Retain synthetic Simulator checkpoints
+        id: evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -149,3 +151,39 @@ jobs:
             ${{ runner.temp }}/Simulator/evidence/**
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Bind observed outcomes to the tested revision
+        if: always()
+        run: |
+          python3 encounter/scripts/journeys.py webkit "$RUNNER_TEMP/Simulator" "$RUNNER_TEMP/part-${{ matrix.suite }}.json" \
+            --suite "${{ matrix.suite }}" --evidence "${{ steps.evidence.outputs.artifact-url }}"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: results-webkit-${{ matrix.suite }}
+          path: ${{ runner.temp }}/part-*.json
+          if-no-files-found: error
+          retention-days: 14
+  coverage:
+    if: always()
+    needs: unsigned
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: encounter/scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-webkit-*
+          path: parts
+      - name: Reconcile all twenty outcomes
+        if: always()
+        run: python3 encounter/scripts/journeys.py webkit parts webkit.json ${{ github.event.pull_request.draft && contains(github.event.pull_request.body, '[measure-base]') && '--diagnostic-only' || '' }} ${{ contains(github.event.pull_request.body, '[simulator-gameplay]') && '--require' || '' }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: coverage-webkit
+          path: webkit.json
+          retention-days: 14
+          if-no-files-found: error

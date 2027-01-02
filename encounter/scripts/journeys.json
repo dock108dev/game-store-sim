@@ -1,0 +1,382 @@
+[
+  {
+    "id": "01",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#177",
+    "runner": "opening",
+    "fixture": "empty storage",
+    "method": "release",
+    "outcome": "Start with $75, unpack, price and shelve a case, then find the same copy after reopening.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/177",
+    "baseline": "starter unpack only",
+    "suites": {
+      "chromium": "smoke",
+      "webkit": "commerce"
+    }
+  },
+  {
+    "id": "02",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#177",
+    "runner": "opening",
+    "fixture": "empty storage",
+    "method": "release",
+    "outcome": "Scan without payment, charge exactly once and reconcile receipt, cash and remaining stock.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/177",
+    "baseline": "queued checkout only",
+    "suites": {
+      "chromium": "smoke",
+      "webkit": "commerce"
+    }
+  },
+  {
+    "id": "03",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#177",
+    "runner": "week",
+    "fixture": "174288, accelerated input week",
+    "method": "accelerated controls + release",
+    "outcome": "Buy Sam’s used copy, reserve it for Blair and sell that exact copy once.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/177",
+    "baseline": "week trace",
+    "suites": {
+      "chromium": "gameplay",
+      "webkit": "gameplay"
+    }
+  },
+  {
+    "id": "04",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#177",
+    "runner": "orders",
+    "fixture": "seed 7, Day 2 $127",
+    "method": "seeded controls + release",
+    "outcome": "Compare and cancel orders, confirm the $90 order from $127, receive the two deliveries on their dates.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/177",
+    "baseline": "split only",
+    "suites": {
+      "chromium": "commerce",
+      "webkit": "commerce"
+    }
+  },
+  {
+    "id": "05",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#177",
+    "runner": "catalog",
+    "fixture": "seed 7, Day 23 $200",
+    "method": "seeded controls + release",
+    "outcome": "Filter, scroll, rotate and prevent early orders or accidental duplicate payments while permitting an intentional repeat.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/177",
+    "baseline": "repeat only",
+    "suites": {
+      "chromium": "commerce",
+      "webkit": "commerce"
+    }
+  },
+  {
+    "id": "06",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#177",
+    "runner": "week",
+    "fixture": "174288, accelerated input week",
+    "method": "accelerated controls + release",
+    "outcome": "Pay rent once, reopen the report, advance and complete the next sale. See #166.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/177",
+    "baseline": "WebKit launch failed",
+    "suites": {
+      "chromium": "gameplay",
+      "webkit": "gameplay"
+    }
+  },
+  {
+    "id": "07",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#177",
+    "runner": "rent",
+    "fixture": "seed 7, Day 7 $75, six empty shifts",
+    "method": "seeded controls + release",
+    "outcome": "Miss rent, restore the correct week and trade again.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/177",
+    "baseline": "model recovery only",
+    "suites": {
+      "chromium": "commerce",
+      "webkit": "commerce"
+    }
+  },
+  {
+    "id": "08",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#177",
+    "runner": "recovery",
+    "fixture": "unpaid queue and injected WebGL loss",
+    "method": "release + injected interruption",
+    "outcome": "Lose focus or rendering during an unpaid scan, recover and charge once.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/177",
+    "baseline": "recovery suite",
+    "suites": {
+      "chromium": "recovery",
+      "webkit": "functional"
+    }
+  },
+  {
+    "id": "09",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#177",
+    "runner": "upgrade",
+    "fixture": "previous writer, unpaid queue and rollback",
+    "method": "release",
+    "outcome": "Upgrade an existing shop with an unpaid basket, reopen it and complete the original purchase once.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/177",
+    "baseline": "upgrade suite",
+    "suites": {
+      "chromium": "recovery",
+      "webkit": "functional"
+    }
+  },
+  {
+    "id": "10",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#177",
+    "runner": "refund",
+    "fixture": "seed 9, Sam credit and Orbit",
+    "method": "seeded controls + release",
+    "outcome": "Issue credit, take split tender and refund the original amounts once.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/177",
+    "baseline": "split diagnostic",
+    "suites": {
+      "chromium": "services",
+      "webkit": "services"
+    }
+  },
+  {
+    "id": "11",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#176",
+    "runner": "visual",
+    "fixture": "funded Day 1, seed 7",
+    "method": "seeded controls + release",
+    "outcome": "Cancel invalid furniture placement, then buy and upgrade a valid rack for the difference.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/176",
+    "baseline": "partial purchase",
+    "suites": {
+      "chromium": "visual",
+      "webkit": "visual"
+    }
+  },
+  {
+    "id": "12",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#176",
+    "runner": "visual",
+    "fixture": "funded Day 1, seed 7",
+    "method": "seeded controls + release",
+    "outcome": "Move, rotate and undo an occupied rack, commit, reopen and sell the same priced copy.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/176",
+    "baseline": "partial move",
+    "suites": {
+      "chromium": "visual",
+      "webkit": "visual"
+    }
+  },
+  {
+    "id": "13",
+    "critical": true,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#176",
+    "runner": "visual",
+    "fixture": "seed 5 earned Day 63 legacy Wire",
+    "method": "seeded controls + release",
+    "outcome": "Earn expansion, retain inventory and confirm the delayed rent increase.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/176",
+    "baseline": "capacity route",
+    "suites": {
+      "chromium": "visual",
+      "webkit": "visual"
+    }
+  },
+  {
+    "id": "14",
+    "critical": false,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#178",
+    "runner": "trade",
+    "fixture": "seed 9, $25 Curb",
+    "method": "seeded controls + release",
+    "outcome": "Recover from a refused price by repricing and selling to a later shopper.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/178",
+    "baseline": "decline only",
+    "suites": {
+      "chromium": "services",
+      "webkit": "services"
+    }
+  },
+  {
+    "id": "15",
+    "critical": false,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#176",
+    "runner": "visual",
+    "fixture": "funded Day 1, seed 7",
+    "method": "seeded controls + release",
+    "outcome": "Choose a window arrangement, enter from the mall and reopen with the same sign, window and stock. See #171.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/176",
+    "baseline": "missing Simulator walks",
+    "suites": {
+      "chromium": "visual",
+      "webkit": "visual"
+    }
+  },
+  {
+    "id": "16",
+    "critical": false,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#176",
+    "runner": "visual",
+    "fixture": "seeded Day 3/15/10/2 assortment",
+    "method": "seeded controls + release",
+    "outcome": "Inspect, place and scan distinct GX, Arc, Zip and used merchandise.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/176",
+    "baseline": "package source trace",
+    "suites": {
+      "chromium": "visual",
+      "webkit": "visual"
+    }
+  },
+  {
+    "id": "17",
+    "critical": false,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#178",
+    "runner": "flight",
+    "fixture": "seed 9, Day 20 Zip and Turbo",
+    "method": "seeded controls + release",
+    "outcome": "Complete a handheld challenge, reopen and verify the record.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/178",
+    "baseline": "source only",
+    "suites": {
+      "chromium": "services",
+      "webkit": "services"
+    }
+  },
+  {
+    "id": "18",
+    "critical": false,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#178",
+    "runner": "cup",
+    "fixture": "earned Day 66 before booking and pre-cup",
+    "method": "seeded controls + release",
+    "outcome": "Run a cup, reconcile fees, retrieve equipment and serve the next customer.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/178",
+    "baseline": "cup and next sale",
+    "suites": {
+      "chromium": "gameplay",
+      "webkit": "gameplay"
+    }
+  },
+  {
+    "id": "19",
+    "critical": false,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#178",
+    "runner": "staff",
+    "fixture": "seed 9, Day 7 with $350",
+    "method": "seeded controls + release",
+    "outcome": "Hire a clerk for a shift and reconcile wages, inventory and weekly books.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/178",
+    "baseline": "source only",
+    "suites": {
+      "chromium": "services",
+      "webkit": "services"
+    }
+  },
+  {
+    "id": "20",
+    "critical": false,
+    "platforms": [
+      "chromium",
+      "webkit"
+    ],
+    "owner": "#178",
+    "runner": "repair",
+    "fixture": "seed 9, quarantined Orbit",
+    "method": "seeded controls + release",
+    "outcome": "Repair a return overnight, retest it and resell the correct unit.",
+    "evidence": "https://github.com/dock108dev/game-store-sim/issues/178",
+    "baseline": "source only",
+    "suites": {
+      "chromium": "services",
+      "webkit": "services"
+    }
+  }
+]

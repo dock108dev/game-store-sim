@@ -166,7 +166,7 @@ python3 encounter/scripts/check_web_recovery.py "$out/web" "$out/recovery" --hea
 python3 encounter/scripts/export_week.py "$out/variants" --matrix
 python3 encounter/scripts/check_week_web.py "$out/variants/week" "$out/week-check" --headed --ordinary "$out/web"
 for variant in original-reload reload; do
-    python3 encounter/scripts/check_week_web.py "$out/variants/$variant" "$out/$variant-check" --headed --compare "$out/week-check/week.json" || exit 1
+    python3 encounter/scripts/check_week_web.py "$out/variants/$variant" "$out/$variant-check" --headed --variant "$variant" --compare "$out/week-check/week.json" || exit 1
 done
 for variant in refusal singles tray; do
     python3 encounter/scripts/check_week_web.py "$out/variants/$variant" "$out/$variant-check" --headed || exit 1

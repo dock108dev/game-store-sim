@@ -24,6 +24,30 @@ func button(node, cmd: String):
 		return super.button(s.hud.overlay,cmd)
 	return super.button(node,cmd)
 
+func press_button(center: Vector2):
+	if not OS.has_feature("web") or not JavaScriptBridge.eval("!!window.replayInterrupted"):
+		super.press_button(center)
+		return
+	# A resumed Web page needs a new DOM press, even if the engine
+	# receives fresh synthetic input. Use the measured on-screen bounds.
+	var sent = JavaScriptBridge.eval("""
+		(() => {
+			if (document.hidden || window.replayHoldInput || window.replayDisplayLost) return false;
+			const canvas = document.getElementById('canvas');
+			const bounds = canvas.getBoundingClientRect();
+			canvas.focus();
+			for (const type of ['mousedown', 'mouseup']) {
+				canvas.dispatchEvent(new MouseEvent(type, {
+					clientX: bounds.left + %f * bounds.width, clientY: bounds.top + %f * bounds.height,
+					button: 0, buttons: type === 'mousedown' ? 1 : 0, bubbles: true, cancelable: true
+				}));
+			}
+			return !window.replayInterrupted;
+		})()
+	""" % [center.x/root.size.x, center.y/root.size.y])
+	check(sent,"fresh visible canvas input")
+
+
 func tap(cmd: String):
 	await frames(2)
 	var b = button(s.hud,cmd)

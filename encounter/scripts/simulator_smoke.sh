@@ -4,23 +4,32 @@ set -euo pipefail
 : "${RUNNER_TEMP:?Requires an isolated CI runner}"
 out="$RUNNER_TEMP/Simulator"
 simctl() { python3 "$GITHUB_WORKSPACE/encounter/scripts/duo/simctl.py" "$@"; }
-device="$(xcrun simctl list devices available -j | python3 -c '
-import json, sys, platform
-phones = [(runtime, d["name"], d["udid"]) for runtime, ds in json.load(sys.stdin)["devices"].items()
+mkdir -p "$out/evidence"
+device="$(PYTHONPATH="$GITHUB_WORKSPACE/encounter/scripts/duo" python3 -c '
+import json, sys, platform, os, re
+from simctl import run
+registry = json.loads(run("list","devices","available","-j",capture=True, timeout=120))
+phones = [(runtime, d["name"], d["udid"]) for runtime, ds in registry["devices"].items()
           if ".iOS-" in runtime for d in ds if d["name"].startswith("iPhone")]
+if os.getenv("REPLAY_ACCEPTANCE") == "1":
+    phones = [p for p in phones if p[0].endswith(".iOS-26-2") and p[1]=="iPhone 17"]
+    if (not phones or platform.machine()!="arm64" or platform.mac_ver()[0].split(".")[0]!="15"
+            or any(os.getenv("SIMCTL_CHILD_REPLAY_"+k)!="1" for k in ["INLINE_UNIFORMS","STANDARD_DENSITY"])):
+        sys.exit("Acceptance requires macOS 15 ARM, iPhone 17 / iOS 26.2, 1x and ordinary uniforms")
 if not phones:
     sys.exit("No installed iPhone simulator")
 def priority(phone):
     runtime, name, _ = phone
-    version = tuple(map(int, runtime.split("iOS-")[-1].split("-")))
+    version = tuple(map(int, re.match(r"(\d+)-(\d+)",runtime.split("iOS-")[-1]).groups()))
     # Exercise a different WebKit generation on the Intel comparison host.
     series = 18 if platform.machine() == "x86_64" else 26
     return ("Duo" in name, version[0] == series, version, name in ("iPhone 17", "iPhone 16"), name)
 runtime, name, uid = max(phones, key=priority)
 print(runtime, name, file=sys.stderr)
+with open(sys.argv[1], "w") as stream:
+    print(runtime, name, platform.machine(), platform.mac_ver()[0], os.getenv("GITHUB_SHA"), file=stream)
 print(uid)
-')"
-xcrun simctl list devices available | grep -F "$device"
+' "$out/evidence/host.log")"
 mkdir -p "$out/Sources" "$out/web"
 echo "$device" > "$out/device"
 cp encounter/scripts/duo/Duo.swift "$out/Sources/"

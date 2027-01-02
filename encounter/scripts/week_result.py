@@ -24,6 +24,15 @@ def compare_records(lines, reference=None):
                 raise ValueError(f"{tag.strip()} differs from continuous week")
 
 
+def verify_variant(lines, option, label):
+    if [line.split()[-1] for line in lines if line.startswith("RUN ")] != [option]:
+        raise ValueError(f"{label}: expected exactly one launch with {option}")
+    if sum(line.startswith("READY ") for line in lines) != 1:
+        raise ValueError(f"{label}: no unique visible shop at startup")
+    if sum(line.startswith("PASS Day 8 $185, receipts 15 ") for line in lines) != 1:
+        raise ValueError(f"{label}: missing or repeated Day 8 completion")
+
+
 def simulator_lines(path):
     if not path.is_file():
         raise ValueError(f"{path.name}: missing launch log")
@@ -33,10 +42,6 @@ def simulator_lines(path):
         if any(mark in line for mark in ("gpuProcessExited", "Replay Junction stopped:", "RJ FAIL ",
                                         "RJ STOP ", "RJ ERROR ", "RJ context lost ")):
             raise ValueError(f"{path.name}: {line}")
-    if not any(line.startswith("READY ") for line in lines):
-        raise ValueError(f"{path.name}: no visible shop at startup")
-    if not any(line.startswith("PASS Day 8 $185, receipts 15 ") for line in lines):
-        raise ValueError(f"{path.name}: missing Day 8 completion")
     return lines
 
 
@@ -45,11 +50,12 @@ if __name__ == "__main__":
     parser.add_argument("continuous", type=Path)
     parser.add_argument("variants", type=Path, nargs=2)
     args = parser.parse_args()
-    base = simulator_lines(args.continuous)
-    compare_records(base)
+    base = None
     for variant, option in zip([args.continuous, *args.variants], ("[]", '["--original-reload"]', '["--reload"]')):
         lines = simulator_lines(variant)
-        if [line.split()[-1] for line in lines if line.startswith("RUN ")] != [option]:
-            raise ValueError(f"{variant.name}: expected exactly one launch with {option}")
+        verify_variant(lines, option, variant.name)
         compare_records(lines, base)
-        print(f"PASS {variant.name} matched {TAPS} actions, 41 cues, 7 reports and 15 receipts")
+        if base is None:
+            base = lines
+        print(f"PASS {variant.name} matched {TAPS} actions including {len(PAYMENTS)} payments, "
+              "41 cues, 7 reports and 15 receipts")

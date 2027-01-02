@@ -23,12 +23,10 @@ window.shopReady = async () => {
         const rect = surface.getBoundingClientRect();
         const y = rect.height - offset;
         const start = performance.now();
-        {
-            surface.focus();
-            for (const type of ['mousedown', 'mouseup'])
-                surface.dispatchEvent(new MouseEvent(type, {clientX:x, clientY:y, bubbles:true,
+        surface.focus();
+        for (const type of ['mousedown', 'mouseup'])
+            surface.dispatchEvent(new MouseEvent(type, {clientX:x, clientY:y, bubbles:true,
                     button:0, buttons:type === 'mousedown' ? 1 : 0, cancelable:true}));
-        }
         const end = start + 45000;
         while (!predicate(read())) {
             check(performance.now() < end, label);

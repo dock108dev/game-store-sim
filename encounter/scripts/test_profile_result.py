@@ -6,11 +6,25 @@ from profile_result import check
 
 class ProfileResultTests(unittest.TestCase):
     def busy(self, percent=95, seconds=600):
-        result = {"seconds": seconds, "percent_within_33_3_ms": percent}
+        result = {"seconds": seconds, "percent_within_33_3_ms": percent,
+                  "samples": 30000, "p50_ms": 17, "p95_ms": 24, "max_ms": 968}
+        checkout = dict(result, seconds=3, samples=179, percent_within_33_3_ms=92.18, p95_ms=43)
+        actions = [dict(command=cmd, receipts=i//2, copies=40-i//2, input_to_draw_us=20000)
+                   for i, cmd in enumerate(["close"] + ["scan", "sale"]*3)]
         return ['PROFILE SAMPLE {"phase":"store"}', 'PROFILE PAUSE 2000000 us',
                 'PROFILE SAMPLE {"phase":"cup","feed_distances":[1,2]}',
                 'PROFILE SAMPLE {"phase":"cup","feed_distances":[2,4]}',
-                "PROFILE DEMO 24 passed 1", "PROFILE SUMMARY " + json.dumps({"overall": result}), "PROFILE COMPLETE"]
+                "PROFILE DEMO 24 passed 1", "PROFILE SUMMARY " + json.dumps(dict(overall=result, checkout=checkout, checkout_actions=actions)), "PROFILE COMPLETE"]
+
+    def test_phase_miss_cannot_hide_in_aggregate(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        report = StringIO()
+        with redirect_stdout(report):
+            check(self.busy(98.27), "busy")
+        self.assertIn("Checkout below", report.getvalue())
+        with self.assertRaisesRegex(ValueError, "checkout inputs"):
+            check([s.replace('"copies": 37', '"copies": 38') for s in self.busy()], "busy")
 
     def test_missing_workload_or_frozen_feed(self):
         for i in range(5):

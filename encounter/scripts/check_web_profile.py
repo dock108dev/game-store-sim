@@ -13,21 +13,21 @@ from check_web_startup import launch_flags
 from check_web_upgrade import require, serve
 
 
-def renderer_rss(session):
-    # Include only the renderer processes in this isolated browser.
-    totals = []
+def process_rss(session):
+    # Preserve process identity. Shared pages make aggregate RSS misleading.
+    samples = {}
     for proc in session.send("SystemInfo.getProcessInfo")["processInfo"]:
-        if proc["type"] == "renderer":
+        if proc["type"] in ("browser", "GPU", "renderer"):
             try:
                 if sys.platform == "darwin":
                     size = subprocess.check_output(["ps", "-o", "rss=", "-p", str(proc["id"])], text=True)
-                    totals.append(int(size))
+                    samples[f"{proc['type']}-{proc['id']}"] = int(size)
                     continue
                 status = Path(f"/proc/{proc['id']}/status").read_text()
-                totals.append(int(status.split("VmRSS:")[1].split()[0]))
+                samples[f"{proc['type']}-{proc['id']}"] = int(status.split("VmRSS:")[1].split()[0])
             except (OSError, IndexError, ValueError, subprocess.SubprocessError):
-                return None
-    return sum(totals) if totals else None
+                continue
+    return samples
 
 
 def run(args):
@@ -68,7 +68,7 @@ def run(args):
             page.wait_for_timeout(250)
             samples = sum(line.startswith("PROFILE SAMPLE ") for line in lines)
             if samples > measured:
-                print("Renderer RSS KiB", samples, renderer_rss(session), flush=True)
+                print("Process RSS KiB", samples, process_rss(session), flush=True)
                 measured = samples
         browser.close()
     check(lines, config[0], args.baseline)

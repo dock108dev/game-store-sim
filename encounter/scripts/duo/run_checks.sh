@@ -15,6 +15,9 @@ cp "$scripts/duo/Probe.swift" Sources/
 mv web playable
 mkdir frames
 mkdir -p evidence
+# A single display needs no override. For a folded Duo set
+# REPLAY_SIM_DISPLAY=primary after checking simctl io <device> enumerate.
+display=${REPLAY_SIM_DISPLAY:-}
 
 # Preserve partial results even if an install, comparison or late check fails.
 # Raw WebKit stderr can contain local paths. Keep only synthetic trial events.
@@ -37,11 +40,11 @@ import sys
 
 predicate = ('process IN {"com.apple.WebKit.WebContent","com.apple.WebKit.GPU","Duo"} AND ('
              + " OR ".join(f'eventMessage CONTAINS[c] "{key}"' for key in
-                           ("GPU", "WebGL", "Metal", "unresponsive", "GraphicsContext")) + ")")
+                           ("GPU", "WebGL", "Metal", "unresponsive", "GraphicsContext", "WebContent")) + ")")
 log = run("spawn", sys.argv[1], "log", "show", "--start", sys.argv[2], "--style", "compact",
           "--info", "--predicate", predicate, timeout=45, capture=True)
 for line in log.splitlines():
-    if any(text in line.lower() for text in ("http", "file:", "/users/", "/private/", "localstorage", "cookie", "credential")):
+    if any(text in line.lower() for text in ("http", "file:", "/users/", "/private/", "/var/", "localstorage", "cookie", "credential")):
         continue
     print(line)
 PYLOG
@@ -81,8 +84,47 @@ trial() {
             observe_graphics "$start" > "evidence/$1.graphics.log" ||
                 echo "::warning::Graphics log unavailable for $1" ;;
     esac
+    # Snapshotting and copying frames can take seconds after PASS.
+    # Fail on late script or renderer errors from the same launch.
+    if [[ $1 != layout && -f "$1.log" ]] && trial_fault "$1" "$1.log"; then
+        echo "::error::Fault recorded in $1.log"
+        result=1
+    fi
     printf '%s %s status=%d\n' "$(date -u +%FT%TZ)" "$1" "$result" >> evidence/trials.log
     return "$result"
+}
+
+trial_fault() {
+    local label=$1 log=$2
+    local pattern='RJ (STOP |FAIL |PROFILE FAILED|ERROR )|Replay Junction stopped: (Display|Web process)'
+    # Recovery deliberately loses the unpaid renderer and verifies the
+    # resulting hold and retry. Only the audio probes expect the silent path.
+    if [[ $label != recovery ]]; then
+        pattern+='|gpuProcessExited|Replay Junction stopped: Renderer unavailable|RJ context lost '
+    fi
+    if [[ $label != denied-* ]]; then pattern+='|Replay Junction stopped: Audio unavailable'; fi
+    grep -qE "$pattern" "$log"
+}
+
+# Record only evidence walks and the ordinary Day 8 sale. Recording never
+# runs in a timed profile, and failures cannot be hidden by a valid movie.
+record_trial() {
+    local name=$1 recorder status=0
+    shift
+    local log="evidence/$name-recording.log" movie="$out/frames/$name.mp4"
+    echo "Trial $1 revision ${GITHUB_SHA:-local}" > "$log" || return 1
+    python3 -c 'import time; print("Recorder requested at", time.time_ns()//1000000)' >> "$log" || return 1
+    xcrun simctl io "$device" recordVideo ${display:+--display="$display"} --codec=h264 "$movie" 2> "$name.recorder" &
+    recorder=$!
+    trial "$@" || status=1
+    kill -INT "$recorder" || status=1
+    wait "$recorder" || status=1
+    grep '^Recording ' "$name.recorder" >> "$log" || status=1
+    if [[ ! -s "$movie" ]] || ! grep -q 'Recording started' "$log"; then
+        echo "::error::Missing recording for $name"
+        status=1
+    fi
+    return "$status"
 }
 
 observe_trial() {
@@ -107,13 +149,21 @@ observe_trial() {
                     /\/(Duo|com.apple.WebKit.WebContent|com.apple.WebKit.GPU)$/ {
                         n = split($0, parts, "/")
                         print "RSS KiB sample", sample, parts[n], "pid", $1, "KiB", $2
-                    }' || return 1
+                    }' | tee -a "evidence/$label.rss.log" || return 1
             fi
         fi
-        if [[ $label != recovery ]] && grep -q 'gpuProcessExited' "$log"; then break; fi
-        if grep -qE 'RJ (STOP |FAIL |PROFILE FAILED)|Replay Junction stopped: (Display|Web process)' "$log"; then break; fi
-        if [[ $label != recovery ]] && grep -q 'Replay Junction stopped: Renderer unavailable' "$log"; then break; fi
-        if grep -q 'RJ ERROR ' "$log"; then break; fi
+        if trial_fault "$label" "$log"; then
+            # Let the native watchdog record the lost context too. Never
+            # allow a late success or an automatic relaunch to erase a fault.
+            if grep -q 'gpuProcessExited' "$log"; then
+                local tick
+                for ((tick=0; tick<15; ++tick)); do
+                    if grep -q 'Replay Junction stopped:' "$log"; then break; fi
+                    sleep 1
+                done
+            fi
+            break
+        fi
         if grep -Fq "RJ $expected" "$log"; then
             grep -E 'RJ |Replay Junction|gpuProcessExited' "$log"
             case "$label" in
@@ -127,7 +177,7 @@ observe_trial() {
             esac
             case "$label" in
                 services-*|commerce-*|normal-1|morning|storage|cup-sale|week|sale|advance|original-reload|reload|singles|tray)
-                    simctl io "$device" screenshot "$out/frames/$label.png" || return 1 ;;
+                    simctl io "$device" screenshot ${display:+--display="$display"} "$out/frames/$label.png" || return 1 ;;
             esac
             if [[ $label == cup || $label == cup-sale || $label == sale || $label == layout ]]; then
                 local container stage stages
@@ -289,7 +339,7 @@ if [[ ${1:-} == gameplay ]]; then
     fi
     if grep -q 'RJ PASS Day 8' week.log; then
         build_probe week playable "$scripts/duo/day8.js"
-        trial sale 'PASS Day 8 sale Ellis $44, till $205' 180 --display-trace || failed=1
+        record_trial sale sale 'PASS Day 8 sale Ellis $44, till $205' 180 --display-trace || failed=1
         trial advance 'PASS Day 7 advance to Day 8, till $185' 120 --display-trace || failed=1
     else
         failed=1
